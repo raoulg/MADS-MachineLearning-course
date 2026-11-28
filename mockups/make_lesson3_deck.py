@@ -1746,6 +1746,15 @@ MIX = [
 ]
 
 
+def hf(repo, text=None):
+    """A link to a dataset on the Hugging Face hub; a click on it does not move the deck."""
+    return (
+        f'<a href="https://huggingface.co/datasets/{repo}" target="_blank" rel="noopener" '
+        f'onclick="event.stopPropagation()" style="color:#1d5a73; border-bottom:2px solid #1d5a73; '
+        f'text-decoration:none">{text or repo}</a>'
+    )
+
+
 def mix7():
     cap = 250  # per_class: at most this many images of every class
     bar = 600  # pixels of the longest bar
@@ -1788,7 +1797,7 @@ def mix7():
             ["3.12"],
             'A <span class="v">diverse</span> dataset',
             s + build(cut),
-            "I published pttrn-io/mix7-dinov2-base, and small, with 321 classes in total and 164k images. This gives us a diverse dataset that requires more compute. The challenge is not to get the highest accuracy, but to manage your FLOPs budget and search for Pareto fronts for your architectures.",
+            f"I published {hf('pttrn-io/mix7-dinov2-base')}, and {hf('pttrn-io/mix7-dinov2-small', 'small')}, with 321 classes in total and 164k images. This gives us a diverse dataset that requires more compute. The challenge is not to get the highest accuracy, but to manage your FLOPs budget and search for Pareto fronts for your architectures.",
             "Train images after the validation split; images per class is the median · exercise 3.5",
             h=580,
         ).split(">", 1)[1]
