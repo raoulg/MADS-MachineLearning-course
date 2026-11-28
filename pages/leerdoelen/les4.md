@@ -62,12 +62,13 @@ mean middelt alleen over de echte chunks.
 aanvullen met padding en masked aggregeren. De soort aggregatie en het aantal chunks dat
 je gebruikt zijn hyperparameters.
 
-4.11 Twee stromen fuseren, zoals een zelf ontworpen feature naast een geleerde embedding,
-en hetzelfde model ook zonder elk van de stromen draaien. Een tweede stroom voegt alleen
-iets toe als hij informatie draagt die de eerste stroom niet heeft.
+4.11 Twee stromen fuseren, zoals een zelf ontworpen feature naast een geleerde embedding.
+Een tweede stroom voegt alleen iets toe als hij informatie draagt die de eerste stroom
+niet heeft; wat een stroom bijdraagt, zie je aan hetzelfde model zonder die stroom.
 
-4.12 Als klas een ontwerp maken voor de SCOTUS-uitspraken: lange documenten met weinig
-voorbeelden per klasse, met attention op de plek waar het iets oplevert.
+4.12 Waar attention in een ontwerp iets oplevert: binnen een chunk doet de encoder het
+al, over de chunks heen voegt het parameters toe die met weinig voorbeelden per klasse
+geleerd moeten worden. Waar het zit, is een keuze in het ontwerp, net als de aggregatie.
 
 ## Materiaal
 
@@ -75,9 +76,9 @@ voorbeelden per klasse, met attention op de plek waar het iets oplevert.
 |---|---|---|
 | 4.1, 4.2, 4.3, 4.4, 4.5 | attention, positional encoding, padding en causal mask, multi-head | `01_attention` |
 | 4.6, 4.7 | tokens, het context window, twee teksten apart of samen | `02_tokenization` |
-| 4.8, 4.9, 4.10 | lange documenten, padding, masked aggregatie, de search | `03_long_documents` |
+| 4.8, 4.9, 4.10 | lange documenten, padding, masked aggregatie, hyperparameters | `03_long_documents` |
 | 4.11 | fusie, en het model zonder één stroom | `04_composition` |
-| 4.12 | de klasopdracht | les |
+| 4.12 | waar attention iets oplevert | les |
 
 Publiceren naar de klas en voortbouwen op het werk van anderen (1.15, 2.12) geldt in elke
 les en staat hier niet opnieuw.
