@@ -1831,20 +1831,22 @@ def your_budget():
     )
     wide += txt(x - 8, yb - side - 24, "parameters →", 26, MUT)
     wide += vtxt(x - 30, yb - side / 2, "data ↑", 26, MUT)
-    wide += label(x + side / 2, "HPO and some big runs", "more parameters, less data")
+    wide += label(
+        x + side / 2, "HPO and more-parameter runs", "more parameters, less data"
+    )
 
     # a big run that leaves one column of small runs
     x = xs[1]
     tall = (
         square(x) + "".join(small(x, 0, j) for j in range(n)) + big(x, 1, 0, n - 1, n)
     )
-    tall += label(x + side / 2, "HPO and some big runs", "fewer parameters, more data")
+    tall += label(x + side / 2, "HPO and more-data runs", "fewer parameters, more data")
 
     # two big runs of different shape, and the rest small runs
     x = xs[2]
     mix = square(x) + big(x, 0, 0, n, 1) + big(x, 0, 1, 2, n - 1)
     mix += "".join(small(x, i, j) for i in (2, 3) for j in (1, 2, 3))
-    mix += label(x + side / 2, "HPO and multiple runs", "mixing approaches")
+    mix += label(x + side / 2, "HPO and mixed runs", "mixing approaches")
 
     x = xs[3]
     many = square(x) + "".join(small(x, i, j) for i in range(n) for j in range(n))

@@ -1032,11 +1032,10 @@ g += t(204, 182, "bouw voort, noem je bron", "l v", "middle")
 g += t(200, 212, "wat leverde het op, bij evenveel FLOPs?", "c", "middle")
 PICTURES["3.12"] = ("Je eigen studie naar scaling, als klas", g)
 
-# 3.13 one budget of FLOPs as an area, spent four ways: a run is parameters wide and data
-# high, so one large run in two shapes, many small runs, or small runs and one larger run
+# 3.13 one budget of FLOPs as a square, spent three ways: a run is parameters wide and data
+# high, so small runs and one wide run, small runs and one tall run, or small runs only
 g = t(200, 26, "hardware × tijd = FLOPs = runs × parameters × data", "l", "middle")
 S, YB = 72, 150
-LONG, SHORT = S * 2**0.5, S / 2**0.5
 TILE = S / 4
 
 
@@ -1045,23 +1044,30 @@ def l3_run(x: float, y: float, w: float, h: float, warm: bool = False) -> str:
     return f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{fill}" stroke="{col}" stroke-width="1.5"/>'
 
 
-g += l3_run(22, YB - SHORT, LONG, SHORT) + t(22, YB - SHORT - 6, "parameters →", "n")
-g += l3_run(148, YB - LONG, SHORT, LONG, warm=True)
-for i in range(4):
-    for j in range(4):
-        tile = (TILE - 3, TILE - 3)
-        g += l3_run(224 + i * TILE + 1.5, YB - S + j * TILE + 1.5, *tile)
-        if i == 0 or j == 0:
-            g += l3_run(320 + i * TILE + 1.5, YB - S + j * TILE + 1.5, *tile)
-g += l3_run(
-    320 + TILE + 1.5, YB - S + TILE + 1.5, S - TILE - 3, S - TILE - 3, warm=True
-)
-g += t(22 + LONG / 2, 168, "één grote run", "n", "middle")
-g += t(148 + SHORT / 2, 168, "of meer data", "n", "middle")
-g += t(224 + S / 2, 168, "veel search", "n", "middle")
-g += t(320 + S / 2, 168, "search + groot", "n", "middle")
-g += t(200, 205, "hetzelfde budget, anders besteed", "c", "middle")
-PICTURES["3.13"] = ("Je budget verdelen", g)
+def l3_small(x: float, i: int, j: int) -> str:
+    return l3_run(x + i * TILE + 1.5, YB - S + j * TILE + 1.5, TILE - 3, TILE - 3)
+
+
+def l3_square(x: float) -> str:
+    return f'<rect x="{x - 3}" y="{YB - S - 3}" width="{S + 6}" height="{S + 6}" fill="none" stroke="{RULE}" stroke-width="1"/>'
+
+
+g += l3_square(40) + "".join(l3_small(40, i, 0) for i in range(4))
+g += l3_run(41.5, YB - S + TILE + 1.5, S - 3, S - TILE - 3)
+g += t(37, YB - S - 8, "parameters →", "n")
+g += l3_square(164) + "".join(l3_small(164, 0, j) for j in range(4))
+g += l3_run(164 + TILE + 1.5, YB - S + 1.5, S - TILE - 3, S - 3, warm=True)
+g += l3_square(288) + "".join(l3_small(288, i, j) for i in range(4) for j in range(4))
+for xc, lines in (
+    (76, ("HPO + één grote run", "meer parameters,", "minder data")),
+    (200, ("HPO + één grote run", "minder parameters,", "meer data")),
+    (324, ("alleen HPO", "16 kleine runs")),
+):
+    for k, s in enumerate(lines):
+        size, fill = (12, INK) if k == 0 else (11, MUT)
+        g += f'<text x="{xc}" y="{168 + k * 14}" font-size="{size}" fill="{fill}" text-anchor="middle">{s}</text>'
+g += t(200, 222, "hetzelfde budget, anders besteed", "c", "middle")
+PICTURES["3.13"] = ("Je compute budget gebruiken", g)
 
 # 4.1 attention: one output position as a weighted sum of all input positions
 s = 22
@@ -1127,6 +1133,7 @@ PICTURES["4.3"] = ("Eén stap naar elke positie, kwadratisch rekenwerk", g)
 
 # 4.4 one row of attention weights over five tokens and three padding positions at zero
 s = 26
+L4_CELL = 26  # side of a cell in the attention-weight rows
 x0 = 110
 l4_tokens = row(x0, 46, 5, s, {i: PT for i in range(5)}) + t(14, 63, "tokens", "m")
 l4_heads = [
@@ -1139,10 +1146,10 @@ l4_heads = [
 def l4_weights(y: float, ws: list[float]) -> str:
     out = ""
     for i, w in enumerate(ws):
-        x = x0 + i * s
+        x = x0 + i * L4_CELL
         h = 22 * w
-        out += cell(x, y, s, BG, RULE, 1)
-        out += f'<rect x="{x + 4}" y="{y + 24 - h:.1f}" width="{s - 8}" height="{h:.1f}" fill="{VT}" stroke="{V}" stroke-width="1.5"/>'
+        out += cell(x, y, L4_CELL, BG, RULE, 1)
+        out += f'<rect x="{x + 4}" y="{y + 24 - h:.1f}" width="{L4_CELL - 8}" height="{h:.1f}" fill="{VT}" stroke="{V}" stroke-width="1.5"/>'
     return out
 
 
@@ -1239,7 +1246,9 @@ g += t(93.5, 114, "overlap", "c", "middle") + t(
 g += t(14, 155, "(5, 512)", "m") + arrow(80, 150, 108, 150)
 g += box(112, 136, 92, 28, "encoder", "p", PT) + arrow(206, 150, 234, 150)
 g += grid(240, 128, 5, 8, 9) + t(320, 155, "(5, dim)", "m")
-g += t(200, 205, "kleinere chunks of meer overlap: meer rekentijd", "c", "middle")
+g += t(
+    200, 205, "meer overlap: meer tokens; kleinere chunks: meer vectoren", "c", "middle"
+)
 PICTURES["4.8"] = ("Een lang document wordt (chunks, dim)", g)
 
 # 4.9 padding rows at zero pull a plain mean towards the origin; a masked mean does not
