@@ -105,7 +105,9 @@ PART = {
 def kick(part, goals):
     name, nb = PART[part]
     links = "".join(
-        f'<a href="../leerdoelen/les3.html#g3-{g.split(".")[1]}">{g}</a>' for g in goals
+        f'<a href="../leerdoelen/les{les}.html#g{les}-{num}">{g}</a>'
+        for g in goals
+        for les, num in [g.split(".")]
     )
     goal = f"<p>goal {links}</p>" if goals else ""
     return f'<div class="kick"><p>■ {name}</p>{goal}<p>{nb}</p></div>'
@@ -118,9 +120,10 @@ def slide(sid, part, goals, title, picture, sentence="", credit="", mk="", h=560
     if picture.startswith(("<svg", "<div", "<img")):
         pic = picture
     else:
+        label = re.sub(r"<[^>]+>", "", title)
         pic = (
             f'<svg viewBox="0 0 1720 {h}" style="width:1720px; height:{h}px; flex-shrink:0" '
-            f'role="img" aria-label="{title}">{picture}</svg>'
+            f'role="img" aria-label="{label}">{picture}</svg>'
         )
     return f'''<section id="{sid}" class="paper std">
   <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">{stamp}
@@ -224,7 +227,7 @@ def law_price():
         "law-price",
         1,
         ["3.2"],
-        "What the next 10× buys, and what it costs",
+        'Increase the <span class="v">parameters</span>',
         s,
         "The gain is the same factor every time. The price is ten times the previous one.",
         h=470,
@@ -241,7 +244,7 @@ def family():
     sec = sec.replace('<section id="family"', '<section id="routes-family"')
     sec = re.sub(
         r'<div class="kick">.*?</div>',
-        lambda m: kick(2, ["3.4"]),
+        lambda m: kick(2, ["2.13", "3.4"]),
         sec,
         count=1,
         flags=re.DOTALL,
@@ -407,10 +410,10 @@ def cover():
 
 def agenda():
     parts = [
-        (1, "Scale", "what more parameters and data buy"),
+        (1, "Scaling laws", "what more parameters and data buy"),
         (2, "Mixture of experts", "many parameters stored, few used"),
         (3, "Hyperparameter optimization", "an algorithm chooses the next trial"),
-        (4, "Pareto fronts", "which model is best"),
+        (4, "Pareto fronts", "choosing between tradeoffs"),
     ]
     cells = "".join(
         f'<div class="top{" first" if n == 1 else ""}" style="gap:18px"><p class="ck2">0{n}</p>'
@@ -422,7 +425,7 @@ def agenda():
   <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
   <div class="kick"><p>Agenda</p><p>four parts</p><p><a href="../leerdoelen/les3.html">all goals</a></p></div>
   <div class="body" style="gap:60px">
-    <h2 class="t">Today: working within the limits of <span class="v">compute, data and time</span></h2>
+    <h2 class="t">The limits of <span class="v">compute</span></h2>
     <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:44px">{cells}</div>
   </div>
   <p class="pn n"></p>
@@ -479,9 +482,8 @@ def law_curves():
     s = line(x0, y0, x0 + w + 40, y0, MUT, 2.5, marker="g") + line(
         x0, y0, x0, y0 - h - 30, MUT, 2.5, marker="g"
     )
-    s += txt(x0 + w + 40, y0 + 88, "optimizer steps (log) →", 28, MUT, "end") + txt(
-        x0 + 20, y0 - h - 6, "test loss (log) ↑", 28, MUT
-    )
+    s += txt(x0 + w / 2, y0 + 88, "optimizer steps (log)", 28, MUT, "middle")
+    s += vtxt(x0 - 110, y0 - h / 2, "test loss (log)", 28)
     for v in (10, 100, 1000):
         s += line(X(v), y0, X(v), y0 + 10, MUT, 2) + txt(
             X(v), y0 + 44, f"{v:,}", 26, MUT, "middle"
@@ -496,7 +498,7 @@ def law_curves():
         "law-curves",
         1,
         ["3.2", "3.10"],
-        'Our own runs: more images, a <span class="v">lower test loss</span>',
+        'Increase the <span class="v">data and FLOPs</span>',
         s + g,
         "One model, five amounts of data: every run ends below the one before it. The dot marks where a run's validation loss was lowest.",
         "Food-101, a linear head on a frozen encoder · notebook 3.1.3",
@@ -582,6 +584,71 @@ def grow_together():
     )
 
 
+def scaling_laws():
+    pic = (
+        '<img src="../img/lesson3/kaplan_fig1.png" '
+        'alt="Test loss falls as a straight line on log axes against compute, dataset size and parameters" '
+        'style="width:1720px; height:auto; flex-shrink:0; border:1px solid #cfc7bb">'
+    )
+    return slide(
+        "scaling-laws",
+        1,
+        ["3.2"],
+        'The <span class="v">scaling laws</span>',
+        pic,
+        "Language modeling performance improves smoothly as we increase the model size, dataset size, and amount of compute used for training.",
+        "Kaplan et al. (2020), Scaling laws for neural language models, Figure 1.",
+    )
+
+
+def data_for_parameters():
+    """A model 8x bigger: the data that keeps its overfitting penalty equal (Kaplan, D ~ N^0.74)."""
+    X0, Y0, X1, Y1 = 400, 462, 1240, 90
+    px = lambda f: X0 + (X1 - X0) * math.log2(f) / 3
+    py = lambda f: Y0 - (Y0 - Y1) * math.log2(f) / 3
+    expo = 0.076 / 0.103
+    more = 8**expo
+    s = line(X0, Y0, X1 + 60, Y0, MUT, 2.5, marker="g") + line(
+        X0, Y0, X0, Y1 - 30, MUT, 2.5, marker="g"
+    )
+    s += txt(px(3), Y0 + 84, "parameters", 32, MUT, "middle") + vtxt(
+        X0 - 100, py(4), "data", 32
+    )
+    for f in (1, 2, 4, 8):
+        s += line(px(f), Y0, px(f), Y0 + 12, MUT, 2) + txt(
+            px(f), Y0 + 44, f"×{f}", 28, MUT, "middle"
+        )
+        s += line(X0 - 12, py(f), X0, py(f), MUT, 2) + txt(
+            X0 - 22, py(f) + 10, f"×{f}", 28, MUT, "end"
+        )
+    first = (
+        line(px(1) + 20, py(1), px(8) - 22, py(1), INK, 4, marker="ink")
+        + circ(px(8), py(1), 15, BG, MUT, 4)
+        + txt(px(8) - 24, py(1) - 22, "too little data", 30, MUT, "end", 500)
+    )
+    curve = poly(
+        [(px(2 ** (3 * i / 40)), py(2 ** (3 * i / 40 * expo))) for i in range(41)], P, 6
+    )
+    second = (
+        curve
+        + line(px(8), py(1) - 22, px(8), py(more) + 24, P, 4, marker="p")
+        + circ(px(8), py(more), 16, PT, P, 4)
+        + txt(px(8) + 30, py(more) - 4, "×8 parameters", 32, P, weight=600)
+        + txt(px(8) + 30, py(more) + 38, "about ×5 data", 32, P, weight=600)
+    )
+    s += build(first) + build(second) + circ(px(1), py(1), 16, BG, INK, 4)
+    return slide(
+        "data-for-parameters",
+        1,
+        ["3.3"],
+        'To avoid overfitting, increase in a <span class="v">5:8</span> ratio',
+        s,
+        "According to Kaplan (2020), models should scale their data with about 5/8 of the parameters to avoid overfitting.",
+        "Kaplan et al. (2020), Scaling laws for neural language models · language models.",
+        h=560,
+    )
+
+
 def gopher():
     rows = [("417M", 25.7), ("1.4B", 27.3), ("7.1B", 29.5), ("280B", 60.0)]
     x0, y0, sc = 420, 470, 6.2
@@ -605,9 +672,9 @@ def gopher():
         "gopher",
         1,
         ["3.3"],
-        'More parameters on the <span class="v">same data</span>',
+        'More model parameters on <span class="v">300B tokens</span>',
         s,
-        "DeepMind trained one model in several sizes, all on the same 300B tokens. The largest, Gopher, was far better than the rest.",
+        'DeepMind trained one model in several sizes, all on the same <span class="v">300B tokens</span>. The largest, Gopher, was far better than the rest.',
         "Rae et al. (2021), Scaling language models: methods, analysis &amp; insights from training Gopher · MMLU, Table A8.",
         h=540,
     )
@@ -619,9 +686,8 @@ def compute_area():
     s = line(x0, y0, x0 + 1120, y0, MUT, 2.5, marker="g") + line(
         x0, y0, x0, 20, MUT, 2.5, marker="g"
     )
-    s += txt(x0 + 1120, y0 + 86, "parameters →", 28, MUT, "end") + txt(
-        x0 - 20, 40, "training tokens ↑", 28, MUT, "end"
-    )
+    s += txt(x0 + 560, y0 + 86, "parameters", 28, MUT, "middle")
+    s += vtxt(x0 - 110, (y0 + 20) / 2, "training tokens", 28)
     for v, lab in ((70, "70B"), (280, "280B")):
         s += line(x0 + v * sx, y0, x0 + v * sx, y0 + 10, MUT, 2) + txt(
             x0 + v * sx, y0 + 44, lab, 26, MUT, "middle"
@@ -724,10 +790,11 @@ def highway_g():
         "highway-g",
         2,
         ["3.4"],
-        'A highway: a gate <span class="v">weighs</span> two routes',
+        'The <span class="v">highway</span> architecture',
         panel(40, 0.8, "one input: the gate is mostly open")
         + build(panel(900, 0.2, "another input: mostly closed")),
         "Both routes read the whole vector. The gate scales the block's output by g and the skip by 1 − g, and the two are added.",
+        "Srivastava, Greff &amp; Schmidhuber (2015), Highway networks.",
         h=500,
     )
 
@@ -782,11 +849,72 @@ def highway_to_moe():
         "highway-to-moe",
         2,
         ["3.4", "3.5"],
-        'A mixture of experts: a highway with <span class="v">more routes</span>',
+        'The <span class="v">MoE</span> architecture',
         panel(20, w, "every expert, weighed", False)
         + build(panel(880, w, "sparse, top-1: only the highest weight runs", True)),
         "The router reads x and gives every route a weight; the weights sum to 1. Notebook 3.2 uses the sparse form: 8 experts, of which one runs per image.",
+        "Shazeer et al. (2017), Outrageously large neural networks: the sparsely-gated mixture-of-experts layer.",
         h=490,
+    )
+
+
+def moe_parameters():
+    """Parameters stored against parameters used for one image: a dense network of 10,000
+    against a MoE of six experts whose router and one expert use as many."""
+    S, G = 28, 35  # block side and pitch; one block is 1,000 parameters
+    n_exp, dense, router, expert = 6, 10_000, 1_000, 9_000
+    stored, used = router + n_exp * expert, router + expert
+    assert (stored, used) == (55_000, 10_000)
+    kinds = {
+        "used": (VT, V),
+        "idle": (GREYT, GREY),
+        "router": (PT, P),
+        "unit": ("none", MUT),
+    }
+
+    def block(x0, y0, count, kind, start=0):
+        f, st = kinds[kind]
+        return "".join(
+            rect(x0 + (i % 2) * G, y0 + (i // 2) * G, S, S, f, st, 2.5, rx=4)
+            for i in range(start, start + count)
+        )
+
+    ex = [430 + e * 150 for e in range(n_exp)]
+    tx = 300  # the sentences of both rows start here
+    s = txt(0, 40, "Dense network", 34, INK, weight=500)
+    s += txt(tx, 40, f"{dense:,} parameters, all used for every image", 32, MUT)
+    s += block(ex[0], 70, 10, "used")
+    s += txt(0, 300, f"MoE, {n_exp} experts", 34, INK, weight=500)
+    s += txt(
+        tx, 300, f"{stored:,} parameters stored, {used:,} used for one image", 32, MUT
+    )
+    s += block(tx, 380, 1, "router") + txt(tx + 14, 362, "router", 28, P, "middle")
+    for e, x in enumerate(ex):
+        s += block(x, 330, 9, "used" if e == 2 else "idle")
+        s += txt(x + 31, 540, f"E{e + 1}", 28, MUT, "middle")
+    s += line(1290, 0, 1290, 560, RULE, 2)
+    s += txt(1330, 40, "Used for one image", 34, INK, weight=500)
+    s += block(1350, 70, 10, "used") + txt(1384, 290, f"{dense:,}", 30, MUT, "middle")
+    s += txt(1490, 160, "=", 44, INK, "middle")
+    s += block(1570, 70, 1, "router") + block(1570, 70, 9, "used", start=1)
+    s += txt(1604, 290, f"{used:,}", 30, MUT, "middle")
+    ly = 590
+    s += block(0, ly, 1, "used") + txt(40, ly + 23, "used for this image", 28)
+    s += block(330, ly, 1, "idle") + txt(
+        370, ly + 23, "stored, idle for this image", 28
+    )
+    s += block(750, ly, 1, "router") + txt(
+        790, ly + 23, "router, used for every image", 28
+    )
+    s += block(1200, ly, 1, "unit") + txt(1240, ly + 23, f"= {router:,} parameters", 28)
+    return slide(
+        "moe-parameters",
+        2,
+        ["3.5"],
+        'Not all <span class="v">experts</span> are used',
+        s,
+        "All parameters are trained, only a selection is used.",
+        h=630,
     )
 
 
@@ -909,12 +1037,11 @@ def moe_split():
         "moe-split",
         2,
         ["3.5"],
-        'Where does the router <span class="v">send</span> each kind of image?',
+        'The router learns to <span class="v">split</span> the data',
         grid(230, "untrained", "before training")
         + leg
         + build(grid(1040, "trained", "after training")),
-        "Nobody tells the router which kind of image it reads. After training, galaxies, flowers and dishes each have an expert of their own.",
-        "Share of each domain's test images per expert · notebook 3.2.5",
+        credit="Share of each domain's test images per expert · notebook 3.2.5",
         h=600,
     )
 
@@ -967,10 +1094,9 @@ def moe_collapse():
         "moe-collapse",
         2,
         ["3.5"],
-        'Router collapse: <span class="v">one expert</span> gets everything',
+        'Router <span class="v">collapse</span>',
         s,
-        "The expert that happens to start best gets more images, learns faster from them, and gets even more. A balancing loss grows the more uneven the shares are, and so spreads the images again.",
-        "Collapse: Shazeer et al. (2017) · balancing loss: Fedus, Zoph &amp; Shazeer (2022), Switch Transformers",
+        credit="Collapse: Shazeer et al. (2017) · balancing loss: Fedus, Zoph &amp; Shazeer (2022), Switch Transformers",
         mk="schematic",
         h=545,
     )
@@ -1101,7 +1227,7 @@ def population_slide():
         "population",
         3,
         ["3.6"],
-        'A population: keep the best, <span class="v">breed</span> the next from them',
+        'Evolutionary search: keep the best, <span class="v">breed</span> from them',
         a
         + leg
         + build(
@@ -1114,7 +1240,7 @@ def population_slide():
             + circ(1440, 240, 12, V, V, 4)
             + txt(1464, 250, "generation 3", 26, V, weight=600)
         ),
-        "The ringed trials are kept; each new generation is made from small changes to them. Good candidates stay in the search instead of being drawn once.",
+        credit="Also called population search or a genetic algorithm · in Optuna: NSGAIISampler (Deb et al., 2002, NSGA-II)",
         mk="schematic",
         h=490,
     )
@@ -1254,12 +1380,51 @@ def slow_starter():
     )
 
 
+TRANSPORT = {
+    "play": ("play", '<path d="M7 4l13 8-13 8z"/>'),
+    "pause": ("pause", '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>'),
+    "stop": ("stop and start over", '<rect x="5" y="5" width="14" height="14"/>'),
+    "step": ("one step forward", '<path d="M16 5h3v14h-3zM4 5v14l11-7z"/>'),
+    "ff": ("jump to the end", '<path d="M2 5v14l9-7zM11 5v14l9-7z"/>'),
+}
+
+
+def transport(side):
+    buttons = "".join(
+        f'<button data-act="{act}" title="{title}" aria-label="{title}">'
+        f'<svg viewBox="0 0 24 24">{icon}</svg></button>'
+        for act, (title, icon) in TRANSPORT.items()
+    )
+    return (
+        f'<div class="lr-ctl" data-side="{side}"><div class="tp">{buttons}</div></div>'
+    )
+
+
+def lr_chip(cx, value, col, fill, w=150, size=34):
+    """'learning rate' and its value as a boxed parameter, centred on cx."""
+    x0 = cx - (218 + w) / 2
+    return (
+        txt(x0, 486, "learning rate", 30, MUT)
+        + rect(x0 + 218, 444, w, 56, fill, col, 3, rx=8)
+        + txt(x0 + 218 + w / 2, 485, value, size, col, "middle", 700, mono=True)
+    )
+
+
 def lr_valley():
-    def valley(cx, us, col, title):
-        Y = lambda u: 440 - 380 * u * u
+    """Two dots hop over a valley: one with the same learning rate every step, one with a
+    learning rate that shrinks. The static picture is the fallback; the script animates it
+    and gives each panel its own play, pause, stop, step and fast-forward buttons."""
+    Y = lambda u: 440 - 380 * u * u
+
+    def base(cx, title):
         X = lambda u: cx + 330 * u
-        g = txt(cx, 22, title, 30, INK, "middle", 500)
-        g += poly([(X(-1 + i / 30), Y(-1 + i / 30)) for i in range(61)], MUT, 4)
+        return txt(cx, 22, title, 30, INK, "middle", 500) + poly(
+            [(X(-1 + i / 30), Y(-1 + i / 30)) for i in range(61)], MUT, 4
+        )
+
+    def moves(cx, us, col):
+        X = lambda u: cx + 330 * u
+        g = ""
         for a, b in itertools.pairwise(us):
             # a hop: an arc over the valley that ends just short of the next dot
             x1, y1, x2, y2 = X(a), Y(a), X(b), Y(b)
@@ -1274,30 +1439,155 @@ def lr_valley():
                 f'<path d="M {x1:.1f} {y1:.1f} Q {qx:.1f} {qy:.1f} {ex:.1f} {ey:.1f}" '
                 f'fill="none" stroke="{col}" stroke-width="4"{head}/>'
             )
-        g += "".join(circ(X(u), Y(u), 10, col) for u in us)
-        return g
+        return g + "".join(circ(X(u), Y(u), 10, col) for u in us)
 
-    a = valley(
-        430,
-        [0.86, -0.8, 0.92, -0.72, 0.8, -0.9, 0.74, -0.84],
-        MUT,
-        "the same learning rate every step",
+    ca, cb = 430, 1290
+    a = base(ca, "the same learning rate every step")
+    a += '<g class="lr-static">' + moves(
+        ca, [0.86, -0.8, 0.92, -0.72, 0.8, -0.9, 0.74, -0.84], MUT
     )
-    b = valley(
-        1290,
-        [0.92, -0.62, 0.38, -0.2, 0.09, -0.03, 0.0],
-        V,
-        "a learning rate that shrinks",
+    a += lr_chip(ca, "0.1", MUT, GREYT) + "</g>"
+    a += '<g class="lr-dyn"></g>'
+    b = base(cb, "a learning rate that shrinks")
+    b += '<g class="lr-static">' + moves(
+        cb, [0.92, -0.62, 0.38, -0.2, 0.09, -0.03, 0.0], V
     )
-    return slide(
+    b += lr_chip(cb, "0.1 → … → 0.001", V, VT, w=380, size=28) + "</g>"
+    b += '<g class="lr-dyn"></g>'
+    svg = (
+        f'<svg viewBox="0 0 1720 510" style="width:1720px; height:510px; flex-shrink:0" '
+        f'role="img" aria-label="Gradually decrease the learning rate">'
+        f'{a}<g id="lr-b">{b}</g></svg>'
+    )
+    controls = '<div class="lr-row">' + transport("a") + transport("b") + "</div>"
+    sec = slide(
         "lr-valley",
         3,
         ["3.8"],
         'Gradually <span class="v">decrease</span> the learning rate',
-        a + build(b),
+        svg + controls,
         mk="schematic",
-        h=480,
     )
+    return sec.replace("</section>", LR_STYLE + LR_SCRIPT + "\n</section>", 1)
+
+
+LR_STYLE = """<style>
+#lr-valley .lr-row{display:flex;width:1720px;flex-shrink:0}
+#lr-valley .lr-ctl{flex:1;display:flex;justify-content:center}
+#lr-valley .tp button.on{background:#f3cdbf}
+#lr-valley .tp button:focus{outline:none}
+</style>"""
+
+# The hops of the learning-rate slide: gradient steps on a valley whose curvature makes a
+# learning rate of 0.1 jump exactly to the other side, with a little noise on the gradient.
+# Each panel keeps its own clock, so each has its own buttons.
+LR_SCRIPT = """<script>(function(){
+  var sec=document.getElementById('lr-valley');
+  if(!sec||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  var NS='http://www.w3.org/2000/svg';
+  var STEP=950, HOP=650, TAIL=1500;
+  var SCHED=[[0.1,2],[0.03,3],[0.01,3],[0.003,2],[0.001,2]];
+  var MUT='#5a544d', VER='#c43a14';
+  var Y=function(u){return 440-380*u*u;};
+  function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);
+    t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+  function path(shrink){
+    var r=rng(11), u=0.9, us=[u], lrs=[];
+    SCHED.forEach(function(s){for(var i=0;i<s[1];i++){
+      var lr=shrink?s[0]:0.1;
+      var g=Math.sqrt(-2*Math.log(1-r()))*Math.cos(2*Math.PI*r())*0.4;
+      u=Math.max(-0.97,Math.min(0.97,u-lr*(20*u+g)));
+      us.push(u);lrs.push(lr);}});
+    return {us:us,lrs:lrs};
+  }
+  function el(name,attrs,parent){var e=document.createElementNS(NS,name);
+    for(var k in attrs)e.setAttribute(k,attrs[k]);parent.appendChild(e);return e;}
+  function panel(group,ctl,cx,col,fill,shrink){
+    var p=path(shrink), N=p.lrs.length, total=N*STEP+TAIL;
+    var st={t:0,play:false,target:null}, arcs=[];
+    for(var i=0;i<4;i++)arcs.push(el('path',{fill:'none','stroke-width':4,stroke:col},group));
+    var dot=el('circle',{r:14,fill:col},group);
+    var x0=cx-184;
+    el('text',{x:x0,y:486,'font-size':30,'font-family':'Outfit,Arial,sans-serif',fill:MUT},group)
+      .textContent='learning rate';
+    el('rect',{x:x0+218,y:444,width:150,height:56,rx:8,fill:fill,stroke:col,'stroke-width':3},group);
+    var val=el('text',{x:x0+293,y:485,'text-anchor':'middle','font-size':34,'font-weight':700,
+      'font-family':"'JetBrains Mono',monospace",fill:col},group);
+    var X=function(u){return cx+330*u;};
+    function ctrl(j){var x1=X(p.us[j]),y1=Y(p.us[j]),x2=X(p.us[j+1]),y2=Y(p.us[j+1]);
+      return [x1,y1,(x1+x2)/2,Math.min(y1,y2)-Math.min(0.3*Math.abs(x2-x1),56)-10,x2,y2];}
+    function draw(t){
+      var k=Math.min(N,Math.floor(t/STEP));
+      var ph=k>=N?1:Math.min(1,(t-k*STEP)/HOP), e=ph*ph*(3-2*ph), m=1-e;
+      var j0=k>=N?N-1:k, c=ctrl(j0);
+      var x=m*m*c[0]+2*m*e*c[2]+e*e*c[4], y=m*m*c[1]+2*m*e*c[3]+e*e*c[5];
+      dot.setAttribute('cx',x);dot.setAttribute('cy',y);
+      arcs.forEach(function(a,n){
+        var j=j0-n;
+        if(j<0){a.setAttribute('opacity',0);return;}
+        var d=ctrl(j);
+        if(n===0){ // the hop under way: the line is drawn up to the dot
+          d=[d[0],d[1],d[0]+e*(d[2]-d[0]),d[1]+e*(d[3]-d[1]),x,y];}
+        a.setAttribute('d','M '+d[0]+' '+d[1]+' Q '+d[2]+' '+d[3]+' '+d[4]+' '+d[5]);
+        a.setAttribute('opacity',[0.9,0.5,0.3,0.15][n]);});
+      val.textContent=p.lrs[Math.min(k,N-1)];
+    }
+    var btn={};
+    [].forEach.call(ctl.querySelectorAll('button'),function(b){btn[b.dataset.act]=b;});
+    function mark(){
+      btn.play.classList.toggle('on',st.play&&st.target===null);
+      btn.pause.classList.toggle('on',!st.play&&st.t>0);
+    }
+    var act={
+      play:function(){st.target=null;if(st.t>=N*STEP)st.t=0;st.play=true;},
+      pause:function(){st.play=false;st.target=null;},
+      stop:function(){st.play=false;st.target=null;st.t=0;draw(0);},
+      step:function(){
+        var k=Math.floor(st.t/STEP);
+        if(k>=N)return;
+        var fin=k*STEP+HOP, last=(N-1)*STEP+HOP;
+        var goal=Math.min(last,st.t<fin?fin:(k+1)*STEP+HOP);
+        if(st.t>=goal)return;
+        st.target=goal;st.play=true;},
+      ff:function(){st.play=false;st.target=null;st.t=N*STEP;draw(st.t);}
+    };
+    ctl.addEventListener('click',function(e){
+      e.stopPropagation();
+      var b=e.target.closest('button');
+      if(!b)return;
+      b.blur();act[b.dataset.act]();mark();});
+    ctl.addEventListener('keydown',function(e){
+      if(e.key===' '||e.key==='Enter')e.stopPropagation();});
+    return {
+      reset:function(){st.t=0;st.play=false;st.target=null;draw(0);mark();},
+      tick:function(dt){
+        if(!st.play)return;
+        var t=st.t+dt;
+        if(st.target!==null&&t>=st.target){t=st.target;st.play=false;st.target=null;mark();}
+        else if(t>=total)t=0;
+        st.t=t;draw(t);},
+      draw:draw
+    };
+  }
+  [].forEach.call(sec.querySelectorAll('.lr-static'),function(g){g.style.display='none';});
+  var groups=sec.querySelectorAll('.lr-dyn'), ctls=sec.querySelectorAll('.lr-ctl');
+  var A=panel(groups[0],ctls[0],430,MUT,'#e4ded5',false);
+  var B=panel(groups[1],ctls[1],1290,VER,'#f3cdbf',true);
+  var raf=0, last=null;
+  function frame(now){
+    var dt=last===null?0:Math.min(100,now-last);last=now;
+    A.tick(dt);B.tick(dt);
+    raf=requestAnimationFrame(frame);
+  }
+  function sync(){
+    var on=sec.classList.contains('active');
+    if(on&&!raf){last=null;A.reset();B.reset();raf=requestAnimationFrame(frame);}
+    if(!on&&raf){cancelAnimationFrame(raf);raf=0;}
+  }
+  new MutationObserver(sync).observe(sec,{attributes:true,attributeFilter:['class']});
+  A.draw(0);B.draw(0);
+  sync();
+})();</script>"""
 
 
 def schedule_or_race():
@@ -1378,9 +1668,8 @@ def pareto_axes():
     s = line(220, 480, 220, 26, MUT, 2.5, marker="g") + line(
         220, 480, 1524, 480, MUT, 2.5, marker="g"
     )
-    s += txt(220, 530, "FLOPs per image (log) →", 32, MUT) + txt(
-        200, 50, "score ↑", 32, MUT, "end"
-    )
+    s += txt(872, 530, "FLOPs per image (log)", 32, MUT, "middle")
+    s += vtxt(170, 253, "accuracy", 32)
     return s
 
 
@@ -1399,9 +1688,8 @@ def pareto_beaten():
         "pareto-beaten",
         4,
         ["3.9"],
-        "Which model is best, if you care about two things?",
+        'We want our models to be <span class="v">fast ánd accurate</span>',
         pareto_axes() + build(b) + dots + marks,
-        "This model is beaten: another model costs fewer FLOPs and scores higher. The Pareto front is the set of models that no other model beats.",
         h=560,
     )
 
@@ -1416,8 +1704,8 @@ def pareto_front():
     inner = rect(px, py, 1520 - px, 480 - py, PT, P, 2, dash="8 6", op=0.45)
     inner += txt(
         1520,
-        530,
-        "inside: can cost less at the same score, or score higher at the same cost",
+        592,
+        "for every model in this area, there is another model that is faster, more accurate, or both.",
         28,
         P,
         "end",
@@ -1427,15 +1715,20 @@ def pareto_front():
     front += txt(440, 322, "Pareto front", 32, V, "end", 600)
     top = FRONT[-1]
     best = circ(*top, 26, "none", P, 3)
-    best += txt(top[0] + 40, top[1] - 26, "best on score alone", 30, P, weight=500)
+    best += txt(top[0] + 40, top[1] - 26, "best on accuracy alone", 30, P, weight=500)
+    cheap = FRONT[0]
+    best += circ(*cheap, 26, "none", P, 3)
+    best += txt(
+        cheap[0] + 42, cheap[1] + 30, "most efficient with FLOPs", 30, P, weight=500
+    )
     return slide(
         "pareto-front",
         4,
         ["3.9", "3.10"],
-        "The models nothing beats: the Pareto front",
+        'The Pareto <span class="v">front</span>',
         pareto_axes() + dots + build(empty) + build(inner) + build(front) + build(best),
-        "A model is on the Pareto front when no other model is at least as good on both and better on one. Best on score alone is one end; which point is best depends on the FLOPs you can spend.",
-        h=560,
+        "A model is on the Pareto front when no other model is at least as good on both and better on one.",
+        h=620,
     )
 
 
@@ -1454,27 +1747,35 @@ MIX = [
 
 
 def mix7():
-    s = txt(480, 30, "training images", 26, MUT)
-    s += txt(1450, 30, "classes", 26, MUT, "end") + txt(
-        1700, 30, "images per class", 26, MUT, "end"
+    cap = 250  # per_class: at most this many images of every class
+    bar = 600  # pixels of the longest bar
+    xs, xk, xm, xc = 480, 1290, 1500, 1710  # bars, classes, median, median at the cap
+    top = 76
+    s = txt(xs, 40, "training images", 26, MUT)
+    s += txt(xk, 40, "classes", 26, MUT, "end")
+    s += txt(xm, 20, "images per class", 26, MUT, "end") + txt(
+        xm, 52, "median", 26, MUT, "end"
     )
-    cut = ""
+    cut = txt(xc, 20, "images per class", 26, P, "end", 600) + txt(
+        xc, 52, f"at most {cap}", 26, P, "end", 600
+    )
     for i, (kind, name, n, k, per, kept) in enumerate(MIX):
-        y = 50 + i * 62
-        wd = 720 * n / MIX[0][2]
+        y = top + i * 62
+        wd = bar * n / MIX[0][2]
         s += txt(450, y + 30, kind, 32, INK, "end", 500) + txt(
             200, y + 30, name, 24, MUT, "end"
         )
-        s += rect(480, y, wd, 42, PT) + txt(
-            480 + wd + 16, y + 31, f"{n:,}", 28, P, weight=600
+        s += rect(xs, y, wd, 42, PT) + txt(
+            xs + wd + 16, y + 31, f"{n:,}", 28, P, weight=600
         )
-        s += txt(1450, y + 31, str(k), 30, MUT, "end", 500)
-        s += txt(1700, y + 31, f"{per:,}", 30, V, "end", 600)
-        cut += rect(480, y, wd * kept / n, 42, P)
+        s += txt(xk, y + 31, str(k), 30, MUT, "end", 500)
+        s += txt(xm, y + 31, f"{per:,}", 30, V, "end", 600)
+        cut += rect(xs, y, wd * kept / n, 42, P)
+        cut += txt(xc, y + 31, f"{min(per, cap):,}", 30, P, "end", 600)
     cut += txt(
-        480,
-        50 + 7 * 62 + 24,
-        "per_class = 250: at most 250 images of every class, 51,782 of 148,090",
+        xs,
+        top + 7 * 62 + 24,
+        f"You can use a subset with for example at most {cap} images per class.",
         28,
         P,
         weight=600,
@@ -1485,11 +1786,11 @@ def mix7():
             "mix7",
             5,
             ["3.12"],
-            'The data: seven kinds of image, <span class="v">50 to 2,000</span> per class',
+            'A <span class="v">diverse</span> dataset',
             s + build(cut),
-            "A lower <code>per_class</code> cuts the large classes first; textures and flowers stay whole until it drops below their size. Every run logs its <code>per_class</code> and the images it trained on.",
+            "I published pttrn-io/mix7-dinov2-base, and small, with 321 classes in total and 164k images. This gives us a diverse dataset that requires more compute. The challenge is not to get the highest accuracy, but to manage your FLOPs budget and search for Pareto fronts for your architectures.",
             "Train images after the validation split; images per class is the median · exercise 3.5",
-            h=520,
+            h=580,
         ).split(">", 1)[1]
     )
 
@@ -1500,56 +1801,61 @@ def your_budget():
     s += txt(800, 50, "FLOPs", 36, P, "middle", 600)
     s += txt(884, 50, "=", 36, MUT, "middle")
     s += txt(910, 50, "runs × parameters × data", 36, V, weight=600)
-    s += txt(690, 92, "what you have", 24, MUT, "end") + txt(
-        910, 92, "how you spend it", 24, MUT
-    )
 
-    # every figure has the same area: a run is parameters (width) by data (height)
-    side, yb = 250, 470
-    long, short = side * 2**0.5, side / 2**0.5
+    # every square is the same budget: a run is parameters (width) by data (height)
+    side, yb, n = 250, 440, 4
+    tile = side / n
 
-    def label(xc, head, sub):
-        return txt(xc, yb + 44, head, 30, INK, "middle", 500) + txt(
-            xc, yb + 80, sub, 26, MUT, "middle"
+    def square(x):
+        return rect(x - 8, yb - side - 8, side + 16, side + 16, "none", RULE, 2)
+
+    def small(x, i, j):
+        return rect(
+            x + i * tile + 3, yb - side + j * tile + 3, tile - 6, tile - 6, PT, P, 2.5
         )
 
-    x = 110
-    wide = rect(x, yb - short, long, short, PT, P, 4)
-    wide += txt(x, yb - short - 16, "parameters →", 26, MUT)
-    wide += vtxt(x - 18, yb - short / 2, "data ↑", 26, MUT)
-    wide += label(x + long / 2, "one large run", "many parameters, less data")
+    def label(xc, head, sub):
+        return txt(xc, yb + 64, head, 30, INK, "middle", 500) + txt(
+            xc, yb + 100, sub, 26, MUT, "middle"
+        )
 
-    x = 590
-    tall = rect(x, yb - long, short, long, VT, V, 4)
-    tall += label(x + short / 2, "one large run", "fewer parameters, more data")
+    xs = [130, 540, 950, 1360]
+    big = lambda x, i, j, w, h: rect(
+        x + i * tile + 3, yb - side + j * tile + 3, w * tile - 6, h * tile - 6, VT, V, 4
+    )
 
-    x, n = 900, 4
-    tile = side / n
-    many = "".join(
-        rect(x + i * tile + 3, yb - side + j * tile + 3, tile - 6, tile - 6, PT, P, 2.5)
-        for i in range(n)
-        for j in range(n)
+    # a big run that leaves one row of small runs
+    x = xs[0]
+    wide = (
+        square(x) + "".join(small(x, i, 0) for i in range(n)) + big(x, 0, 1, n, n - 1)
     )
-    many += label(x + side / 2, "16 small runs", "much search")
+    wide += txt(x - 8, yb - side - 24, "parameters →", 26, MUT)
+    wide += vtxt(x - 30, yb - side / 2, "data ↑", 26, MUT)
+    wide += label(x + side / 2, "HPO and some big runs", "more parameters, less data")
 
-    x = 1290
-    mixed = "".join(
-        rect(x + i * tile + 3, yb - side + j * tile + 3, tile - 6, tile - 6, PT, P, 2.5)
-        for i in range(n)
-        for j in range(n)
-        if i == 0 or j == 0
+    # a big run that leaves one column of small runs
+    x = xs[1]
+    tall = (
+        square(x) + "".join(small(x, 0, j) for j in range(n)) + big(x, 1, 0, n - 1, n)
     )
-    mixed += rect(
-        x + tile + 3, yb - side + tile + 3, side - tile - 6, side - tile - 6, VT, V, 4
-    )
-    mixed += label(x + side / 2, "search small", "then train one larger model")
+    tall += label(x + side / 2, "HPO and some big runs", "fewer parameters, more data")
+
+    # two big runs of different shape, and the rest small runs
+    x = xs[2]
+    mix = square(x) + big(x, 0, 0, n, 1) + big(x, 0, 1, 2, n - 1)
+    mix += "".join(small(x, i, j) for i in (2, 3) for j in (1, 2, 3))
+    mix += label(x + side / 2, "HPO and multiple runs", "mixing approaches")
+
+    x = xs[3]
+    many = square(x) + "".join(small(x, i, j) for i in range(n) for j in range(n))
+    many += label(x + side / 2, "HPO only", "16 small runs")
     return slide(
         "your-budget",
         5,
         ["3.13"],
-        'One budget, <span class="v">your choice</span> how to spend it',
-        s + wide + build(tall) + build(many) + build(mixed),
-        "Your hardware and the time you give it are the FLOPs you can spend: the area. A run costs about its parameters times the images it sees, so every figure spends the same budget.",
+        'Using your <span class="v">compute budget</span>',
+        s + wide + build(tall) + build(mix) + build(many),
+        "The square represents the FLOPs budget you want to spend on the exercises. Use the scaling laws to find your own mix of parameters, data and number of epochs to run.",
         mk="schematic",
         h=580,
     )
@@ -1579,7 +1885,7 @@ def your_front():
     ) + txt(x0 - 20, y0 - h - 10, "accuracy ↑", 28, MUT, "end")
     s += "".join(circ(X(u), Y(v), 13, BG, GREY, 4) for u, v in pts)
     b = rect(X(lo), y0 - h, X(hi) - X(lo), h, PT, op=0.55)
-    b += txt((X(lo) + X(hi)) / 2, y0 - h - 14, "your band", 28, P, "middle", 600)
+    b += txt((X(lo) + X(hi)) / 2, y0 - h - 14, "your research", 28, P, "middle", 600)
     b += "".join(circ(X(u), Y(v), 13, PT, P, 4) for u, v in band)
     c = poly([(X(u), Y(v)) for u, v in sorted(front)], V, 5)
     c += "".join(circ(X(u), Y(v), 15, V, V, 3) for u, v in front)
@@ -1588,9 +1894,9 @@ def your_front():
         "your-front",
         5,
         ["3.9", "3.11", "3.12"],
-        'Your study: find <span class="v">your own Pareto front</span>',
+        'Find <span class="v">your own Pareto front</span>',
         s + build(b) + build(c),
-        "Test the scaling laws on your own designs. Start with your budget, and explore interesting architectures within that budget. We are not after the highest accuracy, but after the trade-off between FLOPs and competence.",
+        "The goal is not to maximise only accuracy, but to learn how to navigate your own FLOPs budget.",
         mk="schematic",
         h=540,
     )
@@ -1602,30 +1908,24 @@ def deck():
         "p01",
         1,
         "01 scale",
-        'More parameters, more data, more compute: what does it <span class="v">buy</span>?',
+        'Scaling <span class="v">laws</span>',
         [
             (
                 'A <span class="v">scaling law</span>',
                 "The loss falls as a power of what you spend.",
             ),
             (
-                'Grow <span class="v">together</span>',
-                "Parameters and data, not one of the two.",
+                '<span class="v">FLOPs</span>, data, parameters',
+                "These all interact.",
             ),
             (
-                'The <span class="v">control</span>',
+                '<span class="v">Comparing</span> architectures',
                 "Compare architectures at equal size.",
             ),
         ],
     )
-    out += claim_or_size() + law_curves() + law_price() + grow_together()
-    out += taken(
-        "lesson3-scaling.html",
-        "data-for-parameters",
-        1,
-        ["3.3"],
-        title='To avoid overfitting, increase data <span class="v">~5×</span>',
-    )
+    out += law_curves() + law_price() + grow_together() + scaling_laws()
+    out += data_for_parameters()
     out += gopher() + compute_area()
     out += taken(
         "lesson3-scaling.html",
@@ -1634,41 +1934,44 @@ def deck():
         ["3.3"],
         title='Gopher (280B) vs <span class="v">Chinchilla (70B)</span>',
     )
-    out += bet_or_scale()
+    out += claim_or_size() + bet_or_scale()
     out += divider(
         "p02",
         2,
         "02 experts",
-        'A gate <span class="v">chooses</span> between routes',
+        'Mixture of <span class="v">experts</span>',
         [
-            ('The <span class="v">highway</span>', "A block, or its own input."),
+            ('The <span class="v">router</span>', "Control the flow with a router."),
             (
-                'A <span class="v">mixture</span> of experts',
-                "More routes, and a router.",
+                '<span class="v">Stored</span> vs used',
+                "Not every expert is used.",
             ),
             (
-                'Stored and <span class="v">used</span>',
-                "Many parameters stored, few used per image.",
+                'Router <span class="v">collapse</span>',
+                "Use a balancing loss.",
             ),
         ],
     )
     out += family() + highway_g() + highway_to_moe()
-    out += taken("lesson3-moe.html", "moe-parameters", 2, ["3.5"])
+    out += moe_parameters()
     out += moe_at_scale() + moe_split() + moe_collapse()
     out += divider(
         "p03",
         3,
         "03 hyperparameters",
-        'Hyperparameter optimization: an algorithm chooses the <span class="v">next trial</span>',
+        'Hyperparameter <span class="v">optimization</span>',
         [
             (
-                'The <span class="v">next trial</span>',
-                "Grid, random, TPE, a population.",
+                'Navigate the <span class="v">search space</span>',
+                "Use algorithms like TPE and population search to navigate the search space.",
             ),
-            ('A <span class="v">race</span>', "Many trials short, the best ones long."),
             (
-                'Inside <span class="v">one training</span>',
-                "A learning rate that goes down.",
+                'Handle your <span class="v">FLOP budget</span>',
+                "Successive halving distributes your FLOP budget over the most promising trials.",
+            ),
+            (
+                'Learning rate <span class="v">schedulers</span>',
+                "Use the right learning rate for the right phase of your training.",
             ),
         ],
     )
@@ -1686,9 +1989,12 @@ def deck():
         "p04",
         4,
         "04 pareto",
-        'Pareto fronts: which model is <span class="v">best</span>, if you care about two things?',
+        'Pareto <span class="v">fronts</span>',
         [
-            ('<span class="v">Beaten</span>', "Another model is better on both."),
+            (
+                '<span class="v">Trade</span> offs',
+                "We want models to be both fast and accurate.",
+            ),
             ('The <span class="v">front</span>', "The models nothing beats."),
             (
                 'Your <span class="v">choice</span>',
