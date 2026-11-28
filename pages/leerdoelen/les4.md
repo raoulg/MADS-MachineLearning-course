@@ -46,9 +46,10 @@ beide teksten loopt (een reranker). Dat is nauwkeuriger, maar elk paar kost een 
 door het model.
 
 4.8 Wat je doet als een document niet in het context window past: chunken en elke chunk
-embedden. Dat geeft per document een matrix `(chunks, dim)`. Kleinere chunks of meer
-overlap geven meer chunks, en dus meer rekentijd. Ook een groter context window maakt
-chunken niet overbodig, want attention kost kwadratisch in de lengte (4.3).
+embedden. Dat geeft per document een matrix `(chunks, dim)`. Kleinere chunks geven meer
+chunks om op te slaan en samen te voegen; meer overlap laat de encoder meer tokens lezen.
+Ook een groter context window maakt chunken niet overbodig, want attention kost
+kwadratisch in de lengte (4.3).
 
 4.9 Waarom padding de aggregatie verstoort: documenten hebben een verschillend aantal
 chunks, dus in een batch vul je korte documenten aan met nulvectoren. Een gewoon
