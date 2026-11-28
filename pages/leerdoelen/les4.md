@@ -58,9 +58,9 @@ mean middelt alleen over de echte chunks.
 
 ## De student kan
 
-4.10 Een lang document chunken, embedden via een cache en met padding en een masked
-aggregatie terugbrengen tot één vector per document, met chunkgrootte, overlap en
-aggregatie als assen van een search.
+4.10 Een lang document terugbrengen tot één vector: chunken, embedden via een cache,
+aanvullen met padding en masked aggregeren. De soort aggregatie en het aantal chunks dat
+je gebruikt zijn hyperparameters.
 
 4.11 Twee stromen fuseren, zoals een zelf ontworpen feature naast een geleerde embedding,
 en hetzelfde model ook zonder elk van de stromen draaien. Een tweede stroom voegt alleen
