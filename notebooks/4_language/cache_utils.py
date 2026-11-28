@@ -30,8 +30,8 @@ anyway — the whole reason this course caches on disk is that `VectorCache` is 
 record, not `datasets`' opaque hash-named files underneath it.
 """
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Optional
 
 import datasets
 from datasets import Dataset
@@ -63,7 +63,7 @@ def get_or_create_cache(
     dataset_tag: str,
     vectorizer,
     dataset: "Dataset | Callable[[], Dataset]",
-    remove_columns: Optional[list[str]] = None,
+    remove_columns: list[str] | None = None,
 ) -> VectorCache:
     """Load the cache for (dataset_tag, this vectorizer's encoder) if one is on disk; build it
     otherwise.
