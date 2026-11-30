@@ -1069,7 +1069,7 @@ for xc, lines in (
 g += t(200, 222, "hetzelfde budget, anders besteed", "c", "middle")
 PICTURES["3.13"] = ("Je compute budget gebruiken", g)
 
-# 4.1 attention: one output position as a weighted sum of all input positions
+# 4.2 attention: one output position as a weighted sum of all input positions
 s = 22
 x0 = 60
 l4_w = [0.5, 0.3, 0.4, 1.2, 0.3, 0.3, 0.5, 3.2, 0.4]
@@ -1083,9 +1083,9 @@ g += (
     + t(272, 166, "(B, L, D)", "m")
     + t(200, 212, "gewicht naar relevantie, niet naar afstand", "c", "middle")
 )
-PICTURES["4.1"] = ("Attention: een gewogen som van alle posities", g)
+PICTURES["4.2"] = ("Attention: een gewogen som van alle posities", g)
 
-# 4.2 kernel, state and attention on the same axis; attention needs positions
+# 4.3 kernel, state and attention on the same axis; attention needs positions
 s = 22
 x0 = 120
 g = row(x0, 34, 8, s, {3: VT, 4: VT, 5: VT})
@@ -1113,9 +1113,9 @@ g += t(304, 168, "+ positional", "c") + t(304, 184, "encoding", "c")
 g += t(
     200, 212, "zonder positional encoding kent attention geen volgorde", "c", "middle"
 )
-PICTURES["4.2"] = ("Kernel, state en attention op één as", g)
+PICTURES["4.3"] = ("Kernel, state en attention op één as", g)
 
-# 4.3 one step across any distance, and an L x L matrix of attention weights as the price
+# 4.4 one step across any distance, and an L x L matrix of attention weights as the price
 g = t(94, 34, "winst", "l", "middle") + t(298, 34, "kosten", "l", "middle")
 g += row(24, 110, 7, 20) + path("M 34 108 Q 94 40 154 108", "v", 2.5)
 g += t(94, 66, "1 stap", "l v", "middle") + t(
@@ -1129,9 +1129,9 @@ for gx, gy, n in ((222, 90, 4), (290, 50, 8)):
 g += t(242, 150, "L = 4", "m", "middle") + t(330, 150, "L = 8", "m", "middle")
 g += t(242, 168, "16", "m v", "middle") + t(330, 168, "64", "m v", "middle")
 g += t(200, 212, "dubbele lengte, vier keer zoveel rekenwerk", "c", "middle")
-PICTURES["4.3"] = ("Eén stap naar elke positie, kwadratisch rekenwerk", g)
+PICTURES["4.4"] = ("Eén stap naar elke positie, kwadratisch rekenwerk", g)
 
-# 4.4 one row of attention weights over five tokens and three padding positions at zero
+# 4.5 one row of attention weights over five tokens and three padding positions at zero
 s = 26
 L4_CELL = 26  # side of a cell in the attention-weight rows
 x0 = 110
@@ -1178,18 +1178,18 @@ g += "".join(t(240 + c * 22 + 11, 172, str(c + 1), "n", "middle") for c in range
 g += t(95, 192, "encoder: leest alles", "c", "middle")
 g += t(295, 192, "decoder: alleen wat ervoor kwam", "c", "middle")
 g += t(200, 216, "gemaskeerde posities krijgen gewicht nul", "c", "middle")
-PICTURES["4.4"] = ("Mask: padding en causal", g)
+PICTURES["4.5"] = ("Mask: padding en causal", g)
 
-# 4.5 three heads weigh the same five tokens differently
+# 4.6 three heads weigh the same five tokens differently
 g = l4_tokens
 for k, ws in enumerate(l4_heads):
     y = 88 + k * 32
     g += t(14, y + 17, f"head {k + 1}", "m") + l4_weights(y, ws)
 g += t(260, 105, "elke head", "c") + t(260, 123, "eigen parameters", "c")
 g += t(200, 210, "dezelfde tokens, drie keer anders gewogen", "c", "middle")
-PICTURES["4.5"] = ("Multi-head: meerdere gewogen sommen", g)
+PICTURES["4.6"] = ("Multi-head: meerdere gewogen sommen", g)
 
-# 4.6 the same sentence as letter, subword and word tokens in a context window of 4 tokens
+# 4.1 the same sentence as letter, subword and word tokens in a context window of 4 tokens
 l4_text = "de rechter verwierp het"
 l4_cw = 7.5
 x0 = 100
@@ -1207,7 +1207,7 @@ for y, name, toks in (
     g += t(14, y + 15.5, name, "l") + t(x0, y + 15.5, l4_text, "m")
     g += t(286, y + 15.5, f"{len(toks)} tokens", "m")
 g += t(200, 205, "hoeveel tekst past, hangt af van de tokenizer", "c", "middle")
-PICTURES["4.6"] = ("Tokens en het context window", g)
+PICTURES["4.1"] = ("Tokens en het context window", g)
 
 # 4.7 two texts compared apart (two vectors, cosine) or read together in one window
 g = t(14, 30, "apart: cosine distance", "l")

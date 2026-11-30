@@ -34,7 +34,7 @@ from vectormesh.components import FixedPadding
 from hpo.search import Choice, Int, Space
 
 HERE = Path(__file__).parent
-# The values of the aggregation axis: the three heads of notebook 4.3, and any added here.
+# The values of the aggregation axis: the two heads of notebook 4.3, and any added here.
 AGGREGATORS = {
     **long_documents.AGGREGATORS,
 }

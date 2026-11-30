@@ -45,7 +45,6 @@ from vectormesh.components import (
     Attention,
     DynamicPadding,
     MaskedMeanAggregator,
-    MeanAggregator,
     Projection,
     Serial,
 )
@@ -88,7 +87,6 @@ Stages = Callable[[int], list[nn.Module]]
 # Every aggregation by name: the stages that take `(B, C, width)` to `(B, width)`, built
 # for a given width. Attention over the chunks is followed by a masked mean.
 AGGREGATORS: dict[str, Stages] = {
-    "mean": lambda width: [MeanAggregator()],
     "masked_mean": lambda width: [MaskedMeanAggregator()],
     "attention": lambda width: [
         Attention(width, num_heads=HEADS),

@@ -1,4 +1,4 @@
-"""Two positions far apart: the task of notebook 4.1 and the design that reads it.
+"""Two positions far apart: the task of notebook 4.2 and the design that reads it.
 
 A row is a sequence of `LENGTH` tokens drawn from a vocabulary of `VOCAB`. Its label says
 whether the token at position `FIRST` equals the token at position `SECOND`; half the

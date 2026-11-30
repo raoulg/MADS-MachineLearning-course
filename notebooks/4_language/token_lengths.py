@@ -1,4 +1,4 @@
-"""The length in tokens of every SCOTUS opinion, for the histogram of notebook 4.2.3.
+"""The length in tokens of every SCOTUS opinion, for the histogram of notebook 4.1.4.
 
 Tokenizes the 7800 opinions of `coastalcph/lex_glue` (config `scotus`, at a fixed
 revision; splits train, validation and test) with the tokenizer of `bge-large-en-v1.5`

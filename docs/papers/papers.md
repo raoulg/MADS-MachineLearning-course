@@ -47,7 +47,7 @@ of how the experiment was designed, and the fix required no new idea, only a mor
 measurement.** That is this course's standard, at a scale of millions of dollars, and it
 rhymes with what `01_scaling_curves` measures on a laptop: data is the axis that moves.
 
-**L4 — Vaswani et al.** The mechanism `01_attention` derives by hand before importing it.
+**L4 — Vaswani et al.** The mechanism `02_attention` derives by hand before importing it.
 
 **L5 — I-JEPA with SimCLR.** The two pretext designs the lesson implements, and the
 clearest available statement of "predict in latent space, not in pixels" — which is the

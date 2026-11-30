@@ -13,31 +13,34 @@ ontwerpkeuzes.
 
 ## De student begrijpt
 
-4.1 Wat attention met een as doet: elke positie krijgt een nieuwe vector, een gewogen som
+4.1 Dat tekst via tokens een reeks vectoren wordt, en dat subword-tokenization tussen
+woorden en letters in zit. Een tokenizer telt zijn vocabulaire uit tekst: de tekst wordt
+opgeschoond, en byte-pair encoding begint bij losse letters en voegt steeds het vaakst
+voorkomende paar samen, dus de vocabulaire volgt de tekst waarop hij gebouwd is. Het
+context window is een maximum aantal tokens; hoeveel tekst daarin past hangt af van de
+tokenizer.
+
+4.2 Wat attention met een as doet: elke positie krijgt een nieuwe vector, een gewogen som
 van alle posities. Het gewicht hangt af van hoe relevant de andere positie is, niet van
 hoe ver weg ze staat. De shape `(B, L, D)` blijft gelijk.
 
-4.2 Hoe attention zich verhoudt tot een kernel en een state: een kernel ziet alleen buren,
+4.3 Hoe attention zich verhoudt tot een kernel en een state: een kernel ziet alleen buren,
 een state neemt context stap voor stap mee, attention ziet alle posities in één keer.
 Attention kent daardoor geen volgorde; positional encoding voegt de positie toe aan elke
 vector.
 
-4.3 Waarom attention in bijna elke architectuur zit: elke positie bereikt elke andere in
+4.4 Waarom attention in bijna elke architectuur zit: elke positie bereikt elke andere in
 één stap, en alle posities worden parallel berekend. Wat het kost: elke positie krijgt een
 gewicht naar elke andere, dus rekenwerk en geheugen groeien met het kwadraat van de
 lengte. Het aantal parameters hangt niet van de lengte af.
 
-4.4 Wat een mask doet: posities die niet mogen meetellen krijgen gewicht nul. Een padding
+4.5 Wat een mask doet: posities die niet mogen meetellen krijgen gewicht nul. Een padding
 mask zet de padding op nul. Een causal mask laat elke positie alleen de posities ervoor
 zien. Dat is het verschil tussen een encoder, die de hele tekst in één keer leest, en een
 decoder, die steeds het volgende token voorspelt.
 
-4.5 Wat multi-head attention is: meerdere gewogen sommen naast elkaar, elk met eigen
+4.6 Wat multi-head attention is: meerdere gewogen sommen naast elkaar, elk met eigen
 parameters, zodat elke head op iets anders kan letten.
-
-4.6 Dat tekst via tokens een reeks vectoren wordt, en dat subword-tokenization tussen
-woorden en letters in zit. Het context window is een maximum aantal tokens; hoeveel tekst
-daarin past hangt af van de tokenizer.
 
 4.7 Dat je twee teksten op twee manieren kunt vergelijken. Je kunt ze apart embedden en
 de cosine distance nemen: elke tekst gaat één keer door de encoder, en daarna vergelijk je
@@ -49,7 +52,7 @@ door het model.
 embedden. Dat geeft per document een matrix `(chunks, dim)`. Kleinere chunks geven meer
 chunks om op te slaan en samen te voegen; meer overlap laat de encoder meer tokens lezen.
 Ook een groter context window maakt chunken niet overbodig, want attention kost
-kwadratisch in de lengte (4.3).
+kwadratisch in de lengte (4.4).
 
 4.9 Waarom padding de aggregatie verstoort: documenten hebben een verschillend aantal
 chunks, dus in een batch vul je korte documenten aan met nulvectoren. Een gewoon
@@ -74,8 +77,8 @@ geleerd moeten worden. Waar het zit, is een keuze in het ontwerp, net als de agg
 
 | leerdoel | onderwerp | notebook |
 |---|---|---|
-| 4.1, 4.2, 4.3, 4.4, 4.5 | attention, positional encoding, padding en causal mask, multi-head | `01_attention` |
-| 4.6, 4.7 | tokens, het context window, twee teksten apart of samen | `02_tokenization` |
+| 4.1 | tokens, byte-pair encoding, het context window | `01_tokenization` |
+| 4.2, 4.3, 4.4, 4.5, 4.6, 4.7 | attention, positional encoding, padding en causal mask, multi-head, twee teksten apart of samen | `02_attention` |
 | 4.8, 4.9, 4.10 | lange documenten, padding, masked aggregatie, hyperparameters | `03_long_documents` |
 | 4.11 | fusie, en het model zonder één stroom | `04_composition` |
 | 4.12 | waar attention iets oplevert | les |
