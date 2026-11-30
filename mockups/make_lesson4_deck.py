@@ -135,7 +135,7 @@ PART = {
     1: ("01 — why attention", "notebook 4.2"),
     2: ("02 — from text to tokens", "notebook 4.1"),
     3: ("03 — attention", "notebook 4.2"),
-    4: ("04 — two texts", "notebook 4.2"),
+    4: ("04 — retrieve and rerank", "notebook 4.2"),
     5: ("05 — long documents", "notebook 4.3"),
     6: ("06 — next", "notebooks 4.4 and exercises"),
 }
@@ -420,7 +420,7 @@ def agenda():
         (1, "Why attention", "a bet on geometry"),
         (2, "From text to tokens", "what fits in a window"),
         (3, "Attention", "the formula, masks, heads, cost"),
-        (4, "Two texts", "apart or together"),
+        (4, "Retrieve and rerank", "search with vectors, then order the top"),
         (5, "Long documents", "chunks, padding, one vector"),
     ]
     cells = "".join(
@@ -1877,13 +1877,16 @@ def parts():
             ],
         ),
         4: divider(
-            "part-two-texts",
+            "part-rerank",
             4,
-            "two texts",
-            'Two <span class="v">texts</span>',
+            "retrieve and rerank",
+            'Retrieve and <span class="v">rerank</span>',
             [
-                ("apart", "one vector per text, then the cosine distance"),
-                ("together", "one window, attention across both texts"),
+                ("retrieve", "every text one vector, once; the cosine to the question"),
+                (
+                    "rerank",
+                    "question and text together in one window, for the top only",
+                ),
             ],
         ),
         5: divider(
@@ -1914,6 +1917,126 @@ def parts():
             ],
         ),
     }
+
+
+def retrieve_rerank():
+    g = txt(0, 30, "1 · retrieve", 28, INK, weight=600)
+    for i in range(6):
+        g += rect(i * 10, 60 + i * 10, 170, 50, BG, P, 2)
+    g += txt(110, 186, "1,000 passages", 22, MUT, "middle")
+    g += line(240, 100, 300, 100, MUT, 2.5, marker="g")
+    g += opbox(310, 100, "bge, once", 190, 64, 26)
+    g += line(500, 100, 556, 100, MUT, 2.5, marker="g")
+    for i in range(6):
+        g += vec(570, 66 + i * 14, P, 0.85, 6, 28, 10)
+    g += txt(570, 170, "a cache of vectors", 22, MUT)
+    q = tok(
+        0,
+        210,
+        "can the police search a car without a warrant?",
+        470,
+        BG,
+        INK,
+        size=22,
+        h=50,
+    )
+    q += line(476, 235, 556, 235, MUT, 2.5, marker="g")
+    q += opbox(566, 235, "bge", 100, 56, 24)
+    q += line(666, 235, 706, 235, MUT, 2.5, marker="g")
+    q += vec(716, 235, OK[0], 0.95, 6, 28, 30)
+    q += line(780, 110, 900, 150, MUT, 2.5, marker="g") + line(
+        890, 235, 900, 196, MUT, 2.5, marker="g"
+    )
+    q += opbox(910, 172, "cosine", 150, 60, 26)
+    q += line(1060, 172, 1120, 172, MUT, 2.5, marker="g")
+    for i, nm in enumerate("ABC"):
+        q += vec(1130, 132 + i * 40, P, 0.85, 6, 28, 30) + txt(
+            1310, 142 + i * 40, f"passage {nm}", 22, INK
+        )
+    q += txt(1130, 262, "the top: closest to the question", 22, MUT)
+    g += build(q)
+    r = txt(0, 340, "2 · rerank", 28, V, weight=600)
+    for i, nm in enumerate("ABC"):
+        y = 362 + i * 56
+        r += tok(
+            0,
+            y,
+            f"[CLS] question [SEP] passage {nm} [SEP]",
+            520,
+            PT,
+            P,
+            size=21,
+            h=44,
+            mono=True,
+        )
+        r += (
+            line(526, y + 22, 640, 412 + 22 * 0, MUT, 2, marker="g")
+            if False
+            else poly([(526, y + 22), (640, 446)], MUT, 2, marker="g")
+        )
+    r += opbox(650, 446, "reranker", 200, 70, 28)
+    r += line(850, 446, 920, 446, MUT, 2.5, marker="g")
+    for i, (nm, s_) in enumerate((("A", "answers"), ("B", ""), ("C", ""))):
+        y = 380 + i * 50
+        r += tok(
+            930,
+            y,
+            f"{i + 1}. passage {nm}",
+            220,
+            V if i == 0 else PT,
+            V if i == 0 else P,
+            BG if i == 0 else INK,
+            size=22,
+            h=42,
+        )
+    r += txt(1190, 410, "one pass per pair, with attention", 22, MUT)
+    r += txt(1190, 440, "across question and passage", 22, MUT)
+    g += build(r)
+    return slide(
+        "retrieve-rerank",
+        4,
+        ["4.7"],
+        'Retrieve and <span class="v">rerank</span>',
+        g,
+        "Every passage becomes a vector once; the cosine to the question takes the top out of thousands. "
+        "A reranker then reads the question and each passage of the top together, and puts the best first.",
+        h=540,
+    )
+
+
+def passes():
+    x0, unit = 360, 1040 / 100000
+    g = txt(0, 30, "100 questions against 1,000 passages", 28, INK, weight=600)
+    rows = (
+        ("retrieve: apart", 1100, P, "1,000 passages once, then one pass per question"),
+        ("rerank all: together", 100000, V, "every question reads every passage again"),
+    )
+    for k, (name, n, col, note) in enumerate(rows):
+        y = 80 + k * 130
+        r = txt(0, y + 40, name, 28, col, weight=600)
+        r += rect(x0, y, max(4, n * unit), 60, col, op=0.9)
+        r += txt(
+            x0 + max(4, n * unit) + 18,
+            y + 40,
+            f"{n:,} passes",
+            28,
+            INK,
+            weight=600,
+            mono=True,
+        )
+        r += txt(x0, y + 94, note, 22, MUT)
+        g += r if k == 0 else build(r)
+    return slide(
+        "passes",
+        4,
+        ["4.7"],
+        'Why the reranker only gets the top: <span class="v">passes</span> through the model',
+        g,
+        "Apart, a stored passage vector serves every next question. Together, every pair costs a pass of its own, "
+        "so the reranker reads only the few passages the cosine took.",
+        "Counted in notebook 4.2.8. That a reranker ranks better is the published rule of thumb (MS MARCO, Bajaj et al. 2016).",
+        h=360,
+    )
 
 
 # ---------------------------------------------------------------- assemble
@@ -1955,6 +2078,8 @@ def deck():
             long_context(),
             everywhere(),
             d[4],
+            retrieve_rerank(),
+            passes(),
             d[5],
             chunks(),
             chunk_cost(),

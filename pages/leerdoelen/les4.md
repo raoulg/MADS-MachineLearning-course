@@ -42,11 +42,12 @@ decoder, die steeds het volgende token voorspelt.
 4.6 Wat multi-head attention is: meerdere gewogen sommen naast elkaar, elk met eigen
 parameters, zodat elke head op iets anders kan letten.
 
-4.7 Dat je twee teksten op twee manieren kunt vergelijken. Je kunt ze apart embedden en
-de cosine distance nemen: elke tekst gaat één keer door de encoder, en daarna vergelijk je
-er zoveel als je wilt. Of je leest ze samen in één context window, zodat attention over
-beide teksten loopt (een reranker). Dat is nauwkeuriger, maar elk paar kost een eigen pass
-door het model.
+4.7 Hoe je met tekst zoekt: retrieve and rerank. Je embedt alle teksten één keer, elk
+apart, en bewaart de vectoren. Een vraag wordt ook een vector, en de cosine distance haalt
+de teksten op die er het dichtst bij liggen. Daarna leest een reranker de vraag en elke
+opgehaalde tekst samen in één context window, zodat attention over beide loopt, en zet de
+beste bovenaan. De reranker is nauwkeuriger, maar kost een pass per paar; daarom krijgt hij
+alleen de top.
 
 4.8 Wat je doet als een document niet in het context window past: chunken en elke chunk
 embedden. Dat geeft per document een matrix `(chunks, dim)`. Kleinere chunks geven meer
@@ -78,7 +79,7 @@ geleerd moeten worden. Waar het zit, is een keuze in het ontwerp, net als de agg
 | leerdoel | onderwerp | notebook |
 |---|---|---|
 | 4.1 | tokens, byte-pair encoding, het context window | `01_tokenization` |
-| 4.2, 4.3, 4.4, 4.5, 4.6, 4.7 | attention, positional encoding, padding en causal mask, multi-head, twee teksten apart of samen | `02_attention` |
+| 4.2, 4.3, 4.4, 4.5, 4.6, 4.7 | attention, positional encoding, padding en causal mask, multi-head, retrieve and rerank | `02_attention` |
 | 4.8, 4.9, 4.10 | lange documenten, padding, masked aggregatie, hyperparameters | `03_long_documents` |
 | 4.11 | fusie, en het model zonder één stroom | `04_composition` |
 | 4.12 | waar attention iets oplevert | les |

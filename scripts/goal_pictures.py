@@ -1209,25 +1209,25 @@ for y, name, toks in (
 g += t(200, 205, "hoeveel tekst past, hangt af van de tokenizer", "c", "middle")
 PICTURES["4.1"] = ("Tokens en het context window", g)
 
-# 4.7 two texts compared apart (two vectors, cosine) or read together in one window
-g = t(14, 30, "apart: cosine distance", "l")
-for y, name in ((40, "tekst A"), (70, "tekst B")):
-    g += box(14, y, 70, 22, name, "g", BG, "c") + arrow(86, y + 11, 104, y + 11)
-    g += box(108, y, 70, 22, "encoder", "p", PT, "c") + arrow(180, y + 11, 198, y + 11)
-    g += row(202, y + 4, 4, 14, {i: PT for i in range(4)})
-g += arrow(262, 51, 288, 60, "v") + arrow(262, 81, 288, 72, "v")
-g += box(292, 52, 52, 26, "cos", "v", VT, "c")
-g += t(14, 114, "elke tekst één pass, daarna vergelijk je er zoveel als je wilt", "c")
+# 4.7 retrieve with vectors and the cosine, then rerank the top with both texts in one window
+g = t(14, 30, "1 · retrieve", "l")
+for y, name in ((40, "alle teksten"), (70, "vraag")):
+    g += box(14, y, 84, 22, name, "g", BG, "c") + arrow(100, y + 11, 114, y + 11)
+    g += box(118, y, 66, 22, "encoder", "p", PT, "c") + arrow(186, y + 11, 200, y + 11)
+    g += row(204, y + 4, 4, 12, {i: PT for i in range(4)})
+g += arrow(256, 51, 280, 60, "v") + arrow(256, 81, 280, 72, "v")
+g += box(284, 52, 44, 26, "cos", "v", VT, "c") + arrow(330, 65, 346, 65)
+g += t(350, 69, "top-k", "c")
+g += t(14, 114, "elke tekst één pass, in een cache; de cosine kiest uit duizenden", "c")
 g += line("M 14 126 L 386 126", RULE, 1)
-g += t(14, 148, "samen: een reranker", "l v")
-g += box(14, 158, 124, 22, "tekst A | tekst B", "g", BG, "c") + arrow(
-    140, 169, 160, 169
-)
-g += box(164, 158, 70, 22, "encoder", "p", PT, "c") + arrow(236, 169, 256, 169)
-g += box(260, 158, 60, 22, "score", "v", VT, "c")
+g += t(14, 148, "2 · rerank", "l v")
+g += box(14, 158, 150, 22, "vraag | tekst uit de top", "g", BG, "c")
+g += arrow(166, 169, 184, 169)
+g += box(188, 158, 76, 22, "reranker", "p", PT, "c") + arrow(266, 169, 284, 169)
+g += box(288, 158, 76, 22, "volgorde", "v", VT, "c")
 g += t(14, 200, "attention over beide teksten, één pass per paar", "c")
-g += t(200, 222, "samen is nauwkeuriger, apart is goedkoper", "c", "middle")
-PICTURES["4.7"] = ("Twee teksten: apart of samen lezen", g)
+g += t(200, 222, "alleen de top krijgt de dure pass", "c", "middle")
+PICTURES["4.7"] = ("Retrieve and rerank", g)
 
 # 4.8 a long document cut into overlapping chunks becomes a (chunks, dim) matrix
 l4_starts = [14, 85, 156, 227, 298]
