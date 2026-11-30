@@ -24,6 +24,7 @@ class Curves(BaseModel):
     test_loss: list[float] = Field(default_factory=list)
     accuracy: list[float] = Field(default_factory=list)
     macro_recall: list[float] = Field(default_factory=list)
+    macro_f1: list[float] = Field(default_factory=list)
 
     def add(self, train_loss: float, test_loss: float, scores: Scores | None) -> None:
         self.train_loss.append(float(train_loss))

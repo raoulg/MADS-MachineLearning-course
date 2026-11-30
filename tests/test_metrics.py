@@ -23,6 +23,7 @@ def test_every_metric_of_a_small_confusion():
     assert m.precision["N"] == pytest.approx(2 / 3)
     assert m.precision["S"] == pytest.approx(1 / 2)
     assert m.f1["S"] == pytest.approx(2 / 3)
+    assert m.macro_f1 == pytest.approx((2 / 3 + 2 / 3 + 0) / 3)
 
 
 def test_a_class_without_test_rows_has_no_recall_and_is_left_out_of_the_mean():
@@ -32,6 +33,7 @@ def test_a_class_without_test_rows_has_no_recall_and_is_left_out_of_the_mean():
     assert m.macro_recall == pytest.approx(
         0.5
     )  # (1 + 0) / 2, not (1 + 0 + 0 + 0 + 0) / 5
+    assert m.macro_f1 == pytest.approx(0.5)  # F1 of N is 1, of S 0
     # a class that is predicted keeps its precision, even without test rows
     assert m.precision["Q"] == 0.0
 

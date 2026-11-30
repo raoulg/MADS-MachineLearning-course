@@ -133,7 +133,7 @@ def first_name(answer: str) -> str | None:
 def questions(script: Path) -> int:
     """Ask what `script` is missing, write the answers back, and ask whether to start.
     The exit code: 0 to run the study, 1 when the student says no."""
-    source = script.read_text()
+    source = script.read_text(encoding="utf-8")
     found = literals(source)
     missing = [key for key in ("STUDY", "IDEA", "EXPECTS") if key not in found]
     if missing:
@@ -175,7 +175,7 @@ def questions(script: Path) -> int:
         answers["STUDY"] = (found["STUDY"], study.strip().lower())
 
     if answers:
-        script.write_text(rewrite(source, answers))
+        script.write_text(rewrite(source, answers), encoding="utf-8")
         print(f"\nYour answers are written into {script}.")
 
     minutes = found["MINUTES"].value if "MINUTES" in found else "?"

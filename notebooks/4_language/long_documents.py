@@ -215,7 +215,7 @@ def score(model: nn.Module, docs: Documents, padder: Padder = DYNAMIC) -> Scores
     with torch.no_grad():
         guess = torch.cat([model(x).argmax(-1) for x, _ in batches(docs, padder, 256)])
     scores = Confusion.of(docs.labels, guess, CLASSES).scores()
-    return Scores(scores.accuracy, float(np.mean(list(scores.f1.values()))), scores.f1)
+    return Scores(scores.accuracy, scores.macro_f1, scores.f1)
 
 
 @dataclass
