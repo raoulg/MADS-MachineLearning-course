@@ -135,9 +135,9 @@ PART = {
     1: ("01 — why attention", "notebook 4.2"),
     2: ("02 — from text to tokens", "notebook 4.1"),
     3: ("03 — attention", "notebook 4.2"),
-    4: ("04 — retrieve and rerank", "notebook 4.2"),
-    5: ("05 — long documents", "notebook 4.3"),
-    6: ("06 — next", "notebooks 4.4 and exercises"),
+    4: ("04 — long documents", "notebook 4.3"),
+    5: ("05 — retrieve and rerank", "notebook 4.4"),
+    6: ("06 — next", "notebook 4.5 and exercises"),
 }
 DATA = json.loads((HERE / "lesson4_data.json").read_text(encoding="utf-8"))
 
@@ -420,12 +420,12 @@ def agenda():
         (1, "Why attention", "a bet on geometry"),
         (2, "From text to tokens", "what fits in a window"),
         (3, "Attention", "the formula, masks, heads, cost"),
-        (4, "Retrieve and rerank", "search with vectors, then order the top"),
-        (5, "Long documents", "chunks, padding, one vector"),
+        (4, "Long documents", "chunks, padding, one vector"),
+        (5, "Retrieve and rerank", "search with vectors, then order the top"),
     ]
     cells = "".join(
         f'<div class="top{" first" if n == 1 else ""}" style="gap:18px"><p class="ck2">0{n}</p>'
-        f'<div style="background:#141210; padding:14px 20px">{glyph(n)}</div>'
+        f'<div style="background:#141210; padding:14px 20px">{glyph({4: 5, 5: 4}.get(n, n))}</div>'
         f'<p class="s" style="font-size:32px; font-weight:500">{name}</p><p class="m" style="font-size:24px">{q}</p></div>'
         for n, name, q in parts
     )
@@ -822,7 +822,7 @@ def chunks():
     g += build(c)
     return slide(
         "chunks",
-        5,
+        4,
         ["4.8"],
         'A document longer than the window becomes <span class="v">chunks</span>',
         g,
@@ -887,7 +887,7 @@ def chunk_cost():
         g += r if k == 0 else build(r)
     return slide(
         "chunk-cost",
-        5,
+        4,
         ["4.8", "4.4"],
         'Vectors, tokens and attention weights per <span class="v">chunk setting</span>',
         g,
@@ -926,7 +926,7 @@ def one_vector():
             g += build(a)
     return slide(
         "one-vector",
-        5,
+        4,
         ["4.10"],
         'From a long document to <span class="v">one vector</span>',
         g,
@@ -1726,7 +1726,7 @@ def padding_mean():
     )
     return slide(
         "padding-mean",
-        5,
+        4,
         ["4.9"],
         'A plain mean over padding pulls a short document <span class="v">towards zero</span>',
         g,
@@ -1876,9 +1876,9 @@ def parts():
                 ("why and what it costs", "one step, all at once, L²"),
             ],
         ),
-        4: divider(
+        5: divider(
             "part-rerank",
-            4,
+            5,
             "retrieve and rerank",
             'Retrieve and <span class="v">rerank</span>',
             [
@@ -1889,9 +1889,9 @@ def parts():
                 ),
             ],
         ),
-        5: divider(
+        4: divider(
             "part-long",
-            5,
+            4,
             "long documents",
             'Long <span class="v">documents</span>',
             [
@@ -1908,7 +1908,7 @@ def parts():
             [
                 (
                     "two streams · follows",
-                    "what a second stream adds (goal 4.11, notebook 4.4)",
+                    "what a second stream adds (goal 4.11, notebook 4.5)",
                 ),
                 (
                     "attention in a design · follows",
@@ -1922,94 +1922,120 @@ def parts():
 def retrieve_rerank():
     g = txt(0, 30, "1 · retrieve", 28, INK, weight=600)
     for i in range(6):
-        g += rect(i * 10, 60 + i * 10, 170, 50, BG, P, 2)
-    g += txt(110, 186, "1,000 passages", 22, MUT, "middle")
-    g += line(240, 100, 300, 100, MUT, 2.5, marker="g")
-    g += opbox(310, 100, "bge, once", 190, 64, 26)
-    g += line(500, 100, 556, 100, MUT, 2.5, marker="g")
+        g += rect(i * 10, 50 + i * 8, 200, 44, BG, P, 2)
+    g += txt(120, 150, "39,056 chunks", 22, INK, "middle", 600)
+    g += txt(120, 176, "of 1,400 opinions", 22, MUT, "middle")
+    g += line(270, 90, 320, 90, MUT, 2.5, marker="g")
+    g += opbox(330, 90, "bge, once", 180, 60, 26)
+    g += line(510, 90, 556, 90, MUT, 2.5, marker="g")
     for i in range(6):
-        g += vec(570, 66 + i * 14, P, 0.85, 6, 28, 10)
-    g += txt(570, 170, "a cache of vectors", 22, MUT)
-    q = tok(
+        g += vec(570, 58 + i * 13, P, 0.85, 6, 28, 9)
+    g += txt(570, 150, "(39,056, 1024)", 22, P, mono=True)
+    g += txt(570, 176, "the cache", 22, MUT)
+    g += tok(
         0,
         210,
-        "can the police search a car without a warrant?",
-        470,
+        "Can the police use a thermal imaging device to look into a home without a warrant?",
+        900,
         BG,
         INK,
         size=22,
-        h=50,
+        h=48,
     )
-    q += line(476, 235, 556, 235, MUT, 2.5, marker="g")
-    q += opbox(566, 235, "bge", 100, 56, 24)
-    q += line(666, 235, 706, 235, MUT, 2.5, marker="g")
-    q += vec(716, 235, OK[0], 0.95, 6, 28, 30)
-    q += line(780, 110, 900, 150, MUT, 2.5, marker="g") + line(
-        890, 235, 900, 196, MUT, 2.5, marker="g"
+    g += line(906, 234, 950, 234, MUT, 2.5, marker="g")
+    g += opbox(960, 234, "bge", 90, 52, 24)
+    g += line(1050, 234, 1084, 234, MUT, 2.5, marker="g")
+    g += vec(1094, 234, OK[0], 0.95, 6, 28, 28)
+    g += line(790, 90, 1250, 90, MUT, 2.5) + line(
+        1250, 90, 1300, 140, MUT, 2.5, marker="g"
     )
-    q += opbox(910, 172, "cosine", 150, 60, 26)
-    q += line(1060, 172, 1120, 172, MUT, 2.5, marker="g")
-    for i, nm in enumerate("ABC"):
-        q += vec(1130, 132 + i * 40, P, 0.85, 6, 28, 30) + txt(
-            1310, 142 + i * 40, f"passage {nm}", 22, INK
-        )
-    q += txt(1130, 262, "the top: closest to the question", 22, MUT)
-    g += build(q)
-    r = txt(0, 340, "2 · rerank", 28, V, weight=600)
-    for i, nm in enumerate("ABC"):
-        y = 362 + i * 56
-        r += tok(
-            0,
-            y,
-            f"[CLS] question [SEP] passage {nm} [SEP]",
-            520,
-            PT,
-            P,
-            size=21,
-            h=44,
+    g += line(1264, 234, 1300, 190, MUT, 2.5, marker="g")
+    g += opbox(1310, 165, "cosine", 150, 60, 26)
+    g += txt(1385, 230, "10 ms", 22, MUT, "middle", mono=True)
+    g += line(1460, 165, 1510, 165, MUT, 2.5, marker="g")
+    g += txt(1520, 174, "top 20", 26, INK, weight=600)
+    x0, cw = 260, 56
+    rule = {3, 9, 15}
+    c = txt(0, 340, "cosine order", 26, INK, weight=600)
+    for i in range(20):
+        hot = (i + 1) in rule
+        c += tok(
+            x0 + i * cw,
+            312,
+            str(i + 1),
+            cw - 6,
+            V if hot else PT,
+            V if hot else P,
+            BG if hot else INK,
+            size=20,
+            h=40,
             mono=True,
         )
-        r += (
-            line(526, y + 22, 640, 412 + 22 * 0, MUT, 2, marker="g")
-            if False
-            else poly([(526, y + 22), (640, 446)], MUT, 2, marker="g")
+    c += txt(
+        x0,
+        296,
+        "1: the end, “It is so ordered” and notes · 2: the Government’s argument, rejected",
+        22,
+        MUT,
+    )
+    g += build(c)
+    r = txt(0, 488, "reranker", 26, V, weight=600) + txt(
+        0, 516, "20 passes, 0.3 s", 22, MUT, mono=True
+    )
+    for i, src in enumerate((3, 15, 9)):
+        r += poly(
+            [
+                (x0 + (src - 1) * cw + (cw - 6) / 2, 356),
+                (x0 + i * cw + (cw - 6) / 2, 456),
+            ],
+            V,
+            2.5,
+            marker="v",
         )
-    r += opbox(650, 446, "reranker", 200, 70, 28)
-    r += line(850, 446, 920, 446, MUT, 2.5, marker="g")
-    for i, (nm, s_) in enumerate((("A", "answers"), ("B", ""), ("C", ""))):
-        y = 380 + i * 50
-        r += tok(
-            930,
-            y,
-            f"{i + 1}. passage {nm}",
-            220,
-            V if i == 0 else PT,
-            V if i == 0 else P,
-            BG if i == 0 else INK,
-            size=22,
-            h=42,
-        )
-    r += txt(1190, 410, "one pass per pair, with attention", 22, MUT)
-    r += txt(1190, 440, "across question and passage", 22, MUT)
+    for i in range(20):
+        if i < 3:
+            r += tok(
+                x0 + i * cw,
+                460,
+                str((3, 15, 9)[i]),
+                cw - 6,
+                V,
+                V,
+                BG,
+                size=20,
+                h=40,
+                mono=True,
+            )
+        else:
+            r += tok(x0 + i * cw, 460, "", cw - 6, PT, P, size=20, h=40)
+    r += txt(
+        x0 + 3 * cw + 10,
+        530,
+        "the three chunks that state the rule come first",
+        22,
+        V,
+        weight=600,
+    )
     g += build(r)
     return slide(
         "retrieve-rerank",
-        4,
+        5,
         ["4.7"],
         'Retrieve and <span class="v">rerank</span>',
         g,
-        "Every passage becomes a vector once; the cosine to the question takes the top out of thousands. "
-        "A reranker then reads the question and each passage of the top together, and puts the best first.",
-        h=540,
+        "The cosine to every stored chunk takes the top 20, all from the right opinion, but the rule only at rank 3. "
+        "The reranker reads the question and each of the 20 together, and puts the rule first.",
+        "Kyllo v. United States (2001); the SCOTUS test split, bge and cross-encoder/ms-marco-MiniLM-L-6-v2 (notebook 4.4).",
+        h=550,
     )
 
 
 def passes():
-    x0, unit = 360, 1040 / 100000
-    g = txt(0, 30, "100 questions against 1,000 passages", 28, INK, weight=600)
+    x0, unit = 360, 1040 / 39056
+    g = txt(0, 30, "one question against 39,056 chunks", 28, INK, weight=600)
     rows = (
-        ("retrieve: apart", 1100, P, "1,000 passages once, then one pass per question"),
-        ("rerank all: together", 100000, V, "every question reads every passage again"),
+        ("rerank the top 20", 20, P, "0.3 s"),
+        ("rerank every chunk", 39056, V, "about 9 minutes, for every question again"),
     )
     for k, (name, n, col, note) in enumerate(rows):
         y = 80 + k * 130
@@ -2028,13 +2054,13 @@ def passes():
         g += r if k == 0 else build(r)
     return slide(
         "passes",
-        4,
+        5,
         ["4.7"],
-        'Why the reranker only gets the top: <span class="v">passes</span> through the model',
+        'Why the reranker only gets the top: a <span class="v">pass</span> per pair',
         g,
-        "Apart, a stored passage vector serves every next question. Together, every pair costs a pass of its own, "
-        "so the reranker reads only the few passages the cosine took.",
-        "Counted in notebook 4.2.8. That a reranker ranks better is the published rule of thumb (MS MARCO, Bajaj et al. 2016).",
+        "The cosine compares the question with 39,056 stored vectors in about 10 ms. "
+        "The reranker needs a pass for every pair, so it reads only the few the cosine took.",
+        "Measured in notebook 4.4. That a reranker ranks better is the published rule of thumb (MS MARCO, Bajaj et al. 2016).",
         h=360,
     )
 
@@ -2078,13 +2104,13 @@ def deck():
             long_context(),
             everywhere(),
             d[4],
-            retrieve_rerank(),
-            passes(),
-            d[5],
             chunks(),
             chunk_cost(),
             padding_mean(),
             one_vector(),
+            d[5],
+            retrieve_rerank(),
+            passes(),
             d[6],
         ]
     )

@@ -79,9 +79,10 @@ geleerd moeten worden. Waar het zit, is een keuze in het ontwerp, net als de agg
 | leerdoel | onderwerp | notebook |
 |---|---|---|
 | 4.1 | tokens, byte-pair encoding, het context window | `01_tokenization` |
-| 4.2, 4.3, 4.4, 4.5, 4.6, 4.7 | attention, positional encoding, padding en causal mask, multi-head, retrieve and rerank | `02_attention` |
+| 4.2, 4.3, 4.4, 4.5, 4.6 | attention, positional encoding, padding en causal mask, multi-head | `02_attention` |
 | 4.8, 4.9, 4.10 | lange documenten, padding, masked aggregatie, hyperparameters | `03_long_documents` |
-| 4.11 | fusie, en het model zonder één stroom | `04_composition` |
+| 4.7 | retrieve and rerank | `04_retrieval` |
+| 4.11 | fusie, en het model zonder één stroom | `05_composition` |
 | 4.12 | waar attention iets oplevert | les |
 
 Publiceren naar de klas en voortbouwen op het werk van anderen (1.15, 2.12) geldt in elke
