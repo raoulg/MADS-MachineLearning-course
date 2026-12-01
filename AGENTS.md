@@ -46,9 +46,8 @@ is the failure to avoid.
   so they are left out of a submission.
 - Setting up a machine for this course: `docs/setup/tooling-setup.md`.
 
-The sections below are for work on the course material itself. A student's assistant
-follows the section above and the `param` rule below, and never edits a lesson notebook
-in place.
+A student's assistant follows the section above and the `param` rule below, and never
+edits a lesson notebook in place.
 
 ## Notebooks must be cheap to test
 
@@ -82,31 +81,6 @@ uv run notebooktester notebooks/ -t 300 -pb
 `-r` reports which notebooks are slowest.
 
 **A notebook counts as done when it has been run**, not when it has been written.
-
-## Libraries
-
-`vectormesh` (components, vectorizers, caches, `Trainer`) is a sibling repo at
-`../vectormesh`, published to PyPI. The course
-installs the **published** versions — do not rely on an editable install or a
-`PYTHONPATH` shim, because students will not have one. If a notebook needs a library
-change, that change ships as a release first.
-
-## Publishing new presentation links
-
-GitHub Pages publishes `pages/` after a push to `master`. Its root holds the start page,
-the notation card and the DAV recap; `presentaties/les<N>.html` are the decks,
-`leerdoelen/les<N>.html` the learning goals and `huiswerk/` the methodology of a study and
-the class example. What pages share is in `assets/`: `course-ui.css` and `course-bar.{css,js}`
-for a page, `deck.{css,js}` for a deck; `fonts/` and `img/` sit beside it. The root also
-holds one small page per address a page has moved away from, which sends the reader on. When a commit links
-to a new presentation URL, verify that its local file exists under `pages/`.
-The pre-commit `lychee` check sees a 404 until the Pages deployment; use
-`LEFTHOOK_EXCLUDE=lychee` for that commit and check the published URL afterward.
-
-A mockup or a preview of slides is not a presentation: it goes in `mockups/` at the
-root of the repository, which git ignores, and links to `../pages/img/` and
-`../pages/fonts/`. A page moves into `pages/` once Raoul has approved it
-as part of a lesson deck.
 
 ## uv cache in the workspace sandbox
 

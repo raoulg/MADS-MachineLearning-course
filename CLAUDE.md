@@ -51,28 +51,8 @@ expectation first.
   so they are left out of a submission.
 - Setting up a machine for this course: `docs/setup/tooling-setup.md`.
 
-The sections below are for work on the course material itself. A student's assistant
-follows the section above and the `param` rule below, and never edits a lesson notebook
-in place.
-
-## Results: a spread, not a significance test
-
-Do machine learning as it is done everywhere. Where runs are repeated, a spread beside a
-number (± std or ± se) is fine. It is never a guiding principle: no threshold or verdict
-classes ("within 2 se", "marginal", "a result") that decide a choice, and never extra runs
-just to get a spread. Runs from other random weights converge: an expensive run (100k
-images) is run once, and a large spread first asks for longer training. Anything beyond
-this needs a reason Raoul has agreed to.
-
-## Course material is designed from learning goals and read as a student
-
-A notebook is written against a goal map and is done only when a fresh agent, reading it
-as a student who knows the earlier lessons and nothing else, can learn its goals from
-it. The loop, the design rules and the reader's brief are in the `lesson-design` skill
-(with `slides`, installed by `npx skills add raoulg/skills -g`); the entry profiles and goal maps are in
-`design/`. A model or a term the student has not met is introduced before
-use, with a reason and a diagram; an experiment states its question, gets a fair setup
-with loss curves, and concludes only what its output shows.
+A student's assistant follows the section above and the `param` rule below, and never
+edits a lesson notebook in place.
 
 ## Notebooks must be cheap to test
 

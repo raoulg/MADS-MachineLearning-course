@@ -8,13 +8,15 @@ Cohen's kappa) can be added later and read from those same runs.
     accuracy       the fraction of test rows predicted right
     macro_recall   the mean over the classes of each class's recall: every class counts
                    as much, however rare it is
+    macro_f1       the mean over the classes of each class's F1: every class counts as
+                   much, and a class is only high when it is both found and predicted right
     recall         per class: of the rows of that class, the fraction predicted as it
     precision      per class: of the rows predicted as that class, the fraction that is it
                    (0 for a class that is never predicted)
     f1             per class: the harmonic mean of the two
 
 A class without rows in the test set has no recall and no F1: it is left out of `recall`,
-`f1` and the mean of `macro_recall`, rather than counted as 0. It keeps its precision,
+`f1` and the means of `macro_recall` and `macro_f1`, rather than counted as 0. It keeps its precision,
 since a model can still predict it.
 
 The confusion is counted over the whole test set at once. An average of per-batch values
@@ -37,7 +39,7 @@ from torch import nn
 from hpo.measure.tensors import Batch, Counts, Labels, PerRepeat, Targets
 
 # The metrics with one value for the whole test set; one of them is a study's objective.
-Objective = Literal["accuracy", "macro_recall"]
+Objective = Literal["accuracy", "macro_recall", "macro_f1"]
 OBJECTIVES: tuple[Objective, ...] = get_args(Objective)
 # The metrics with one value per class.
 PerClass = Literal["recall", "precision", "f1"]
@@ -54,6 +56,7 @@ class Scores(BaseModel):
 
     accuracy: float
     macro_recall: float
+    macro_f1: float
     recall: dict[str, float]
     precision: dict[str, float]
     f1: dict[str, float]
@@ -151,6 +154,7 @@ class Confusion(BaseModel):
             accuracy=float(hit.sum() / max(1, matrix.sum())),
             # a class without test rows has no recall to average
             macro_recall=float(recall[present].mean()) if present.any() else 0.0,
+            macro_f1=float(f1[present].mean()) if present.any() else 0.0,
             recall=per_class(recall, only_present=True),
             precision=per_class(precision, only_present=False),
             f1=per_class(f1, only_present=True),
@@ -263,19 +267,20 @@ class Scalars(BaseModel):
 
     accuracy: list[float] | None = None
     macro_recall: list[float] | None = None
+    macro_f1: list[float] | None = None
     seconds: float = 0.0
 
     @model_validator(mode="after")
     def _some(self) -> Scalars:
-        given = [v for v in (self.accuracy, self.macro_recall) if v is not None]
+        given = [getattr(self, m) for m in OBJECTIVES if getattr(self, m) is not None]
         if not given or not all(given):
-            raise ValueError("Scalars: give accuracy, macro_recall or both, per repeat")
+            raise ValueError(f"Scalars: give one or more of {OBJECTIVES}, per repeat")
         if len({len(v) for v in given}) > 1:
             raise ValueError("Scalars: every metric has one value per repeat")
         return self
 
     def __len__(self) -> int:
-        return len(next(v for v in (self.accuracy, self.macro_recall) if v))
+        return len(next(getattr(self, m) for m in OBJECTIVES if getattr(self, m)))
 
     def logged(self) -> list[Objective]:
         return [m for m in OBJECTIVES if getattr(self, m) is not None]

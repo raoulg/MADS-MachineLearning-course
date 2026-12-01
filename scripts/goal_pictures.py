@@ -1032,11 +1032,10 @@ g += t(204, 182, "bouw voort, noem je bron", "l v", "middle")
 g += t(200, 212, "wat leverde het op, bij evenveel FLOPs?", "c", "middle")
 PICTURES["3.12"] = ("Je eigen studie naar scaling, als klas", g)
 
-# 3.13 one budget of FLOPs as an area, spent four ways: a run is parameters wide and data
-# high, so one large run in two shapes, many small runs, or small runs and one larger run
+# 3.13 one budget of FLOPs as a square, spent three ways: a run is parameters wide and data
+# high, so small runs and one wide run, small runs and one tall run, or small runs only
 g = t(200, 26, "hardware × tijd = FLOPs = runs × parameters × data", "l", "middle")
 S, YB = 72, 150
-LONG, SHORT = S * 2**0.5, S / 2**0.5
 TILE = S / 4
 
 
@@ -1045,25 +1044,32 @@ def l3_run(x: float, y: float, w: float, h: float, warm: bool = False) -> str:
     return f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{fill}" stroke="{col}" stroke-width="1.5"/>'
 
 
-g += l3_run(22, YB - SHORT, LONG, SHORT) + t(22, YB - SHORT - 6, "parameters →", "n")
-g += l3_run(148, YB - LONG, SHORT, LONG, warm=True)
-for i in range(4):
-    for j in range(4):
-        tile = (TILE - 3, TILE - 3)
-        g += l3_run(224 + i * TILE + 1.5, YB - S + j * TILE + 1.5, *tile)
-        if i == 0 or j == 0:
-            g += l3_run(320 + i * TILE + 1.5, YB - S + j * TILE + 1.5, *tile)
-g += l3_run(
-    320 + TILE + 1.5, YB - S + TILE + 1.5, S - TILE - 3, S - TILE - 3, warm=True
-)
-g += t(22 + LONG / 2, 168, "één grote run", "n", "middle")
-g += t(148 + SHORT / 2, 168, "of meer data", "n", "middle")
-g += t(224 + S / 2, 168, "veel search", "n", "middle")
-g += t(320 + S / 2, 168, "search + groot", "n", "middle")
-g += t(200, 205, "hetzelfde budget, anders besteed", "c", "middle")
-PICTURES["3.13"] = ("Je budget verdelen", g)
+def l3_small(x: float, i: int, j: int) -> str:
+    return l3_run(x + i * TILE + 1.5, YB - S + j * TILE + 1.5, TILE - 3, TILE - 3)
 
-# 4.1 attention: one output position as a weighted sum of all input positions
+
+def l3_square(x: float) -> str:
+    return f'<rect x="{x - 3}" y="{YB - S - 3}" width="{S + 6}" height="{S + 6}" fill="none" stroke="{RULE}" stroke-width="1"/>'
+
+
+g += l3_square(40) + "".join(l3_small(40, i, 0) for i in range(4))
+g += l3_run(41.5, YB - S + TILE + 1.5, S - 3, S - TILE - 3)
+g += t(37, YB - S - 8, "parameters →", "n")
+g += l3_square(164) + "".join(l3_small(164, 0, j) for j in range(4))
+g += l3_run(164 + TILE + 1.5, YB - S + 1.5, S - TILE - 3, S - 3, warm=True)
+g += l3_square(288) + "".join(l3_small(288, i, j) for i in range(4) for j in range(4))
+for xc, lines in (
+    (76, ("HPO + één grote run", "meer parameters,", "minder data")),
+    (200, ("HPO + één grote run", "minder parameters,", "meer data")),
+    (324, ("alleen HPO", "16 kleine runs")),
+):
+    for k, s in enumerate(lines):
+        size, fill = (12, INK) if k == 0 else (11, MUT)
+        g += f'<text x="{xc}" y="{168 + k * 14}" font-size="{size}" fill="{fill}" text-anchor="middle">{s}</text>'
+g += t(200, 222, "hetzelfde budget, anders besteed", "c", "middle")
+PICTURES["3.13"] = ("Je compute budget gebruiken", g)
+
+# 4.2 attention: one output position as a weighted sum of all input positions
 s = 22
 x0 = 60
 l4_w = [0.5, 0.3, 0.4, 1.2, 0.3, 0.3, 0.5, 3.2, 0.4]
@@ -1077,9 +1083,9 @@ g += (
     + t(272, 166, "(B, L, D)", "m")
     + t(200, 212, "gewicht naar relevantie, niet naar afstand", "c", "middle")
 )
-PICTURES["4.1"] = ("Attention: een gewogen som van alle posities", g)
+PICTURES["4.2"] = ("Attention: een gewogen som van alle posities", g)
 
-# 4.2 kernel, state and attention on the same axis; attention needs positions
+# 4.3 kernel, state and attention on the same axis; attention needs positions
 s = 22
 x0 = 120
 g = row(x0, 34, 8, s, {3: VT, 4: VT, 5: VT})
@@ -1107,9 +1113,9 @@ g += t(304, 168, "+ positional", "c") + t(304, 184, "encoding", "c")
 g += t(
     200, 212, "zonder positional encoding kent attention geen volgorde", "c", "middle"
 )
-PICTURES["4.2"] = ("Kernel, state en attention op één as", g)
+PICTURES["4.3"] = ("Kernel, state en attention op één as", g)
 
-# 4.3 one step across any distance, and an L x L matrix of attention weights as the price
+# 4.4 one step across any distance, and an L x L matrix of attention weights as the price
 g = t(94, 34, "winst", "l", "middle") + t(298, 34, "kosten", "l", "middle")
 g += row(24, 110, 7, 20) + path("M 34 108 Q 94 40 154 108", "v", 2.5)
 g += t(94, 66, "1 stap", "l v", "middle") + t(
@@ -1123,10 +1129,11 @@ for gx, gy, n in ((222, 90, 4), (290, 50, 8)):
 g += t(242, 150, "L = 4", "m", "middle") + t(330, 150, "L = 8", "m", "middle")
 g += t(242, 168, "16", "m v", "middle") + t(330, 168, "64", "m v", "middle")
 g += t(200, 212, "dubbele lengte, vier keer zoveel rekenwerk", "c", "middle")
-PICTURES["4.3"] = ("Eén stap naar elke positie, kwadratisch rekenwerk", g)
+PICTURES["4.4"] = ("Eén stap naar elke positie, kwadratisch rekenwerk", g)
 
-# 4.4 one row of attention weights over five tokens and three padding positions at zero
+# 4.5 one row of attention weights over five tokens and three padding positions at zero
 s = 26
+L4_CELL = 26  # side of a cell in the attention-weight rows
 x0 = 110
 l4_tokens = row(x0, 46, 5, s, {i: PT for i in range(5)}) + t(14, 63, "tokens", "m")
 l4_heads = [
@@ -1139,10 +1146,10 @@ l4_heads = [
 def l4_weights(y: float, ws: list[float]) -> str:
     out = ""
     for i, w in enumerate(ws):
-        x = x0 + i * s
+        x = x0 + i * L4_CELL
         h = 22 * w
-        out += cell(x, y, s, BG, RULE, 1)
-        out += f'<rect x="{x + 4}" y="{y + 24 - h:.1f}" width="{s - 8}" height="{h:.1f}" fill="{VT}" stroke="{V}" stroke-width="1.5"/>'
+        out += cell(x, y, L4_CELL, BG, RULE, 1)
+        out += f'<rect x="{x + 4}" y="{y + 24 - h:.1f}" width="{L4_CELL - 8}" height="{h:.1f}" fill="{VT}" stroke="{V}" stroke-width="1.5"/>'
     return out
 
 
@@ -1171,18 +1178,18 @@ g += "".join(t(240 + c * 22 + 11, 172, str(c + 1), "n", "middle") for c in range
 g += t(95, 192, "encoder: leest alles", "c", "middle")
 g += t(295, 192, "decoder: alleen wat ervoor kwam", "c", "middle")
 g += t(200, 216, "gemaskeerde posities krijgen gewicht nul", "c", "middle")
-PICTURES["4.4"] = ("Mask: padding en causal", g)
+PICTURES["4.5"] = ("Mask: padding en causal", g)
 
-# 4.5 three heads weigh the same five tokens differently
+# 4.6 three heads weigh the same five tokens differently
 g = l4_tokens
 for k, ws in enumerate(l4_heads):
     y = 88 + k * 32
     g += t(14, y + 17, f"head {k + 1}", "m") + l4_weights(y, ws)
 g += t(260, 105, "elke head", "c") + t(260, 123, "eigen parameters", "c")
 g += t(200, 210, "dezelfde tokens, drie keer anders gewogen", "c", "middle")
-PICTURES["4.5"] = ("Multi-head: meerdere gewogen sommen", g)
+PICTURES["4.6"] = ("Multi-head: meerdere gewogen sommen", g)
 
-# 4.6 the same sentence as letter, subword and word tokens in a context window of 4 tokens
+# 4.1 the same sentence as letter, subword and word tokens in a context window of 4 tokens
 l4_text = "de rechter verwierp het"
 l4_cw = 7.5
 x0 = 100
@@ -1200,27 +1207,27 @@ for y, name, toks in (
     g += t(14, y + 15.5, name, "l") + t(x0, y + 15.5, l4_text, "m")
     g += t(286, y + 15.5, f"{len(toks)} tokens", "m")
 g += t(200, 205, "hoeveel tekst past, hangt af van de tokenizer", "c", "middle")
-PICTURES["4.6"] = ("Tokens en het context window", g)
+PICTURES["4.1"] = ("Tokens en het context window", g)
 
-# 4.7 two texts compared apart (two vectors, cosine) or read together in one window
-g = t(14, 30, "apart: cosine distance", "l")
-for y, name in ((40, "tekst A"), (70, "tekst B")):
-    g += box(14, y, 70, 22, name, "g", BG, "c") + arrow(86, y + 11, 104, y + 11)
-    g += box(108, y, 70, 22, "encoder", "p", PT, "c") + arrow(180, y + 11, 198, y + 11)
-    g += row(202, y + 4, 4, 14, {i: PT for i in range(4)})
-g += arrow(262, 51, 288, 60, "v") + arrow(262, 81, 288, 72, "v")
-g += box(292, 52, 52, 26, "cos", "v", VT, "c")
-g += t(14, 114, "elke tekst één pass, daarna vergelijk je er zoveel als je wilt", "c")
+# 4.7 retrieve with vectors and the cosine, then rerank the top with both texts in one window
+g = t(14, 30, "1 · retrieve", "l")
+for y, name in ((40, "alle teksten"), (70, "vraag")):
+    g += box(14, y, 84, 22, name, "g", BG, "c") + arrow(100, y + 11, 114, y + 11)
+    g += box(118, y, 66, 22, "encoder", "p", PT, "c") + arrow(186, y + 11, 200, y + 11)
+    g += row(204, y + 4, 4, 12, {i: PT for i in range(4)})
+g += arrow(256, 51, 280, 60, "v") + arrow(256, 81, 280, 72, "v")
+g += box(284, 52, 44, 26, "cos", "v", VT, "c") + arrow(330, 65, 346, 65)
+g += t(350, 69, "top-k", "c")
+g += t(14, 114, "elke tekst één pass, in een cache; de cosine kiest uit duizenden", "c")
 g += line("M 14 126 L 386 126", RULE, 1)
-g += t(14, 148, "samen: een reranker", "l v")
-g += box(14, 158, 124, 22, "tekst A | tekst B", "g", BG, "c") + arrow(
-    140, 169, 160, 169
-)
-g += box(164, 158, 70, 22, "encoder", "p", PT, "c") + arrow(236, 169, 256, 169)
-g += box(260, 158, 60, 22, "score", "v", VT, "c")
+g += t(14, 148, "2 · rerank", "l v")
+g += box(14, 158, 150, 22, "vraag | tekst uit de top", "g", BG, "c")
+g += arrow(166, 169, 184, 169)
+g += box(188, 158, 76, 22, "reranker", "p", PT, "c") + arrow(266, 169, 284, 169)
+g += box(288, 158, 76, 22, "volgorde", "v", VT, "c")
 g += t(14, 200, "attention over beide teksten, één pass per paar", "c")
-g += t(200, 222, "samen is nauwkeuriger, apart is goedkoper", "c", "middle")
-PICTURES["4.7"] = ("Twee teksten: apart of samen lezen", g)
+g += t(200, 222, "alleen de top krijgt de dure pass", "c", "middle")
+PICTURES["4.7"] = ("Retrieve and rerank", g)
 
 # 4.8 a long document cut into overlapping chunks becomes a (chunks, dim) matrix
 l4_starts = [14, 85, 156, 227, 298]
@@ -1239,7 +1246,9 @@ g += t(93.5, 114, "overlap", "c", "middle") + t(
 g += t(14, 155, "(5, 512)", "m") + arrow(80, 150, 108, 150)
 g += box(112, 136, 92, 28, "encoder", "p", PT) + arrow(206, 150, 234, 150)
 g += grid(240, 128, 5, 8, 9) + t(320, 155, "(5, dim)", "m")
-g += t(200, 205, "kleinere chunks of meer overlap: meer rekentijd", "c", "middle")
+g += t(
+    200, 205, "meer overlap: meer tokens; kleinere chunks: meer vectoren", "c", "middle"
+)
 PICTURES["4.8"] = ("Een lang document wordt (chunks, dim)", g)
 
 # 4.9 padding rows at zero pull a plain mean towards the origin; a masked mean does not

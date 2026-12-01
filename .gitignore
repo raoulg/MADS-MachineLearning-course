@@ -46,6 +46,9 @@ legacy/
 !.claude/skills/your-study/
 */**/.claude/
 
+# Personal rules next to the tracked CLAUDE.md (the teacher's; a student's own go here too)
+CLAUDE.local.md
+
 # Working material of the lesson-design and slides loops (goal maps, entry profiles,
 # slide plans, review rounds): never committed
 design/

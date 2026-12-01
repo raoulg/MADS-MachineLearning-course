@@ -151,18 +151,18 @@ def objective(trial):
 
 - **Every metric**: a run logs every metric of `hpo.measure.metrics`, whatever its study
   searches, so a question asked later is answered by runs already shared. The user attr
-  `metrics` holds `accuracy`, `macro_recall`, and `recall`, `precision` and `f1` per
+  `metrics` holds `accuracy`, `macro_recall`, `macro_f1`, and `recall`, `precision` and `f1` per
   class under the class names (`{"recall": {"N": 0.98, "F": 0.31, ...}}`): the value
   after the last epoch, or the mean over the repeats of a run that was repeated.
   `metrics_std` has the same shape and holds the spread over the repeats. The scalar
-  metrics are also logged per epoch, as the lists `accuracy` and `macro_recall` next to
+  metrics are also logged per epoch, as the lists `accuracy`, `macro_recall` and `macro_f1` next to
   `train_loss` and `test_loss`. Every metric is computed over the whole test set at once:
   macro recall, precision and F1 averaged over batches are other numbers. The user attr
   `confusion` holds the confusion matrix over all the repeats (`classes`, and `counts`
   with one row per true class), so a metric that counts can be derived later from runs
   already shared. A class
-  without rows in the test set has no recall and no F1, and is left out of the mean of
-  `macro_recall` rather than counted as 0.
+  without rows in the test set has no recall and no F1, and is left out of the means of
+  `macro_recall` and `macro_f1` rather than counted as 0.
 - **The objective**: a study names the one metric that is its trials' value and that
   its search maximises, `StudyLog.search(..., objective="macro_recall")` or
   `StudyLog.runs(..., objective=...)`, written as the study attr `objective`; `accuracy` is the default. A

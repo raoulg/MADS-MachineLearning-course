@@ -121,14 +121,14 @@ Python to use, which branch never to touch, what `param()` is for, how runs are
 submitted.
 
 Put them in the file your tool reads at startup, and never in a file the teacher
-tracks. `CLAUDE.md` and `AGENTS.md` in the repository root are the teacher's files:
+tracks. `CLAUDE.md` and `AGENTS.md` in the repository root are the course's files:
 **do not edit them**, they would conflict with every update.
 
 - **Claude Code**: `CLAUDE.local.md` in the repository root.
 - **Cursor**: a rule file `.cursor/rules/<name>.mdc` whose frontmatter has
   `alwaysApply: true`.
 - **Codex**: its user-level file `~/.codex/AGENTS.md`, because the project's `AGENTS.md`
-  is the teacher's.
+  belongs to the course.
 - **Anything else**: the tool's own local or user-level memory file.
 
 A rule that goes into a global file (Codex's `~/.codex/AGENTS.md`, or any user-level

@@ -84,7 +84,7 @@ DISTRIBUTIONS = {
 
 # The metrics a run logs, as hpo.measure.metrics computes them: one value for the whole test set,
 # and one value per class. A study's objective is one of the scalars.
-SCALAR_METRICS = ("accuracy", "macro_recall")
+SCALAR_METRICS = ("accuracy", "macro_recall", "macro_f1")
 PER_CLASS_METRICS = ("recall", "precision", "f1")
 OBJECTIVES = SCALAR_METRICS
 DEFAULT_OBJECTIVE = "accuracy"
