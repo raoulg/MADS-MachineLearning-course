@@ -1,6 +1,6 @@
 """The SCOTUS opinions as chunk vectors, the heads of notebook 4.3 and how they train.
 
-Notebook 4.3 and `search_long_documents.py` share this module. A document is a matrix
+Notebooks 4.3 and 4.5 and `search_long_documents.py` share this module. A document is a matrix
 `(chunks, 1024)`: one `bge-large-en-v1.5` vector per chunk of 512 tokens, from a
 published cache. A head projects every chunk to `WIDTH` numbers, aggregates the chunks to
 one vector and scores the 13 issue areas with one linear layer.
@@ -8,6 +8,9 @@ one vector and scores the 13 issue areas with one linear layer.
 - `open_cache`, `load`: one split of a cache, as vectormesh reads it and as a list of
   `(chunks, 1024)` tensors with their labels; `CACHES` names every cache by its chunk
   setting, a repository and a revision.
+- `streams`: one split, or with `period` one period, as two streams of the same chunks:
+  the embeddings and the legal patterns of `legal_patterns.py` (`REGEX`), each chunk a
+  row in both.
 - `period`: the opinions of one period of lex_glue, from its train, validation or test
   split, which cover 1946–1982, 1982–1991 and 1991–2016.
 - `carve`: train, validation and test, 10% of every class in each held part, the
@@ -23,6 +26,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import cache
+from typing import Self
 
 import datasets
 import numpy as np
@@ -59,11 +63,15 @@ disable_progress_bars()
 transformers_logging.disable_progress_bar()
 
 # The cache of each chunk setting (tokens per chunk / tokens shared by neighbouring
-# chunks): its repository and the revision it is read at. The cache keeps about the
-# first 12 chunks of every opinion.
+# chunks): its repository and the revision it is read at. "512/51" keeps about the first
+# 12 chunks of every opinion, "512/51 all" every chunk.
 CACHES = {
     "512/51": ("pttrn-io/scotus-bge-large-en-v1.5", "b3cb6e5c391c687a615d30fd3a99bc7bb5ad2998"),
+    "512/51 all": ("pttrn-io/scotus-512-51-bge-large-en-v1.5", "e19ee6c9eb0241ace10aff148383846ca6bd2fda"),
 }  # fmt: skip
+# The legal patterns of every chunk of "512/51 all": per chunk a 1 for each of 58
+# patterns that occurs in it, a 0 for the others; `features.json` names them in order.
+REGEX = ("pttrn-io/scotus-512-51-regex", "43ab491ed993b80ac17e5b99cbc7e92efc354764")
 CHUNKS = "512/51"
 CLASSES = [str(k) for k in range(1, 14)]  # the 13 issue areas, as lex_glue numbers them
 # The issue areas of the Supreme Court Database, in lex_glue's numbering.
@@ -106,12 +114,45 @@ class Documents:
     def __len__(self) -> int:
         return len(self.chunks)
 
-    def take(self, rows: Sequence[int] | np.ndarray) -> "Documents":
-        return Documents([self.chunks[i] for i in rows], self.labels[list(rows)])
+    def take(self, rows: Sequence[int] | np.ndarray) -> Self:
+        return type(self)([self.chunks[i] for i in rows], self.labels[list(rows)])
 
     def counts(self) -> np.ndarray:
         """The number of chunks of every document."""
         return np.array([len(c) for c in self.chunks])
+
+    def pad(self, rows: Sequence[int] | Tensor, padder: "Padder") -> Padded:
+        """The documents `rows` as one padded batch."""
+        return padder([self.chunks[i] for i in rows])
+
+
+@dataclass(frozen=True)
+class Streams:
+    """Several streams of the same documents: `streams[name][i]` is `(chunks_i, width)`,
+    the same chunks in every stream, so row `j` of every stream is chunk `j`."""
+
+    streams: dict[str, list[Tensor]]
+    labels: Tensor
+
+    def __len__(self) -> int:
+        return len(self.labels)
+
+    def take(self, rows: Sequence[int] | np.ndarray) -> Self:
+        return type(self)(
+            {k: [v[i] for i in rows] for k, v in self.streams.items()},
+            self.labels[list(rows)],
+        )
+
+    def only(self, name: str) -> Documents:
+        """One stream on its own."""
+        return Documents(self.streams[name], self.labels)
+
+    def pad(self, rows: Sequence[int] | Tensor, padder: "Padder") -> tuple[Padded, ...]:
+        """The documents `rows` as one padded batch per stream, in the order of `streams`."""
+        return tuple(padder([v[i] for i in rows]) for v in self.streams.values())
+
+
+Docs = Documents | Streams
 
 
 def open_cache(split: str, chunks: str = CHUNKS) -> VectorCache:
@@ -132,11 +173,40 @@ def load(split: str, chunks: str = CHUNKS) -> Documents:
     return Documents(vectors, torch.from_numpy(np.asarray(data["label"])).long())
 
 
+@cache
+def streams(split: str) -> Streams:
+    """One split (`train` or `test`) of "512/51 all" as two streams, `embed` and
+    `regex`: the same opinions in the same order, the same chunks in both."""
+    repo, revision = REGEX
+    regex = VectorCache.from_hub(repo, split=split, revision=revision).dataset
+    embed = open_cache(split, "512/51 all").dataset
+    assert regex["source_idx"] == embed["source_idx"], "the caches hold other opinions"
+    docs = load(split, "512/51 all")
+    patterns = [
+        torch.from_numpy(np.asarray(m, dtype=np.float32))
+        for m in regex.with_format("numpy")["chunked_regex"]
+    ]
+    assert [len(m) for m in patterns] == [len(c) for c in docs.chunks]
+    return Streams({"embed": docs.chunks, "regex": patterns}, docs.labels)
+
+
 PERIODS = (
     "train",
     "validation",
     "test",
 )  # lex_glue's splits, in the order of their years
+
+
+@cache
+def period_streams(name: str) -> Streams:
+    """The opinions of lex_glue's split `name` as two streams, in the rows `period`
+    takes from "512/51 all"."""
+    if name not in PERIODS:
+        raise KeyError(f"period {name!r}: the periods are {PERIODS}")
+    if name == "test":
+        return streams("test")
+    source = np.asarray(open_cache("train", "512/51 all").dataset["source_split"])
+    return streams("train").take(np.flatnonzero(source == name))
 
 
 @cache
@@ -151,7 +221,7 @@ def period(name: str, chunks: str = CHUNKS) -> Documents:
     return load("train", chunks).take(np.flatnonzero(source == name))
 
 
-def carve(docs: Documents) -> tuple[Documents, Documents, Documents]:
+def carve[D: Docs](docs: D) -> tuple[D, D, D]:
     """Train, validation and test of the same documents: `HELD_SHARE` of every class to
     validation (it chooses: early stopping and a search), as much again to test (nothing
     trains or chooses on it), at least one document each, drawn once with `SEED`."""
@@ -171,15 +241,13 @@ DYNAMIC: Padder = DynamicPadding()  # pads every batch to its longest document
 
 
 def batches(
-    docs: Documents, padder: Padder, size: int = BATCH, order: Tensor | None = None
-) -> list[tuple[Padded, Tensor]]:
+    docs: Docs, padder: Padder, size: int = BATCH, order: Tensor | None = None
+) -> list[tuple[Padded | tuple[Padded, ...], Tensor]]:
     """`docs` as padded batches of `size` documents, in `order` (every document once,
-    in its own order when `order` is None)."""
+    in its own order when `order` is None). A batch of `Streams` is one padded batch per
+    stream."""
     order = torch.arange(len(docs)) if order is None else order
-    return [
-        (padder([docs.chunks[i] for i in idx]), docs.labels[idx])
-        for idx in order.split(size)
-    ]
+    return [(docs.pad(idx, padder), docs.labels[idx]) for idx in order.split(size)]
 
 
 def head(
@@ -209,7 +277,7 @@ class Scores:
     f1: dict[str, float]
 
 
-def score(model: nn.Module, docs: Documents, padder: Padder = DYNAMIC) -> Scores:
+def score(model: nn.Module, docs: Docs, padder: Padder = DYNAMIC) -> Scores:
     """Accuracy, macro F1 and the F1 of every class of `model` on `docs`."""
     model.eval()
     with torch.no_grad():
@@ -236,8 +304,8 @@ class Run:
 
 def train(
     model: nn.Module,
-    train_docs: Documents,
-    valid_docs: Documents,
+    train_docs: Docs,
+    valid_docs: Docs,
     padder: Padder = DYNAMIC,
     epochs: int = EPOCHS,
     patience: int = PATIENCE,

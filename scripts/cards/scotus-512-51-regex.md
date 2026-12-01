@@ -7,12 +7,12 @@ tags:
   - designed-features
 ---
 
-# SCOTUS opinions, chunks of 512 tokens with 51 shared: legal pattern counts per chunk
+# SCOTUS opinions, chunks of 512 tokens with 51 shared: legal patterns per chunk
 
 For every opinion of the SCOTUS task of LexGLUE (`coastalcph/lex_glue`, config `scotus`,
-revision `c23fdff1a6bf74e0e1a71cb86f1e781d37da888c`), one row per chunk with the counts of
-58 legal patterns: case citations by reporter, statutes, constitutional amendments,
-procedural posture and doctrinal vocabulary. These are designed features, counted with
+revision `c23fdff1a6bf74e0e1a71cb86f1e781d37da888c`), one row per chunk that says which of
+58 legal patterns occur in it: case citations by reporter, statutes, constitutional amendments,
+procedural posture and doctrinal vocabulary. These are designed features, found with
 regular expressions; no model is involved.
 
 Built for the [MADS MachineLearning course](https://github.com/raoulg/MADS-MachineLearning-course),
@@ -29,7 +29,7 @@ number of rows per opinion.
 
 | column | type | |
 |---|---|---|
-| `chunked_regex` | float `(chunks, 58)` | the count of every pattern in every chunk |
+| `chunked_regex` | float `(chunks, 58)` | 1 where a pattern occurs in a chunk, 0 where it does not |
 | `label` | int | the issue area, 0 to 12 |
 | `source_idx`, `source_split` | int, str | the row in `coastalcph/lex_glue` |
 
