@@ -219,6 +219,11 @@ def main() -> None:
         help="source dataset config, if it has one — e.g. scotus for coastalcph/lex_glue",
     )
     p.add_argument("--org", default=ORG)
+    p.add_argument(
+        "--name",
+        help="repository name under --org; default <dataset>-<encoder>, which suits "
+        "embeddings and not a cache without an encoder, such as regex counts",
+    )
     p.add_argument("--column", help="vector column, if the cache has more than one")
     p.add_argument("--private", action="store_true", help="create the repo private")
     p.add_argument(
@@ -245,7 +250,7 @@ def main() -> None:
         metas[split] = meta
 
     assert model_tag is not None
-    repo = f"{args.org}/{args.dataset}-{model_tag.split('/')[-1]}"
+    repo = f"{args.org}/{args.name or args.dataset + '-' + model_tag.split('/')[-1]}"
     api = HfApi()
     if args.card is not None:
         card = args.card.read_text(encoding="utf-8")

@@ -169,8 +169,9 @@ def main() -> None:
         "\nnow publish them, embeddings and regex counts each as one repo:\n"
         f"  uv run python scripts/publish_cache.py --dataset {tag} --source {SOURCE} \\\n"
         f"      --train artefacts/<newest *{tag}_train_embed*> --test artefacts/<newest *{tag}_test_embed*>\n"
-        f"  uv run python scripts/publish_cache.py --dataset {tag}-regex --source {SOURCE} \\\n"
-        f"      --train artefacts/<newest *{tag}_train_regex*> --test artefacts/<newest *{tag}_test_regex*>"
+        f"  uv run python scripts/publish_cache.py --dataset {tag} --name {tag}-regex --card scripts/cards/{tag}-regex.md \\\n"
+        f"      --train artefacts/<newest *{tag}_train_regex*> --test artefacts/<newest *{tag}_test_regex*>\n"
+        "the regex card lists the feature names in column order; a generated card describes embeddings"
     )
 
 
