@@ -115,6 +115,10 @@ after.
   `hpo.record.runs` while the tester runs go to the separate store `artefacts/optuna/test.db`,
   so they are left out of a submission.
 - Setting up a machine for this course: `docs/setup/tooling-setup.md`.
+- **torch with CUDA, for a student with an NVIDIA GPU on Windows or Linux**, is the
+  dependency group `cuda` that `pyproject.toml` already holds: help them switch to it as
+  "An NVIDIA GPU" in M5 of `docs/setup/tooling-setup.md` describes. It changes no file of
+  the teacher, so the rule against `uv add` here does not stand in the way.
 
 A student's assistant follows the section above and the `param` rule below, and never
 edits a lesson notebook in place.
