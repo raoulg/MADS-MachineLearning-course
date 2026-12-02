@@ -194,7 +194,8 @@ what you must make explicit:
 - **Never work on the `master` branch of the course repository, and never edit a
   teacher's notebook in place.** Details in M5.
 - **Never commit to the teacher's `pyproject.toml`.** `uv add` belongs in the student's
-  own projects.
+  own projects. The CUDA build of torch needs no change to it: the course offers it as
+  the `cuda` group, and M5 says how a student with an NVIDIA GPU switches to it.
 - Do not do the student's thinking for them. The course is built on the idea that they
   design their own architectures and search spaces and can defend every choice without
   you present. Setup is where that habit starts.
@@ -241,6 +242,10 @@ Ask, in one short message:
      route as an Intel Mac.
    - **A laptop managed by their organisation** that does not let them install tools: a
      VM, the same route.
+   - **Windows or Linux**: `nvidia-smi`. A table means an NVIDIA GPU, and M5 installs the
+     CUDA build of torch for it; note the "CUDA Version" top right. "command not found"
+     means no NVIDIA GPU (or no driver), and torch runs on the CPU, which the course is
+     built for. A Mac needs no check: its torch uses the Apple GPU (MPS) by itself.
 2. Have they used a terminal before? Git? GitHub? Python — and if so, installed how?
    (Skip what the skip question in §0 already answered.)
 3. Did they do the lab setup? If yes, M1 and parts of M2, M3 and M5 are probably done
@@ -625,6 +630,30 @@ project needs" means.
 Do not `uv add` anything to this repository (it is the teacher's file), and do not
 `pip install` into it (M3).
 
+### An NVIDIA GPU (Windows or Linux)
+
+Skip this when `nvidia-smi` found nothing in §2, and on a Mac. `uv sync` installs the CPU
+build of torch on Windows and Linux; the CUDA build is the dependency group `cuda` in
+`pyproject.toml`, and is several GB larger. It needs a driver whose "CUDA Version" in
+`nvidia-smi` is 13.2 or higher; with an older one, the student updates the NVIDIA driver
+first.
+
+```bash
+uv sync --no-group cpu --group cuda
+uv run --no-sync python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```
+
+It must print `True` and the name of the card.
+
+A plain `uv run` or `uv sync` installs the default groups again, and so swaps the CPU
+build back in. Turn that off for this repository's commands by setting `UV_NO_SYNC=1`
+permanently: on Windows `setx UV_NO_SYNC 1` (it holds in every terminal opened after it),
+on Linux `export UV_NO_SYNC=1` in `~/.bashrc`. From then on uv changes the environment
+only when the student runs the sync command above, which belongs after every weekly
+`git merge master`. A `ModuleNotFoundError` after an update means that sync was skipped.
+Your own shell started before `setx`, so until the restart at the end of M5 you pass
+`--no-sync` to every `uv run` yourself, the verification below included.
+
 ### GNU make
 
 The course runs its commands through `make` (`make study LESSON=<N>`,
@@ -685,6 +714,9 @@ The repository exists now. From its root:
 - Never `uv add` to this repository's `pyproject.toml`; that is the teacher's file.
 - Weekly update: clean status → switch to master → pull → switch to own branch → merge
   master.
+- Only with an NVIDIA GPU: torch is the CUDA build, `UV_NO_SYNC=1` is set, and after
+  every merge of master the environment is updated with
+  `uv sync --no-group cpu --group cuda`. Never run a plain `uv sync` here.
 - The Jupyter kernel is this repository's `.venv`. Open the editor in the
   `MADS-MachineLearning-course` folder itself.
 
