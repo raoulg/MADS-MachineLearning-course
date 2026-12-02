@@ -42,14 +42,17 @@ tells you which you have). The plain form is what the `Makefile` recipe runs.
 | run the study | 1 | `make study` or `make study LESSON=1` | `uv run notebooks/1_representation_and_head/exercises/study.py` |
 | run the study | 2 | `make study LESSON=2` | `uv run notebooks/2_kernels_state_and_gates/exercises/study.py` |
 | run the study | 3 | `make study LESSON=3` | `uv run notebooks/3_scaling_and_search/exercises/study.py` |
+| run the study | 4 | `make study LESSON=4` | `uv run notebooks/4_language/exercises/study.py` |
 | read the student's own runs | any | `make optuna-dashboard` | `uv run optuna-dashboard sqlite:///artefacts/optuna/studies.db --artifact-dir artefacts/optuna/artifacts --port 8088` |
 | build and open the student's page | any | `make page LESSON=<N>` | `uv run scripts/study_page.py --lesson <N> --open` |
 | hand in | 1 | `make share LESSON=1` | `uv run scripts/submit_runs.py --lesson 1` |
 | hand in | 2 | `make share LESSON=2` | `uv run scripts/submit_runs.py --lesson 2` |
 | hand in | 3 | `make share LESSON=3` | `uv run scripts/submit_runs.py --lesson 3` |
+| hand in | 4 | `make share LESSON=4` | `uv run scripts/submit_runs.py --lesson 4` |
 | the class's ideas and runs | 1 | `make dashboard LESSON=1` | `uv run scripts/class_analysis.py --lesson 1 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 1 --no-pull --ui` |
 | the class's ideas and runs | 2 | `make dashboard LESSON=2` | `uv run scripts/class_analysis.py --lesson 2 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 2 --no-pull --ui` |
 | the class's ideas and runs | 3 | `make dashboard LESSON=3` | `uv run scripts/class_analysis.py --lesson 3 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 3 --no-pull --ui` |
+| the class's ideas and runs | 4 | `make dashboard LESSON=4` | `uv run scripts/class_analysis.py --lesson 4 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 4 --no-pull --ui` |
 
 `make optuna-dashboard` serves on `http://127.0.0.1:8088` (`OPTUNA_PORT=<port>` for
 another port); its store exists once Part 1 of the lesson's exercise notebook has run.
@@ -60,10 +63,10 @@ they were last fetched; `PULL=1` fetches the newest first (the first run fetches
 own).
 
 The lesson folders are `notebooks/1_representation_and_head/exercises/`,
-`notebooks/2_kernels_state_and_gates/exercises/` and
-`notebooks/3_scaling_and_search/exercises/`. The exercise notebook is
-`05_exercises.ipynb` in lesson 1, `04_exercise.ipynb` in lesson 2 and
-`05_exercise.ipynb` in lesson 3.
+`notebooks/2_kernels_state_and_gates/exercises/`,
+`notebooks/3_scaling_and_search/exercises/` and `notebooks/4_language/exercises/`. The
+exercise notebook is `05_exercises.ipynb` in lesson 1, `04_exercise.ipynb` in lesson 2,
+`05_exercise.ipynb` in lesson 3 and `06_exercise.ipynb` in lesson 4.
 
 Lesson 3 adds two things to the loop. Every run logs what one image costs it,
 `flops_per_image` and `latency_us`, beside `n_params`, so step 6 reads accuracy against
@@ -72,6 +75,13 @@ FLOPs as a Pareto front, not only the best trial (`rows_of` and `plot_front` in
 has a control of equal compute beside it: the plain head at the same FLOPs per image,
 among the trials of the same space (`control_width` in `designs.py` gives its width from
 the design's FLOPs; Part 2 of `05_exercise.ipynb` gives the recipe).
+
+In lesson 4 a batch is an opinion's two streams as `Padded` batches, the chunk vectors and
+the legal patterns, and the objective is `macro_f1`: 13 issue areas of very unequal size.
+The harness's data knobs are `share` (the share of the training opinions) and
+`max_chunks` (the most chunks a run reads of an opinion); every run logs `n_train` and
+`chunks_read`, and its F1 per area (`f1_per_area` in `harness.py` sets runs side by side,
+and `rows_of` gives the trials of a study as such runs).
 
 ## Before the loop: Part 1 of the exercise notebook
 
@@ -97,6 +107,7 @@ search may leave out. The student reads the shapes in atlas before anything trai
 atlas-code-nightly view notebooks/1_representation_and_head/exercises   # lesson 1
 atlas-code-nightly view notebooks/2_kernels_state_and_gates/exercises   # lesson 2
 atlas-code-nightly view notebooks/3_scaling_and_search/exercises        # lesson 3
+atlas-code-nightly view notebooks/4_language/exercises                  # lesson 4
 ```
 
 ## 2. Build
@@ -113,6 +124,7 @@ shape after every stage:
 uv run notebooks/1_representation_and_head/exercises/designs.py   # lesson 1
 uv run notebooks/2_kernels_state_and_gates/exercises/designs.py    # lesson 2
 uv run notebooks/3_scaling_and_search/exercises/designs.py         # lesson 3
+uv run notebooks/4_language/exercises/designs.py                   # lesson 4
 ```
 
 ## 3. Baseline
