@@ -996,10 +996,10 @@ def bets():
         )
         + card(
             "attention",
-            "bets on neither",
+            "bets on content",
             a,
-            "any position may matter, wherever it stands",
-            "what matters lies far apart",
+            "a position takes its meaning from the whole context: from what is there, not from how far away",
+            "what matters may lie near or far",
             "few examples: it must learn what a kernel is given",
             built=True,
         )
@@ -1012,7 +1012,8 @@ def bets():
         'Lesson 2: every block is a <span class="v">bet</span> on geometry',
         pic,
         "A kernel bets that what matters lies close together, a state that it comes in order. "
-        "Attention bets on neither: it lets the data say which positions matter.",
+        "Attention bets that it can learn which parts of the context shape the meaning of which "
+        "other parts, near or far.",
     )
 
 
@@ -1083,10 +1084,10 @@ def far_apart():
     )
     g += e
     rows = (("kernel", 220), ("state", 370), ("attention", 500))
+    subs = ("Conv1D", "GRU", "")
     for k, (name, y) in enumerate(rows):
-        r = txt(0, y + 30, name, 30, INK, weight=600) + row_cells(
-            x0, y, n, cw, 40, hot=(2, 45)
-        )
+        r = txt(0, y + 30, name, 30, INK, weight=600) + txt(0, y + 60, subs[k], 22, MUT)
+        r += row_cells(x0, y, n, cw, 40, hot=(2, 45))
         if k == 0:
             r += rect(x0 + 43 * cw, y - 6, 5 * cw, 52, "none", P, 4)
             r += txt(cx(45), y + 76, "field: 5", 22, P, "middle", 600)
@@ -1097,7 +1098,7 @@ def far_apart():
             r += txt(
                 (cx(2) + cx(45)) / 2,
                 y - 36,
-                "the task: 44 positions",
+                "t = 2 to t = 45: 44 positions",
                 24,
                 MUT,
                 "middle",
@@ -1105,7 +1106,15 @@ def far_apart():
         elif k == 1:
             for i in range(2, 45):
                 r += arc(cx(i) + 4, cx(i + 1) - 4, y - 3, 6, V, 2)
-            r += txt((cx(2) + cx(45)) / 2, y - 22, "43 steps", 24, V, "middle", 600)
+            r += txt(
+                (cx(2) + cx(45)) / 2,
+                y - 22,
+                "43 steps: the gradient vanishes",
+                24,
+                V,
+                "middle",
+                600,
+            )
         else:
             r += arc(cx(45), cx(2), y + 44, -36, V, 4, marker="v")
             r += txt((cx(2) + cx(45)) / 2, y + 112, "1 step", 24, V, "middle", 600)
@@ -1114,10 +1123,13 @@ def far_apart():
         "far-apart",
         1,
         ["4.3"],
-        'When what matters lies <span class="v">far apart</span>',
+        'What matters could be <span class="v">anywhere</span>',
         g,
-        "Only positions 2 and 45 decide, with noise in between. Two kernels see a field of 5, "
-        "a state carries position 2 through 43 steps, attention reaches it in one.",
+        "Suppose what happens at t = 45 takes its meaning from what happened at t = 2. "
+        "A kernel only sees its receptive field (goal 2.4); a state has to carry t = 2 through 43 "
+        "steps and its gradient vanishes on the way (goal 2.5, lesson 2 slide 14). "
+        "Attention can learn that the early peak, the word <i>judge</i> or the earlier beats "
+        "explain what happens now.",
         h=640,
     )
 
@@ -1849,9 +1861,24 @@ def parts():
             "why attention",
             'Why <span class="v">attention</span>',
             [
-                ("a bet", "every block assumes something about the data"),
-                ("far apart", "positions 2 and 45 decide"),
-                ("rebuilt", "the task, measured"),
+                (
+                    "assumptions about the data",
+                    "attention makes assumptions about the underlying geometry of the data",
+                ),
+                (
+                    "data as a hologram",
+                    (
+                        "attention integrates all information from the full context window "
+                        "into every single token, just like a hologram"
+                    ),
+                ),
+                (
+                    "showcase",
+                    (
+                        "we create a toy problem to illustrate how attention outperforms "
+                        "other approaches"
+                    ),
+                ),
             ],
         ),
         2: divider(
