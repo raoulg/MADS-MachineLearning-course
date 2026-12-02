@@ -56,7 +56,8 @@ from pydantic import (
 SCHEMA = "mads-run/2"
 MAX_FILE_BYTES = 2_000_000
 MAX_ARTIFACT_BYTES = 256_000
-MAX_ATTR_BYTES = 20_000  # one user attr, measured as JSON
+# One user attr, measured as JSON: large enough for the confusion of 321 classes.
+MAX_ATTR_BYTES = 1_000_000
 MAX_CHANGED_FILES = 200
 ARTIFACT_SUFFIXES = (".json", ".txt", ".md", ".yaml", ".yml", ".py")
 # Every pattern is used with fullmatch, so a trailing newline never slips through.
@@ -88,7 +89,9 @@ SCALAR_METRICS = ("accuracy", "macro_recall", "macro_f1")
 PER_CLASS_METRICS = ("recall", "precision", "f1")
 OBJECTIVES = SCALAR_METRICS
 DEFAULT_OBJECTIVE = "accuracy"
-CLASS_NAME = re.compile(r"[\w\-. ]{1,64}", re.ASCII)
+# A class name as a dataset writes it, `domain/class` in a mix of datasets.
+CLASS_NAME = re.compile(r"[\w\-.,/() ]{1,128}", re.ASCII)
+CLASS_NAME_RULE = "at most 128 letters, digits, spaces and _ - . , / ( )"
 # How far a trial's value may lie from its objective in `metrics`: both are rounded.
 VALUE_TOLERANCE = 1e-4
 
@@ -266,8 +269,8 @@ def check_metrics(key: str, metrics: Any, spread: bool = False) -> None:
         for cls, value in per_class.items():
             if not isinstance(cls, str) or not CLASS_NAME.fullmatch(cls):
                 raise ValueError(
-                    f"attr {key!r}: {name} has the class {str(cls)[:64]!r}; a class "
-                    "name is at most 64 letters, digits, _ - . and spaces"
+                    f"attr {key!r}: {name} has the class {str(cls)[:128]!r}; a class "
+                    f"name is {CLASS_NAME_RULE}"
                 )
             number(f"{name}/{cls}", value)
 
@@ -282,8 +285,7 @@ def check_confusion(confusion: Any) -> None:
         isinstance(c, str) and CLASS_NAME.fullmatch(c) for c in classes
     ):
         raise ValueError(
-            "attr 'confusion': classes is a list of class names, each at most 64 "
-            "letters, digits, _ - . and spaces"
+            f"attr 'confusion': classes is a list of class names, each {CLASS_NAME_RULE}"
         )
     n = len(classes)
     if (

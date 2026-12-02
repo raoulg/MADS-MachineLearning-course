@@ -383,6 +383,12 @@ def read_store(store: Store, lesson: int) -> tuple[list[Submission], str, str]:
             subs.append(to_submission(db, f, lesson, login or NO_LOGIN, code, now))
         except ValueError as e:
             print(f"left out {f.study} #{f.trial.number}: " + "; ".join(explain(e)))
+    if found and not subs:
+        sys.exit(
+            f"all {len(found)} runs of lesson {lesson} in {source} are left out: none "
+            "fits the submission format, for the reasons above. The runs are still in "
+            "the store; do not run the study again."
+        )
     return subs, login, source
 
 

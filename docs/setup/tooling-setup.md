@@ -1108,6 +1108,19 @@ servers fail with "sh not found".
 
 ### Connect
 
+On a fresh machine the first start of `vectormesh` builds `fastmcp` and its dependencies,
+which takes longer than the 30 seconds Claude Code waits for a server. Start each coach
+once by hand first, so its dependencies are cached; stop it with Ctrl-C once it waits
+silently:
+
+```bash
+uv run --no-project https://raw.githubusercontent.com/raoulg/vectormesh/stable/vectormesh_mcp.py
+```
+
+```bash
+uv run --no-project https://raw.githubusercontent.com/raoulg/codestyle/stable/codestyle_mcp.py
+```
+
 - **Claude Code**: started in the `MADS-MachineLearning-course` folder (the restart at
   the end of M5), it sees `.mcp.json` and asks whether to use the project's MCP servers;
   the student approves once.
@@ -1267,7 +1280,7 @@ the browser, or `docs/setup/01_git crash course.pdf` (Dutch, the teacher's own).
 | `git pull` on `master` says "would be overwritten" | They edited or committed on `master`. Commit on their branch, never again |
 | Merge conflict in a lesson notebook after `git merge master` | They edited the teacher's file in place. Resolve, then rename their copy |
 | `atlas-code --version` older than the latest release | Run the install command again, or `brew upgrade atlas-code` |
-| `atlas`, `vectormesh` or `codestyle` "failed to connect" | Run its command by hand; the traceback is the error |
+| `atlas`, `vectormesh` or `codestyle` "failed to connect" | Run its command by hand; the traceback is the error. No traceback, and it waits silently: the first start was building its dependencies; reconnect with `/mcp` |
 | `vectormesh` fails with `SyntaxError` on line 1, `404: Not Found` | Its `stable` release is not out yet; tell the teacher; M8 |
 | A coach fails with "sh not found" (Windows) | The assistant was not started from Git Bash; start it from Git Bash |
 | `gh repo fork` says the fork exists | It does; go on with the clone |
