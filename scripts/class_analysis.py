@@ -9,15 +9,31 @@ The class's runs are the `lesson<N>/<student>/<run_id>.json` files on the class
 repository's `main`; they are read with git exactly as `collect_runs.py` reads them. The
 result is one self-contained HTML page, `artefacts/class-analysis/lesson<N>/index.html`,
 that fills one screen: a header with the yardstick every comparison is read against, and
-one view per tab. It opens on what the class investigated: per learning goal of the
+one view per tab. It opens on the front page (`highlights_view`): the best model of the
+class, the models on the cheapest way to each score with what they are made of, the
+lesson's pairs of axes read together (`HIGHLIGHT_PAIRS`) and what each choice of the
+lesson moved. A click on a model of the front opens it: its idea and the ideas that lead
+to it, its curves, and its architecture, read from the `designs.py` its student handed
+in (`design_flow`: the stages `forward` calls, with the options of this model's config
+on or off). Then what the class investigated: per learning goal of the
 lesson (`THEMES`), one picture of the class's evidence beside the students whose ideas
 asked about it, each idea named by its tags (`TAGS`) and its final; a click on a name
-lights up that student's trials. The other tabs: who built on whom, one row per student;
-the handed-out baseline run again by everyone, whose spread is the noise; the class's
-trials above the baseline in parallel coordinates; pairs of head choices crossed per
-encoder; accuracy against the compute of training the head, where a click sets a trial
-beside the others of about the same compute; and how much each student tried. A click on
-an idea opens it in a drawer.
+lights up that student's trials. A goal without a picture of its own shows, per axis, one
+line per search that varied it (`fig_contrasts`), on every metric of the page's family at
+once (`metric_switch`), and under the lines what each search varied with that axis and
+what it held fixed (`contrast_table`). The other tabs: who built on whom, as a
+tree in which an idea stands right of the idea it builds on, or one row per student; the
+handed-out models run again by everyone, whose spread is the noise; the class's trials
+above the baseline in parallel coordinates, with under them what a kept subset (a floor
+on the score, a student, a range on an axis) has in common (`subset_rows`); heatmaps of
+two axes crossed, per encoder for the head of lesson 1 and over the handed-out search
+otherwise (`GRID_PAIRS`); the score against what a model costs, where a click sets a trial beside the others of about the same compute; and how
+much each student tried. A click on an idea opens it in a drawer.
+
+A lesson's own choices are its entries in `THEMES`, `LINE_AXES`, `GRID_PAIRS`,
+`HIGHLIGHT_AXES` and `HIGHLIGHT_PAIRS`; a
+lesson without one gets a theme per searched axis, the axes its studies varied and the
+pairs of `grid_pairs`.
 
 The teacher is the owner of the class repository (`--teacher` names another login). The
 teacher's runs are drawn and named as the teacher's, and the teacher counts as no
@@ -31,26 +47,32 @@ Scores of different datasets are never compared with each other: every picture t
 compares scores does so per dataset. Every figure reads one metric, named on it: by
 default the objective most studies of the lesson search, or `--metric macro_recall`, or
 one class of a metric per class, `--metric recall/F`. A run that does not log the
-metric has no score on the page.
+metric has no score on the page. Where the runs log a macro mean and up to
+`MAX_CLASSES` classes of it, the page is written once per metric (`metric_family`:
+`index.html` on the macro mean, `recall-S.html` on one class), each linking the others,
+and an idea's card names its final per class.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import base64
 import hashlib
 import html
 import json
 import math
+import operator
 import os
 import re
 import sys
 import webbrowser
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from itertools import combinations, pairwise
 from pathlib import Path
 from types import SimpleNamespace
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -150,6 +172,61 @@ def metric_names(subs: Iterable[Submission]) -> list[str]:
     return sorted(seen, key=lambda n: ("/" in n, n))
 
 
+MAX_CLASSES = 6  # classes a page can still show side by side
+
+
+def metric_head(metric: str) -> str:
+    """The metric per class that `metric` is of: `recall` for `macro_recall` and for
+    `recall/S`."""
+    return metric.removeprefix("macro_").split("/")[0]
+
+
+def metric_family(metric: str, known: Iterable[str]) -> list[str]:
+    """`metric` with the metrics it is read beside: the macro mean first, then one per
+    class (`macro_recall`, `recall/N`, `recall/S`, `recall/V`). `metric` alone when the
+    runs log no macro mean of it, or more than `MAX_CLASSES` classes."""
+    known = list(known)
+    head = metric_head(metric)
+    per_class = [m for m in known if m.startswith(f"{head}/")]
+    if f"macro_{head}" not in known or not 0 < len(per_class) <= MAX_CLASSES:
+        return [metric]
+    return [f"macro_{head}", *per_class]
+
+
+def metric_file(metric: str, family: list[str]) -> str:
+    """The file of the page that reads `metric`: `index.html` for the first of its
+    family, else the metric's name (`recall-S.html`)."""
+    return "index.html" if metric == family[0] else f"{metric.replace('/', '-')}.html"
+
+
+def by_class(sub: Submission, metric: str) -> dict[str, object] | None:
+    """A run's score per class on the metric per class behind `metric`
+    (`metric_head`), as `{"of": "recall", "values": {"N": 0.95, ...}}`; None when the
+    run logs none, or more than `MAX_CLASSES` classes."""
+    head = metric_head(metric)
+    values = {
+        name.split("/", 1)[1]: sub.metric(name)
+        for name in sub.metric_names()
+        if name.startswith(f"{head}/")
+    }
+    values = {c: v for c, v in values.items() if v is not None}
+    if not 0 < len(values) <= MAX_CLASSES:
+        return None
+    return {"of": head, "values": values}
+
+
+def classes_line(found: object) -> str:
+    """A score per class (`by_class`) as one line of words: the metric, then each class
+    with its score."""
+    if not isinstance(found, dict) or not found.get("values"):
+        return ""
+    cells = "".join(
+        f"<span><i>{esc(c)}</i> <span class='num'>{float(v):.2f}</span></span>"
+        for c, v in found["values"].items()
+    )
+    return f"<span class='by-class'><span>{esc(found['of'])}</span>{cells}</span>"
+
+
 def curve_of(sub: Submission, metric: str) -> list[float] | None:
     """`metric` after every epoch of a run: the curve a trial logs as the user attr of
     that name, or, for a trial of a search on `metric`, the values it reported per
@@ -200,9 +277,12 @@ def runs_frame(subs: Iterable[Submission], metric: str = METRIC) -> pd.DataFrame
             # every run is read on one metric, whatever its study searched
             "score": sub.metric(metric),
             "std": sub.spread(metric),
+            "by_class": by_class(sub, metric),
+            "macro": sub.metric(f"macro_{metric_head(metric)}"),
             "objective": sub.objective(),
             "n": attrs.get("n_repeats"),
             "n_params": attrs.get("n_params"),
+            "flops_per_image": attrs.get("flops_per_image"),
             "train_seconds": attrs.get("train_seconds"),
             "architecture": word(attrs.get("architecture")) or None,
             "builds_on": word(attrs.get("builds_on")),
@@ -231,7 +311,7 @@ def runs_frame(subs: Iterable[Submission], metric: str = METRIC) -> pd.DataFrame
     df = pd.DataFrame(rows)
     if df.empty:
         return df
-    for col in ("score", "std", "n", "n_params", "train_seconds"):
+    for col in ("score", "std", "macro", "n", "n_params", "flops_per_image", "train_seconds"):  # fmt: skip
         df[col] = pd.to_numeric(df[col], errors="coerce")
     # A student who ran a handed-out notebook twice submits both sessions; only the latest
     # counts, so the class compares one execution per student.
@@ -275,6 +355,7 @@ def comparisons(df: pd.DataFrame) -> pd.DataFrame:
                 "final_std": f["std"],
                 "final_n": f["n"],
                 "gain_pt": 100 * gain,
+                "final_classes": f.get("by_class"),
                 "best_trial": best,
                 "survived": gain / (best - b.score) if best > b.score else float("nan"),
                 "n_trials": len(trials),
@@ -309,15 +390,20 @@ def handed_out_trials(df: pd.DataFrame) -> pd.DataFrame:
 
 
 class Noise(NamedTuple):
-    """How far one model's score moves when it is run again: the runs of the handed-out
-    baseline's config, by everyone, each a mean over its own seeds. `center` is their
-    median score, `spread` the standard deviation between them, `n` how many there are,
-    `dataset` where they ran."""
+    """How far one model's score moves when it is run again. `center` is the median
+    score of the handed-out baseline's runs, the line every picture reads a score
+    against. `spread` is the standard deviation between the `n` runs of one model the
+    class ran again and again (`repeated`), each a mean over its own seeds: the
+    handed-out design the lesson states its hypothesis on, where the class ran one, else
+    the baseline. `of` names that run, `dataset` is where they ran. A baseline may train
+    nothing (always the largest class) and then scores the same every time; the design
+    is a trained model."""
 
     center: float
     spread: float
     n: int
     dataset: str
+    of: str = "baseline"
 
     @property
     def between(self) -> float:
@@ -352,18 +438,52 @@ def reruns(df: pd.DataFrame) -> pd.DataFrame:
     return base[configs == common].sort_values("score").reset_index(drop=True)
 
 
+REPEATED_ROLES = ("baseline", "hypothesis")
+MIN_REPEATS = 3  # runs of one config before their spread is read
+
+
+def repeated(df: pd.DataFrame) -> list[tuple[str, pd.DataFrame]]:
+    """The models the class ran again and again, each with its runs sorted by score:
+    the handed-out baseline (`reruns`) first, then every other handed-out run outside
+    the search (`REPEATED_ROLES`) that `MIN_REPEATS` or more runs share one name and one
+    config of, the most runs first."""
+    base = reruns(df)
+    out = [("baseline", base)] if len(base) else []
+    sel = df[
+        (df.origin == "notebook") & df.role.isin(REPEATED_ROLES) & df.score.notna()
+    ]
+    if sel.empty:
+        return out
+    keys = sel.apply(config_of, axis=1)
+    handed = config_of(base.iloc[0]) if len(base) else None
+    groups = [
+        (str(name), g.sort_values("score").reset_index(drop=True))
+        for (name, role, key), g in sel.groupby([sel.name, sel.role, keys])
+        if len(g) >= MIN_REPEATS and not (role == "baseline" and key == handed)
+    ]
+    return out + sorted(groups, key=lambda x: -len(x[1]))
+
+
 def class_noise(df: pd.DataFrame) -> Noise | None:
-    """The noise of `reruns`: None with fewer than three runs, too few to say how far
-    a score moves, or when they all score the same, which says nothing either."""
-    runs = reruns(df)
-    spread = float(runs.score.std(ddof=1)) if len(runs) >= 3 else math.nan
+    """The noise of the class: None with fewer than `MIN_REPEATS` runs of the handed-out
+    baseline, too few to say how far a score moves, or when every repeated model scores
+    the same each time, which says nothing either."""
+    groups = [(name, g) for name, g in repeated(df) if len(g) >= MIN_REPEATS]
+    if not groups or groups[0][0] != "baseline":
+        return None
+    base = groups[0][1]
+    # groups[1:] holds the trained handed-out designs, the most runs first
+    trained = [g for g in groups[1:] if (g[1].role == "hypothesis").all()]
+    name, runs = trained[0] if trained else groups[0]
+    spread = float(runs.score.std(ddof=1))
     if math.isnan(spread) or spread < 1e-9:
         return None
     return Noise(
-        center=float(runs.score.median()),
+        center=float(base.score.median()),
         spread=spread,
         n=len(runs),
-        dataset=str(runs.dataset.iloc[0]),
+        dataset=str(base.dataset.iloc[0]),
+        of=name,
     )
 
 
@@ -700,12 +820,42 @@ def train_flops(trials: pd.DataFrame) -> pd.Series:
     return 6 * params * epochs * rows_
 
 
+MEASURED, FROM_PARAMS, TRAINING = "measured", "from parameters", "training"
+
+
+def with_cost(runs: pd.DataFrame) -> pd.DataFrame:
+    """`runs` with `flops`, what a run costs, and `flops_kind`, how that is known. Where
+    runs log the FLOPs of one forward pass (`flops_per_image`), that is the cost
+    (`MEASURED`); a run that logs none stands at the FLOPs its parameters predict, by
+    the straight line on log axes through the runs that log both (`FROM_PARAMS`). Where
+    no run logs them, the cost is the compute of training the head (`train_flops`,
+    `TRAINING`)."""
+    out = runs.copy()
+    measured = column(out, "flops_per_image")
+    if not measured.notna().any():
+        out["flops"], out["flops_kind"] = train_flops(out), TRAINING
+        return out
+    params = column(out, "n_params")
+    both = measured.notna() & (params > 0)
+    predicted = pd.Series(np.nan, index=out.index)
+    if both.sum() >= 3 and params[both].nunique() > 1:
+        slope, at = np.polyfit(np.log(params[both]), np.log(measured[both]), 1)
+        predicted = np.exp(at + slope * np.log(params.where(params > 0)))
+    out["flops"] = measured.fillna(predicted)
+    out["flops_kind"] = np.where(measured.notna(), MEASURED, FROM_PARAMS)
+    return out
+
+
+def cost_kind(runs: pd.DataFrame) -> str:
+    """Which cost `runs` carry (`with_cost`): `MEASURED` or `TRAINING`."""
+    kinds = set(runs.flops_kind) if "flops_kind" in runs else {TRAINING}
+    return TRAINING if TRAINING in kinds else MEASURED
+
+
 def all_trials(df: pd.DataFrame) -> pd.DataFrame:
     """Every finished trial of the class, handed-out search and own studies alike, with
-    `flops`, the compute of training its head (`train_flops`)."""
-    trials = finished(df[df.role == "trial"]).copy()
-    trials["flops"] = train_flops(trials)
-    return trials.reset_index(drop=True)
+    `flops`, what it costs (`with_cost`)."""
+    return with_cost(finished(df[df.role == "trial"])).reset_index(drop=True)
 
 
 # ---- the pictures ----------------------------------------------------------------------
@@ -723,6 +873,10 @@ FONT = "Outfit, 'Segoe UI', Helvetica, Arial, sans-serif"
 MONO = "'JetBrains Mono', ui-monospace, Menlo, monospace"
 # A score above the baseline, from just above it to the best: one hue, light to dark.
 SCORE_SCALE = [[0.0, "#d6e6ec"], [0.35, "#7fb0c3"], [0.7, "#2f7491"], [1.0, "#0c3445"]]
+# The score of a line among many: the hue changes with the score as well as the
+# lightness, so a high line stands out of the lines it crosses.
+LINE_SCALE = [[0.0, "#e9dfa6"], [0.3, "#a9cf9a"], [0.55, "#4fa9a8"], [0.8, "#2a6f97"],
+              [1.0, "#12264f"]]  # fmt: skip
 
 
 # Okabe and Ito's colours, distinct for colour-blind readers, one per encoder.
@@ -734,6 +888,8 @@ ENCODER_COLOURS = [
     "#56B4E9",
     "#E69F00",
     "#000000",
+    "#7F7F7F",
+    "#8C6D00",
 ]
 
 AXES = [
@@ -742,6 +898,41 @@ AXES = [
 ]  # fmt: skip
 CATEGORICAL = {"activation", "norm", "skip", "encoder", "dataset", "gate", "head"}
 LOG_AXES = {"lr", "hidden_dim"}
+# Per lesson, the axes of the parallel coordinates in their order. A lesson without an
+# entry gets the axes its studies varied (`varied_axes`).
+LINE_AXES: dict[int, list[str]] = {1: AXES}
+MAX_AXES = 11  # axes of parallel coordinates that still read on one screen
+NOT_SET = "not set"  # the tick of a trial whose design has no such axis
+
+
+def varied_axes(trials: pd.DataFrame, most: int = MAX_AXES) -> list[str]:
+    """The axes the class searched, those most studies varied first: an axis counts for
+    a study when its trials take more than one value of it. The learning rate, which
+    nearly every study tunes along the way, stands last."""
+    if trials.empty or "experiment" not in trials:
+        return []
+    counts: Counter[str] = Counter()
+    for _, g in trials.groupby("experiment"):
+        for c in g.columns:
+            if (
+                c.startswith("p_")
+                and g[c].astype(str).nunique() > 1
+                and g[c].notna().any()
+            ):
+                counts[c.removeprefix("p_")] += 1
+    tuned = [a for a in ("lr",) if a in counts]
+    rest = [a for a, _ in counts.most_common() if a not in ALONG_THE_WAY]
+    return rest[: most - len(tuned)] + tuned
+
+
+def group_of(trials: pd.DataFrame) -> tuple[str, pd.Series]:
+    """What the pictures set the class's trials apart by, and each trial's value of it:
+    the encoder where the trials have one, else the student who ran it."""
+    if "p_encoder" in trials and trials.p_encoder.notna().any():
+        return "encoder", trials.p_encoder.fillna("unknown").astype(str)
+    if "student" in trials:
+        return "student", trials.student.fillna("unknown").astype(str).map(plain)
+    return "encoder", pd.Series("unknown", index=trials.index)
 
 
 def style(fig: go.Figure, height: int, **layout) -> go.Figure:
@@ -789,11 +980,31 @@ def score_range(scores: Iterable[float], noise: Noise | None) -> list[float]:
     return [low, high + pad]
 
 
-def axis_values(col: pd.Series, axis: str) -> tuple[pd.Series, dict]:
+def axis_values(
+    col: pd.Series, axis: str, not_set: bool = False
+) -> tuple[pd.Series, dict]:
     """A param's values for a parallel axis, and the axis's ticks: a choice spread over
-    its values, a number on a log scale for `LOG_AXES` when all are positive."""
-    if axis in CATEGORICAL or col.dtype == object or col.dtype == bool:
-        cats = sorted(col.dropna().astype(str).unique())
+    its values, a number on a log scale for `LOG_AXES` when all are positive. With
+    `not_set`, a trial without the param stands at a tick of its own (`NOT_SET`) under
+    the others, so its line is drawn."""
+    if not_set and col.isna().any():
+        values, ticks = axis_values(col.dropna(), axis)
+        real = pd.to_numeric(values, errors="coerce").dropna()
+        low, high = (float(real.min()), float(real.max())) if len(real) else (0.0, 1.0)
+        under = low - max((high - low) * 0.18, 0.5 if "ticktext" in ticks else 1e-9)
+        vals = list(ticks.get("tickvals") or np.linspace(low, high, 4))
+        text = list(ticks.get("ticktext") or [f"{v:.3g}" for v in vals])
+        out = {**ticks, "tickvals": [under, *vals], "ticktext": [NOT_SET, *text],
+               "range": [under, max(high, low + 1e-9)]}  # fmt: skip
+        return values.reindex(col.index).fillna(under), out
+    if (
+        axis in CATEGORICAL
+        or col.dtype == bool
+        or not pd.api.types.is_numeric_dtype(col)
+    ):
+        cats = sorted(
+            col.dropna().astype(str).unique(), key=lambda v: order_key(v, axis)
+        )
         if axis == "encoder":
             cats = list(encoder_order(cats))  # smallest to largest
         codes = col.astype(str).map({c: i for i, c in enumerate(cats)})
@@ -820,25 +1031,90 @@ def axis_values(col: pd.Series, axis: str) -> tuple[pd.Series, dict]:
     if len(whole) and (whole == whole.round()).all() and whole.max() - whole.min() <= 8:
         steps = list(range(int(whole.min()), int(whole.max()) + 1))
         return values, {"tickvals": steps, "ticktext": [str(v) for v in steps]}
+    if 1 < whole.nunique() <= 8:  # a number that takes a few values: a tick at each
+        steps = sorted(whole.unique())
+        return values, {"tickvals": steps, "ticktext": [f"{v:g}" for v in steps]}
     return values, {}
+
+
+def value_groups(values: pd.Series) -> pd.Series:
+    """A param's values as the groups a subset of trials is counted in: a choice as it
+    is, and a number with up to `MAX_BINS` values too. Of a number with more, a value
+    that one trial in twenty takes stands alone and the others stand in ranges
+    (`grid_bins`), so a value most studies fixed is not lost in a range."""
+    if not is_number_axis(values):
+        return values.astype(str)
+    numbers = pd.to_numeric(values, errors="coerce")
+    names = numbers.map(lambda v: f"{v:.3g}")
+    if numbers.nunique() <= MAX_BINS:
+        return names
+    share = numbers.value_counts(normalize=True)
+    rest = ~numbers.isin(share[share >= 0.05].index)
+    if numbers[rest].nunique() > 1:
+        names[rest] = grid_bins(numbers[rest])
+    return names
+
+
+def subset_rows(shown: pd.DataFrame, noise: Noise | None) -> dict[str, object]:
+    """What the page needs to say what a subset of `shown` trials has in common, a list
+    per trial in the order of `shown`: who ran it and under which idea, its points above
+    the baseline (its score without one), its score per class, and per param that
+    differs among the trials the group its value stands in (`value_groups`; `NOT_SET`
+    for a trial whose design has no such param)."""
+    first = varied_axes(shown, most=99)
+    params = [c.removeprefix("p_") for c in shown.columns if c.startswith("p_")]
+    names = [*first, *sorted(a for a in params if a not in first)]
+    axes = []
+    for a in names:
+        col = shown[f"p_{a}"]
+        if a in ("dataset", "seed") or col.nunique() + int(col.isna().any()) < 2:
+            continue
+        groups = value_groups(col.dropna()).reindex(col.index).fillna(NOT_SET)
+        cats = sorted(set(groups), key=lambda v, a=a: (v == NOT_SET, order_key(v, a)))
+        at = {c: i for i, c in enumerate(cats)}
+        axes.append({"name": a, "values": cats, "codes": [at[g] for g in groups]})
+
+    def text(name: str) -> pd.Series:
+        return shown[name].fillna("").astype(str) if name in shown else pd.Series("", index=shown.index)  # fmt: skip
+
+    handed = text("origin") == "notebook"
+    idea = text("idea_name")
+    found = [f for f in shown.by_class if isinstance(f, dict)] if "by_class" in shown else []  # fmt: skip
+    classes = list(found[0]["values"]) if found else []
+    per_class = beside(shown, "", [f"{found[0]['of']}/{c}" for c in classes]) if found else {}  # fmt: skip
+    center = noise.center if noise is not None else 0.0
+    return {
+        "who": [plain(w) for w in text("student")],
+        "idea": ["" if h else i for h, i in zip(handed, idea, strict=True)],
+        "gain": [round(100 * (v - center), 2) if noise is not None else round(v, 4)
+                 for v in shown.score],
+        "unit": "pt above the baseline" if noise is not None else "",
+        "classes": {m.replace("/", " "): listed(v.round(4)) for m, v in per_class.items()},
+        "axes": axes,
+    }  # fmt: skip
 
 
 def fig_lines(
     trials: pd.DataFrame,
-    axes: list[str],
+    axes: list[str] | None,
     noise: Noise | None,
     metric: str,
     height: int = 420,
 ) -> tuple[go.Figure, int]:
     """Parallel coordinates of the finished `trials` that beat the baseline, over the
-    `axes` that vary among them, coloured by score from the baseline up. Also the number
-    of finished trials left out because they scored under the baseline (all are drawn
-    when there is no baseline)."""
+    `axes` that vary among them (`varied_axes` when none are given), coloured by score:
+    the palest tenth of the lines share the lightest colour, so the colour is spent on
+    the scores the class reached. The figure also carries the colours per group
+    (`group_of`) and what the page counts a kept subset of the lines by
+    (`subset_rows`). Also the number of finished trials left out because they scored under
+    the baseline (all are drawn when there is no baseline)."""
     done = finished(trials)
     floor = noise.center if noise is not None else -math.inf
     shown = done[done.score > floor].sort_values("score")
     below = len(done) - len(shown)
     fig = go.Figure()
+    generic = axes is None
+    axes = varied_axes(shown) if axes is None else axes
     used = [a for a in axes if f"p_{a}" in shown and shown[f"p_{a}"].nunique() > 1]
     if shown.empty or not used:
         empty_note(fig, "no finished trial above the baseline" if used or shown.empty
@@ -846,7 +1122,7 @@ def fig_lines(
         return style(fig, 200), below
     dims = []
     for axis in used:
-        values, ticks = axis_values(shown[f"p_{axis}"], axis)
+        values, ticks = axis_values(shown[f"p_{axis}"], axis, not_set=generic)
         label = "hidden width" if axis == "hidden_dim" else (
             "hidden layers" if axis == "n_hidden_layers" else axis)  # fmt: skip
         dims.append({"label": label, "values": values, **ticks})
@@ -861,24 +1137,19 @@ def fig_lines(
         score["tickvals"] = [low + g / 100 for g in gains[::step]]
         score["ticktext"] = [f"+{g}" for g in gains[::step]]
     dims.append(score)
+    pale = float(shown.score.quantile(0.1)) if len(shown) >= 20 else low
     by_score = {
         "color": shown.score.tolist(),
-        "colorscale": SCORE_SCALE,
-        "cmin": low,
+        "colorscale": LINE_SCALE,
+        "cmin": min(max(low, pale), top - 1e-6),
         "cmax": top,
         "showscale": False,
     }
-    encoders = (
-        list(encoder_order(shown.p_encoder.fillna("unknown").astype(str)))
-        if "p_encoder" in shown
-        else []
-    )
-    codes = [
-        encoders.index(e) if e in encoders else 0
-        for e in shown.get("p_encoder", pd.Series("unknown", index=shown.index))
-        .fillna("unknown")
-        .astype(str)
-    ]
+    group, of = group_of(shown)
+    encoders = list(encoder_order(of)) if group == "encoder" else sorted(set(of))
+    if "p_encoder" not in shown and group == "encoder":
+        encoders = []
+    codes = [encoders.index(e) if e in encoders else 0 for e in of]
     steps = max(len(encoders), 1)
     by_encoder = {
         "color": codes,
@@ -900,6 +1171,9 @@ def fig_lines(
                 for i, e in enumerate(encoders)
             ],
             "encoder_axis": used.index("encoder") if "encoder" in used else None,
+            "group": group,
+            "floor": [low, top] if noise is not None else None,
+            "rows": subset_rows(shown, noise),
         }
     )
     fig.add_trace(
@@ -915,28 +1189,62 @@ def fig_lines(
     return style(fig, height, margin={"l": 110, "r": 90, "t": 54, "b": 24}), below
 
 
-def fig_reruns(runs: pd.DataFrame, noise: Noise, metric: str) -> go.Figure:
-    """Every rerun of the handed-out baseline as a dot with its seeds' spread, the
-    median as a line and median ± the standard deviation between runs as a band."""
+def fig_reruns(
+    groups: list[tuple[str, pd.DataFrame]],
+    noise: Noise,
+    metric: str,
+    best: float | None = None,
+) -> go.Figure:
+    """Every model the class ran again (`repeated`) as one row of dots, a dot one run
+    with its seeds' spread, on one score axis that runs on to `best`, the class's best
+    final: the spread of a model is read against the differences the class found. The
+    band is the median ± the standard deviation between runs of the model the noise is
+    of."""
     fig = go.Figure()
-    labels = [
-        plain(f"{r.student} · {r.study}" if isinstance(r.study, str) else f"{r.student} · notebook")
-        for r in rows(runs)
-    ]  # fmt: skip
-    fig.add_vrect(x0=noise.center - noise.spread, x1=noise.center + noise.spread,
-                  fillcolor=BLUE_WASH, opacity=0.55, line_width=0, layer="below")  # fmt: skip
-    fig.add_vline(x=noise.center, line_color=BLUE, line_width=1.5, line_dash="dot")
-    fig.add_scatter(
-        x=runs.score, y=labels, mode="markers",
-        marker={"size": 11, "color": BLUE, "line": {"color": PAPER, "width": 1.5}},
-        error_x={"type": "data", "array": runs["std"].fillna(0), "color": BLUE,
-                 "thickness": 1.5, "width": 0},
-        hovertemplate="%{y}<br>%{x:.4f} (bar: one standard deviation over its seeds)<extra></extra>",
-        showlegend=False,
+    rows_ = list(reversed(groups))
+    for k, (name, runs) in enumerate(rows_):
+        n = len(runs)
+        # the dots of a row fan out over its height, in the order of their score
+        lift = [k + (0.56 * (i / (n - 1)) - 0.28 if n > 1 else 0.0) for i in range(n)]
+        mine = name == noise.of
+        if mine:
+            mid = float(runs.score.median())
+            fig.add_shape(type="rect", x0=mid - noise.spread, x1=mid + noise.spread,
+                          y0=k - 0.42, y1=k + 0.42, fillcolor=BLUE_WASH, opacity=0.7,
+                          line_width=0, layer="below")  # fmt: skip
+            fig.add_shape(type="line", x0=mid, x1=mid, y0=k - 0.42, y1=k + 0.42,
+                          line={"color": BLUE, "width": 1.5, "dash": "dot"})  # fmt: skip
+        fig.add_scatter(
+            x=runs.score, y=lift, mode="markers",
+            marker={"size": 10, "color": BLUE if mine else MUTED,
+                    "line": {"color": PAPER, "width": 1.5}},
+            error_x={"type": "data", "array": runs["std"].fillna(0),
+                     "color": BLUE if mine else MUTED, "thickness": 1.2, "width": 0},
+            text=[plain(f"{r.student} · {r.study}" if isinstance(r.study, str)
+                        else f"{r.student} · notebook") for r in rows(runs)],
+            hovertemplate=f"{plain(name)}<br>%{{text}}<br>%{{x:.4f}} (bar: one standard "
+                          "deviation over its seeds)<extra></extra>",
+            showlegend=False,
+        )  # fmt: skip
+    scores = pd.concat([g.score for _, g in groups])
+    low, high = float(scores.min()), float(scores.max())
+    if best is not None and not math.isnan(best) and best > high:
+        high = best
+        fig.add_vline(x=best, line_color=ORANGE, line_width=1.5)
+        fig.add_annotation(x=best, y=1, yref="paper", text="best final of the class",
+                           xanchor="right", yanchor="bottom", showarrow=False,
+                           font={"family": FONT, "size": 13, "color": ORANGE})  # fmt: skip
+    pad = (high - low) * 0.05 or 0.01
+    fig.update_xaxes(title=metric, tickformat=".2f", range=[low - pad, high + pad])
+    fig.update_yaxes(
+        tickvals=list(range(len(rows_))),
+        ticktext=[plain(f"{name} · {plural(len(g), 'run')}") for name, g in rows_],
+        range=[-0.6, len(rows_) - 0.4], showgrid=False,
+        tickfont={"family": MONO, "size": 13},
     )  # fmt: skip
-    fig.update_xaxes(title=f"{metric} of the handed-out baseline", tickformat=".3f")
-    fig.update_yaxes(tickfont={"family": MONO, "size": 11}, showgrid=False)
-    return style(fig, 26 * len(runs) + 90, margin={"l": 330, "r": 24, "t": 12, "b": 56})
+    return style(
+        fig, 110 * len(rows_) + 110, margin={"l": 250, "r": 24, "t": 30, "b": 56}
+    )
 
 
 BIN_ORDER = {
@@ -1131,6 +1439,119 @@ def fig_interactions(
     return fig
 
 
+MAX_BINS = 5  # bins of a number that takes more values than that
+GRID_AXES = 3  # numbers, and choices, of the handed-out search that get grids
+
+
+def grid_bins(values: pd.Series) -> pd.Series:
+    """A searched axis as the rows or columns of a grid: a choice, or a number with up
+    to `MAX_BINS` values, as it is; a number with more values in `MAX_BINS` ranges with
+    about as many trials each."""
+    numbers = pd.to_numeric(values, errors="coerce")
+    if not is_number_axis(values) or numbers.isna().any():
+        return values.astype(str)
+    if numbers.nunique() <= MAX_BINS:
+        return numbers.map(lambda v: f"{v:g}")
+    edges_ = sorted(set(numbers.quantile(np.linspace(0, 1, MAX_BINS + 1))))
+    names = [f"{lo:.3g}–{hi:.3g}" for lo, hi in pairwise(edges_)]
+    return pd.cut(numbers, edges_, include_lowest=True, labels=names).astype(str)
+
+
+# Per lesson, the pairs of axes of the handed-out search that get a grid, rows first. A
+# lesson without an entry gets `grid_pairs`.
+GRID_PAIRS: dict[int, list[tuple[str, str]]] = {
+    2: [("depth", "width"), ("kernel_size", "depth"), ("kernel_size", "width"),
+        ("skip", "depth"), ("gate", "depth"), ("downsample", "depth"),
+        ("downsample", "width"), ("class_weight", "depth"), ("dropout", "width")],
+}  # fmt: skip
+
+
+def is_number_axis(values: pd.Series) -> bool:
+    """Whether a param is a number and not a choice (a switch counts as a choice)."""
+    kind = pd.api.types.infer_dtype(values.dropna(), skipna=True)
+    return kind in {"integer", "floating", "mixed-integer-float"}
+
+
+def grid_pairs(trials: pd.DataFrame) -> list[tuple[str, str]]:
+    """The pairs of axes a search gets grids of: its numbers against each other, its
+    choices against each other, and each choice against the first number, over the
+    first `GRID_AXES` of each (`varied_axes`)."""
+    axes = [a for a in varied_axes(trials, most=99) if a != "lr"]
+    numbers = [a for a in axes if is_number_axis(trials[f"p_{a}"].dropna())][:GRID_AXES]
+    choices = [a for a in axes if a not in numbers][:GRID_AXES]
+    return [*combinations(numbers, 2), *combinations(choices, 2),
+            *[(c, numbers[0]) for c in choices if numbers]]  # fmt: skip
+
+
+def fig_search_grids(
+    trials: pd.DataFrame,
+    noise: Noise,
+    metric: str,
+    pairs: list[tuple[str, str]] | None = None,
+) -> go.Figure | None:
+    """Grids of two axes of the handed-out search against each other (`pairs`, those of
+    them the search varied, or `grid_pairs`),
+    over the class's trials of that search pooled: one search of the space, many times
+    the size. A cell is the median score of its finished trials in points above the
+    baseline; a cell with fewer than `MIN_CELL` trials gets no colour, and the best cell
+    is set in bold. None when the search has fewer than `MIN_FACET` finished trials or
+    no pair of axes."""
+    handed = (
+        finished(trials[trials.origin == "notebook"])
+        if "origin" in trials
+        else trials.iloc[:0]
+    )
+    if len(handed) < MIN_FACET:
+        return None
+    varied = set(varied_axes(handed, most=99))
+    pairs = (
+        grid_pairs(handed)
+        if pairs is None
+        else [(a, b) for a, b in pairs if a in varied and b in varied]
+    )
+    if not pairs:
+        return None
+    cols = min(3, len(pairs))
+    n_rows = math.ceil(len(pairs) / cols)
+    height = 300 * n_rows + ROW_GAP * (n_rows - 1) + 90
+    fig = make_subplots(rows=n_rows, cols=cols, subplot_titles=[f"{a} × {b}" for a, b in pairs],
+                        horizontal_spacing=0.08,
+                        vertical_spacing=ROW_GAP / (height - 90) if n_rows > 1 else 0.1)  # fmt: skip
+    grids = []
+    for a, b in pairs:
+        grid = handed.assign(_y=grid_bins(handed[f"p_{a}"]).values,
+                             _x=grid_bins(handed[f"p_{b}"]).values).groupby(["_y", "_x"]).score  # fmt: skip
+        med, cnt = grid.median().unstack(), grid.size().unstack().fillna(0)
+        ys = sorted(med.index, key=lambda v, a=a: order_key(v, a))
+        xs = sorted(med.columns, key=lambda v, b=b: order_key(v, b))
+        gain = 100 * (med.reindex(index=ys, columns=xs) - noise.center)
+        cnt = cnt.reindex(index=ys, columns=xs).fillna(0)
+        grids.append(
+            (a, b, xs, ys, gain, cnt, gain.where((cnt >= MIN_CELL) & (gain > 0)))
+        )
+    values = np.concatenate([z.values[~np.isnan(z.values)] for *_, z in grids])
+    low, best = (
+        (float(values.min()), float(values.max())) if len(values) else (0.0, 1.0)
+    )
+    for j, (a, b, xs, ys, gain, cnt, z) in enumerate(grids):
+        text = [[cell_text(gain.iloc[r, c], int(cnt.iloc[r, c]), top=best)
+                 for c in range(len(xs))] for r in range(len(ys))]  # fmt: skip
+        at = {"row": j // cols + 1, "col": j % cols + 1}
+        fig.add_heatmap(z=z.values, x=xs, y=ys, text=text, texttemplate="%{text}",
+                        textfont={"family": MONO, "size": 13}, coloraxis="coloraxis",
+                        xgap=2, ygap=2, hoverinfo="skip", **at)  # fmt: skip
+        fig.update_xaxes(title_text=b, type="category", **at)
+        fig.update_yaxes(title_text=a, type="category", **at)
+    fig.update_layout(coloraxis={"colorscale": SCORE_SCALE, "cmin": low,
+                                 "cmax": max(best, low + 1e-6), "showscale": False})  # fmt: skip
+    fig.update_annotations(font={"size": 14, "family": FONT})
+    style(fig, height, margin={"l": 70, "r": 24, "t": 40, "b": 50})
+    fig.update_xaxes(showgrid=False, showline=False, ticks="")
+    fig.update_yaxes(showgrid=False, showline=False, ticks="")
+    fig.update_layout(plot_bgcolor=SURFACE)
+    return fig
+
+
 def order_key(label: object, axis: str) -> tuple[float, str]:
     """A bin's place in its axis: as `BIN_ORDER` lists it, else by its number."""
     text = str(label)
@@ -1193,12 +1614,12 @@ def fig_cost(
     metric: str,
     tags: Mapping[str, list[str]] | None = None,
 ) -> tuple[go.Figure, int]:
-    """Every finished trial that beat the baseline: its score against the compute of
-    training its head (`train_flops`), a colour and a marker shape per encoder, and the
-    cheapest way to each score as a line whose points name their idea. The figure
-    carries every point's FLOPs, score, encoder, student, idea, tags and head, so a
-    click can set a trial beside the others of about the same compute. Also the number
-    left out under the baseline."""
+    """Every finished trial that beat the baseline: its score against what it costs
+    (`with_cost`), a colour and a marker shape per group (`group_of`), an open marker
+    where the cost is predicted from the parameters, and the cheapest way to each score
+    as a line whose points name their idea. The figure carries every point's FLOPs,
+    score, group, student, idea, tags and head, so a click can set a trial beside the
+    others of about the same compute. Also the number left out under the baseline."""
     has = trials[trials.flops.notna() & (trials.flops > 0)]
     shown = has[has.score > noise.center].reset_index(drop=True)
     below = len(has) - len(shown)
@@ -1207,10 +1628,15 @@ def fig_cost(
         empty_note(fig, "no trial with known parameters and epochs beat the baseline")
         return style(fig, 200), below
     tags = tags or {}
-    enc = (
-        shown.p_encoder.fillna("unknown").astype(str)
-        if "p_encoder" in shown
-        else pd.Series("all", index=shown.index)
+    group, enc = group_of(shown)
+    if "p_encoder" not in shown and group == "encoder":
+        enc = pd.Series("all", index=shown.index)
+    order = encoder_order(enc) if group == "encoder" else sorted(set(enc))
+    kind = cost_kind(shown)
+    predicted = (
+        (shown.flops_kind == FROM_PARAMS)
+        if "flops_kind" in shown
+        else pd.Series(False, index=shown.index)
     )
     names = shown.idea_name.fillna("").astype(str)
     points = [
@@ -1218,13 +1644,16 @@ def fig_cost(
          ", ".join(tags.get(n, [])) or "handed-out search", head_form(r)]
         for r, e, n in zip(rows(shown), enc, names, strict=True)
     ]  # fmt: skip
-    for k, e in enumerate(encoder_order(enc)):
+    for k, e in enumerate(order):
         part = shown[enc == e]
+        symbol = ENCODER_SYMBOLS[k % len(ENCODER_SYMBOLS)]
+        colour = ENCODER_COLOURS[k % len(ENCODER_COLOURS)]
         fig.add_scatter(
             x=part.flops, y=part.score, mode="markers", name=plain(e),
-            marker={"size": 8, "symbol": ENCODER_SYMBOLS[k % len(ENCODER_SYMBOLS)],
-                    "color": ENCODER_COLOURS[k % len(ENCODER_COLOURS)], "opacity": 0.6,
-                    "line": {"color": PAPER, "width": 0.6}},
+            marker={"size": 8, "color": colour, "opacity": 0.6,
+                    "symbol": [f"{symbol}-open" if o else symbol for o in predicted[part.index]],
+                    "line": {"color": [colour if o else PAPER for o in predicted[part.index]],
+                             "width": [1.4 if o else 0.6 for o in predicted[part.index]]}},
             customdata=list(part.index),
             text=[plain(f"{r.student} · {r.idea_name or 'handed-out search'}") for r in rows(part)],
             hovertemplate="%{text}<br>%{y:.3f} at %{x:.2s} FLOPs<extra></extra>",
@@ -1251,11 +1680,12 @@ def fig_cost(
     ticks, words = decade_ticks(shown.flops)
     fig.update_xaxes(
         type="log", tickvals=ticks, ticktext=words,
-        title="compute of training the head (FLOPs, about 6 × parameters × rows × epochs)",
+        title="compute of training the head (FLOPs, about 6 × parameters × rows × epochs)"
+        if kind == TRAINING else "FLOPs of one forward pass",
     )  # fmt: skip
     fig.update_yaxes(title=metric)
     fit_range(fig, [shown.score])
-    fig.update_layout(meta={"points": points, "near": NEAR})
+    fig.update_layout(meta={"points": points, "near": NEAR, "group": group})
     return style(fig, 460), below
 
 
@@ -1358,6 +1788,23 @@ THEMES: dict[int, tuple[Theme, ...]] = {
               ("dropout", "sigma", "norm", "epochs")),
         Theme("simpler", "1.10", "A more complex head against a simpler one, for what it costs",
               ("skip", "gate", "head")),
+    ),
+    2: (
+        Theme("field", "2.4", "Kernels and how far a position sees: kernel size, depth, downsampling, width",
+              ("kernel_size", "depth", "downsample", "width", "wide_kernel")),
+        Theme("skip", "2.1", "A skip in the stack", ("skip",)),
+        Theme("gate", "2.6", "Gates: a gate, squeeze-excite, FiLM",
+              ("gate", "excite", "excite_end", "squeeze", "film")),
+        Theme("state", "2.5", "A state over the positions", ("state",)),
+        Theme("shape", "2.8", "The shape as a choice: a fold, parallel kernels", ("fold", "parallel")),
+        Theme("context", "2.7", "What one beat lacks: the rhythm and the beats around it",
+              ("rhythm", "neighbours", "context", "k", "scale", "rhythm_jitter", "rhythm_scale",
+               "likeness", "p_wave", "centered_beat", "ecg_features", "previous", "timing", "spike",
+               "twostep", "live")),
+        Theme("rare", "", "The rare class in the loss and in the data", ("class_weight", "n_train")),
+        Theme("regularise", "", "Against overfitting: dropout, noise, norm, longer training",
+              ("dropout", "sigma", "norm", "epochs")),
+        Theme("head", "", "The head after the kernels", ("head", "pool_head", "hidden", "head_hidden")),
     ),
 }  # fmt: skip
 # Axes nearly every study tunes along the way, which make no theme of their own.
@@ -1657,46 +2104,6 @@ def fit_range(
         fig.add_annotation(text=f"{out} outside the axis", xref="paper", yref="paper", x=1, y=1,
                            xanchor="right", yanchor="bottom", showarrow=False,
                            font={"family": FONT, "size": 12, "color": MUTED})  # fmt: skip
-
-
-def facet_figure(
-    trials: pd.DataFrame,
-    noise: Noise,
-    height: int,
-    group: str,
-    order: list[str],
-    title: str,
-    picks: Picks | None = None,
-    metric: str = METRIC,
-) -> go.Figure:
-    """Boxes of the scores of `trials` per value of `group` (in `order`), one column per
-    encoder with enough trials."""
-    runs, trials = trials, class_trials(trials)
-    encoders = main_encoders(trials)
-    fig = make_subplots(rows=1, cols=max(len(encoders), 1), shared_yaxes=True,
-                        horizontal_spacing=0.04, subplot_titles=encoders or None)  # fmt: skip
-    if not encoders:
-        empty_note(fig, f"no encoder has {MIN_FACET} finished trials")
-        return style(fig, 200)
-    for c, e in enumerate(encoders, start=1):
-        part = trials[trials.p_encoder == e]
-        for value in order:
-            y = part.score[part[group] == value].dropna()
-            if len(y):
-                fig.add_trace(box(value, y), row=1, col=c)
-        for s, idea_names in (picks or {}).items():
-            mine = own_trials(runs[runs.p_encoder == e], s, idea_names)
-            mine = mine[mine[group].isin(order)]
-            if len(mine):
-                fig.add_trace(
-                    pick_trace(s, mine, mine[group], mine.score), row=1, col=c
-                )
-        band_shape(fig, noise, 1, c, accuracy=True)
-    fig.update_yaxes(title_text=metric, row=1, col=1)
-    fit_range(fig, [trials.score[trials.p_encoder.isin(encoders)]])
-    fig.update_xaxes(categoryorder="array", categoryarray=order, title_text=title)
-    fig.update_annotations(font={"family": MONO, "size": 13, "color": MUTED})
-    return style(fig, height, margin={"l": 64, "r": 16, "t": 36, "b": 56})
 
 
 def head_trials(trials: pd.DataFrame) -> pd.DataFrame:
@@ -2043,6 +2450,283 @@ def fig_simpler(
                  legend={"orientation": "h", "y": 1.0, "yanchor": "top", "x": 0, "yref": "container"})  # fmt: skip
 
 
+MAX_CONTRAST_COLS = 4  # axes of a theme beside each other before a new row starts
+MAX_HELD = 8  # axes a search held fixed that its row of the context table names
+METRIC_DASHES = ["solid", "dash", "dot", "dashdot", "longdash", "longdashdot", "solid"]
+METRIC_SYMBOLS = ["circle", "diamond", "square", "triangle-up", "cross", "x", "star"]
+
+
+class Contrast(NamedTuple):
+    """One search that varied an axis: who ran it and its idea; per value of the axis
+    (`_value`) the median score (`median`), the number of finished trials (`size`), the
+    median on every metric read beside the page's and the median parameters (`params`);
+    the other axes the search varied; and the value of each axis it held fixed."""
+
+    who: str
+    idea: str
+    cells: pd.DataFrame
+    varied: tuple[str, ...] = ()
+    held: Mapping[str, str] = {}
+
+
+def beside(
+    runs: pd.DataFrame, metric: str, family: Iterable[str]
+) -> dict[str, pd.Series]:
+    """Every run's score on each metric of `family` (`metric_family`): the page's own
+    `metric` is `score`, a class is read from `by_class` and the macro mean from
+    `macro`."""
+    out: dict[str, pd.Series] = {}
+    none = pd.Series(np.nan, index=runs.index)
+    for m in family:
+        if m == metric:
+            out[m] = runs.score
+        elif "/" in m and "by_class" in runs:
+            name = m.split("/", 1)[1]
+            out[m] = pd.to_numeric(
+                runs.by_class.map(
+                    lambda f, name=name: (
+                        f["values"].get(name) if isinstance(f, dict) else None
+                    )
+                ),
+                errors="coerce",
+            )
+        else:
+            out[m] = column(runs, "macro") if "/" not in m else none
+    return out
+
+
+def held_text(value: object) -> str:
+    """A fixed value as the context table writes it."""
+    if isinstance(value, bool | np.bool_):
+        return "on" if value else "off"
+    if isinstance(value, int | float | np.number):
+        return f"{float(value):.3g}"
+    return str(value)
+
+
+def contrasts(
+    runs: pd.DataFrame,
+    axis: str,
+    metric: str = METRIC,
+    family: Iterable[str] = (),
+) -> tuple[list[Contrast], pd.Series]:
+    """Per search that varied `axis` (the handed-out search pooled over the class, or one
+    student's study) a `Contrast`: the trials of that search per value of the axis,
+    everything else as that search had it. Also every run's value of the axis as the
+    pictures name it: a number with many values is read in ranges (`grid_bins`) shared
+    by every search."""
+    col = f"p_{axis}"
+    if col not in runs or "experiment" not in runs:
+        return [], pd.Series(dtype=str)
+    values = grid_bins(runs[col].dropna())
+    done = finished(class_trials(runs))
+    done = done[done[col].notna()]
+    varied = (
+        done.groupby("experiment")[col].transform(lambda v: v.astype(str).nunique()) > 1
+    )
+    done = done[varied]
+    family = [m for m in family if m != metric]
+    scores = beside(done, metric, family)
+    done = done.assign(
+        _value=values.reindex(done.index).values,
+        _params=column(done, "n_params"),
+        **{f"_m{i}": scores[m] for i, m in enumerate(family)},
+    )
+    params = [c for c in done.columns if c.startswith("p_") and c != col]
+    out = []
+    for _, g in done.groupby("experiment", sort=False):
+        handed = g.origin.iloc[0] == "notebook"
+        who = "handed-out search" if handed else plain(g.student.iloc[0])
+        idea = "" if handed else str(g.idea_name.iloc[0] or "")
+        by = g.groupby("_value")
+        cells = by.score.agg(["median", "size"])
+        for i, m in enumerate(family):
+            cells[m] = by[f"_m{i}"].median()
+        cells["params"] = by["_params"].median()
+        cells = cells.reset_index().sort_values(
+            "_value", key=lambda v: v.map(lambda x: order_key(x, axis))
+        )
+        if len(cells) < 2:
+            continue
+        kinds = {c.removeprefix("p_"): g[c].dropna() for c in params}
+        also = tuple(
+            a for a, v in kinds.items() if v.astype(str).nunique() > 1 and a != "seed"
+        )
+        held = {
+            a: held_text(v.iloc[0])
+            for a, v in kinds.items()
+            if len(v) == len(g) and v.astype(str).nunique() == 1
+        }
+        out.append(Contrast(who, idea, cells, also, held))
+    return out, values
+
+
+def fig_contrasts(
+    theme: Theme,
+    trials: pd.DataFrame,
+    noise: Noise,
+    height: int,
+    picks: Picks | None = None,
+    metric: str = METRIC,
+    family: Iterable[str] = (),
+) -> go.Figure:
+    """What the class found on a theme: per axis of the theme that some search varied,
+    one line per search (`contrasts`) through the median score of its trials at each
+    value, a colour per student and the handed-out search in black. A line compares
+    trials of one search, so what differs along it is that axis and what the search
+    varied with it; two lines differ in everything their studies fixed otherwise.
+    Every metric of `family` beside the page's has the same lines in a dash of its own,
+    hidden until the page shows them. `picks` names, per student, the ideas whose trials
+    the page can light up."""
+    family = [metric, *[m for m in family if m != metric]]
+    found = [
+        (a, *c) for a in theme.axes if (c := contrasts(trials, a, metric, family))[0]
+    ]
+    fig = go.Figure()
+    if not found:
+        empty_note(fig, "no search varied this")
+        return style(fig, 200)
+    cols = min(MAX_CONTRAST_COLS, len(found))
+    n_rows = math.ceil(len(found) / cols)
+    fig = make_subplots(rows=n_rows, cols=cols, shared_yaxes=True, horizontal_spacing=0.03,
+                        vertical_spacing=0.3 / n_rows if n_rows > 1 else 0.1)  # fmt: skip
+    students = sorted({c.who for _, cs, _ in found for c in cs} - {"handed-out search"})
+    colour = {
+        w: ENCODER_COLOURS[i % len(ENCODER_COLOURS)] for i, w in enumerate(students)
+    }
+    colour["handed-out search"] = INK
+    for who in [w for w in ("handed-out search", *students) if w in colour]:
+        if any(c.who == who for _, cs, _ in found for c in cs):
+            # the key: one entry per search, whatever metrics are drawn
+            fig.add_scatter(x=[None], y=[None], mode="lines+markers", name=who,
+                            line={"color": colour[who], "width": 3 if who == "handed-out search" else 2},
+                            marker={"size": 8, "color": colour[who]}, hoverinfo="skip")  # fmt: skip
+    medians = []
+    for k, (axis, searches, values) in enumerate(found):
+        at = {"row": k // cols + 1, "col": k % cols + 1}
+        order = sorted(
+            {v for c in searches for v in c.cells._value},
+            key=lambda v, a=axis: order_key(v, a),
+        )
+        for c in searches:
+            medians.append(c.cells["median"])
+            for i, m in enumerate(family):
+                y = c.cells["median"] if m == metric else c.cells[m]
+                if not y.notna().any():
+                    continue
+                fig.add_scatter(
+                    x=c.cells._value, y=y, mode="lines+markers", name=c.who,
+                    showlegend=False, visible=m == metric, meta={"base": True, "metric": m},
+                    line={"color": colour[c.who], "dash": METRIC_DASHES[i % len(METRIC_DASHES)],
+                          "width": 3 if c.who == "handed-out search" else 2},
+                    marker={"size": 8, "color": colour[c.who],
+                            "symbol": METRIC_SYMBOLS[i % len(METRIC_SYMBOLS)]},
+                    customdata=c.cells["size"],
+                    text=[plain(f"{c.who} · {c.idea}" if c.idea else c.who)] * len(c.cells),
+                    hovertemplate=f"%{{text}}<br>{axis} %{{x}}: median {m} %{{y:.3f}} of %{{customdata}} trials<extra></extra>",
+                    **at,
+                )  # fmt: skip
+        for s_, idea_names in (picks or {}).items():
+            mine = own_trials(trials, s_, idea_names)
+            mine = mine[mine.index.isin(values.index[values.isin(order)])]
+            if len(mine):
+                fig.add_trace(
+                    pick_trace(s_, mine, values[mine.index], mine.score, metric=metric),
+                    **at,
+                )
+        fig.update_xaxes(type="category", categoryorder="array", categoryarray=order,
+                         title_text=axis, title_font={"family": MONO, "size": 14}, **at)  # fmt: skip
+        band_shape(fig, noise, at["row"], at["col"], accuracy=True)
+    every = pd.concat(medians)
+    low, high = float(every.min()), float(every.max())
+    pad = (high - low) * 0.12 or 0.01
+    fig.update_yaxes(range=[low - pad, high + pad])
+    for r in range(1, n_rows + 1):
+        fig.update_yaxes(title_text=metric, row=r, col=1)
+    fig.update_layout(meta={"metric": metric, "family": family})
+    style(fig, max(height, 380 * n_rows), margin={"l": 64, "r": 16, "t": 36, "b": 60})
+    fig.update_layout(legend={"itemclick": False, "itemdoubleclick": False})
+    return fig
+
+
+def number_text(v: object, digits: int = 3) -> str:
+    """A score in a table: `.599`, a dash when there is none."""
+    x = number(v)
+    return "–" if math.isnan(x) else f"{x:.{digits}f}".removeprefix("0")
+
+
+def count_text(v: object) -> str:
+    """A count of parameters in a table: `5.9k`."""
+    x = number(v)
+    return "–" if math.isnan(x) else flops_text(float(f"{x:.2g}")).replace(" ", "")
+
+
+def contrast_table(
+    theme: Theme,
+    trials: pd.DataFrame,
+    metric: str = METRIC,
+    family: Iterable[str] = (),
+) -> str:
+    """Under a theme's lines, what each of them stands on: per axis and per search that
+    varied it, the median of its trials at each value on every metric of `family`, with
+    the parameters there, the other axes that search varied in the same trials, and the
+    axes it held fixed. Two searches that disagree on an axis differ in these."""
+    family = [metric, *[m for m in family if m != metric]]
+    done = finished(class_trials(trials))
+    searched = varied_axes(done, most=99)
+    # the axes some search varied first, then those that only differ between searches
+    frame = searched + sorted(
+        c.removeprefix("p_")
+        for c in done.columns
+        if c.startswith("p_")
+        and c.removeprefix("p_") not in searched
+        and done[c].nunique() + int(done[c].isna().any()) > 1
+    )
+    blocks = []
+    for axis in theme.axes:
+        searches, _ = contrasts(trials, axis, metric, family)
+        if not searches:
+            continue
+        rows_ = []
+        for c in searches:
+            name = (
+                f"<a href='#{esc(c.idea)}'>{esc(c.who)} · <span class='idea-name'>{esc(c.idea)}</span></a>"
+                if c.idea
+                else esc(c.who)
+            )
+            held = [a for a in frame if a in c.held][:MAX_HELD]
+            fixed = " · ".join(f"{esc(a)} {esc(c.held[a])}" for a in held)
+            also = ", ".join(esc(a) for a in c.varied)
+            rows_.append(
+                f"<tr class='search'><th colspan='{len(family) + 3}'>{name}"
+                f"<span class='ctx'>{'varied with it: ' + also if also else 'varied nothing else'}"
+                f"{' · held: ' + fixed if fixed else ''}</span></th></tr>"
+            )
+            for cell in rows(c.cells):
+                scores = "".join(
+                    f"<td>{number_text(cell.median if m == metric else getattr(cell, m, None))}</td>"
+                    for m in family
+                )
+                rows_.append(
+                    f"<tr><th scope='row'>{esc(axis)} {esc(cell._value)}</th><td>{int(cell.size)}</td>"
+                    f"{scores}<td>{count_text(cell.params)}</td></tr>"
+                )
+        head = "".join(
+            f"<th scope='col'>{esc(m.replace('/', ' '))}</th>" for m in family
+        )
+        blocks.append(
+            f"<table class='ctx-table'><thead><tr><th scope='col'>{esc(axis)}</th><th scope='col'>trials</th>"
+            f"{head}<th scope='col'>params</th></tr></thead><tbody>{''.join(rows_)}</tbody></table>"
+        )
+    if not blocks:
+        return ""
+    return (
+        "<details class='ctx-wrap' open><summary>What each line stands on: the median of a "
+        "search’s trials at each value, what it varied in the same trials and what it "
+        f"held fixed</summary>{''.join(blocks)}</details>"
+    )
+
+
 THEME_FIGURES = {
     "capacity": fig_capacity,
     "overfitting": fig_overfitting,
@@ -2058,24 +2742,37 @@ def theme_figure(
     df: pd.DataFrame,
     picks: Picks | None = None,
     metric: str = METRIC,
+    family: Iterable[str] = (),
 ) -> go.Figure:
     """The class's evidence on a theme: its own picture, or, for a theme without one,
-    the score against each of its axes. `picks` names, per student, the ideas whose
-    trials the page can light up."""
+    the score against each of its axes (`fig_contrasts`, on every metric of `family`).
+    `picks` names, per student, the ideas whose trials the page can light up."""
     if theme.key == "encoder":
         return fig_encoder(trials, noise, height, encoder_runs(df), picks, metric)
     if theme.key in THEME_FIGURES:
         return THEME_FIGURES[theme.key](trials, noise, height, picks, metric)
-    axis = f"p_{theme.axes[0]}" if theme.axes else ""
-    if axis not in trials:
-        fig = go.Figure()
-        empty_note(fig, "no trial varies this")
-        return style(fig, 200)
-    t = trials.copy()
-    t["value"] = t[axis].astype(str)
-    order = sorted(t.value.unique(), key=lambda v: order_key(v, theme.axes[0]))
-    return facet_figure(t, noise, height, "value", order,
-                        PAIR_NAMES.get(theme.axes[0], theme.axes[0]), picks, metric)  # fmt: skip
+    return fig_contrasts(theme, trials, noise, height, picks, metric, family)
+
+
+def has_own_picture(theme: Theme) -> bool:
+    """Whether a theme has a picture of its own, and not the lines of `fig_contrasts`."""
+    return theme.key == "encoder" or theme.key in THEME_FIGURES
+
+
+def metric_switch(fig_id: str, metric: str, family: list[str]) -> str:
+    """The metrics a theme's lines are drawn on, each a button in the dash of its lines
+    (`METRIC_DASHES`), and a button that holds the score axis where it stands."""
+    drawn = [metric, *[m for m in family if m != metric]]
+    buttons = "".join(
+        f"<button type='button' data-metric='{esc(m)}' aria-pressed='{str(m == metric).lower()}'>"
+        f"<i class='dash d{i % len(METRIC_DASHES)}'></i>{esc(m.replace('/', ' '))}</button>"
+        for i, m in enumerate(drawn)
+    )
+    return (
+        f"<div class='switch metric-pick' data-fig='{esc(fig_id)}' role='group' aria-label='The metrics drawn'>"
+        f"<span>draw</span>{buttons}<span class='gap'></span>"
+        "<button type='button' class='fix-y' aria-pressed='false'>hold the score axis</button></div>"
+    )
 
 
 def tag_chips(tags: Iterable[str]) -> str:
@@ -2112,9 +2809,14 @@ def themes_view(
     lesson: int,
     tags: Mapping[str, list[str]],
     metric: str = METRIC,
+    family: Iterable[str] = (),
 ) -> str:
     """Per learning goal: the class's evidence as one picture, beside the students who
-    investigated it, whose own trials the picture lights up. A rail lists the goals."""
+    investigated it, whose own trials the picture lights up. A rail lists the goals. A
+    goal drawn as lines per search (`fig_contrasts`) has them on every metric of
+    `family`, picked with `metric_switch`, and under them what each line stands on
+    (`contrast_table`)."""
+    family = list(family)
     themes = themes_of(lesson, ids)
     grouped = ideas_by_theme(df, ids, themes)
     shown = [t for t in themes if noise is not None] + (
@@ -2123,9 +2825,8 @@ def themes_view(
     if not shown:
         return missing("No idea of a student submitted yet." if ids[ids.author != COURSE].empty
                        else "Too few runs of the handed-out baseline to read the evidence against.")  # fmt: skip
-    finals = finished(df[df.role == "final"]).copy()
-    finals["flops"] = train_flops(finals)
-    done = pd.concat([finished(trials), finals], ignore_index=True)
+    finals = finished(df[df.role == "final"])
+    done = with_cost(pd.concat([finished(trials), finals], ignore_index=True))
     rail, panels = [], []
     for i, t in enumerate(shown):
         mine = grouped[t.key]
@@ -2133,15 +2834,20 @@ def themes_view(
         for r in mine:
             picks.setdefault(lane_of(r), []).append(r.name)
         fig_id = f"theme-fig-{t.key}"
-        picture, lit = "", None
+        picture, lit, table = "", None, ""
         if t.key != OTHER.key and noise is not None:
-            fig = theme_figure(t, done, noise, 600, df, picks, metric)
+            lines_ = not has_own_picture(t)
+            fig = theme_figure(t, done, noise, 600, df, picks, metric, family)
             lit = {
                 tr.meta["student"]
                 for tr in fig.data
                 if isinstance(tr.meta, dict) and "student" in tr.meta
             }
             picture = (capacity_switch(fig_id) if t.key == "capacity" else "") + figure(fig, div_id=fig_id)  # fmt: skip
+            if lines_ and len(fig.data):
+                table = contrast_table(t, done, metric, family)
+                if len(family) > 1:
+                    picture = metric_switch(fig_id, metric, family) + picture
             # a student the picture holds no run of is left off its list
             mine = [r for r in mine if lane_of(r) in lit]
         rail.append(
@@ -2154,7 +2860,7 @@ def themes_view(
         )
         panels.append(
             f"<div class='theme-panel' data-theme='{t.key}'{'' if i == 0 else ' hidden'}>"
-            f"<div class='theme-evidence'>{picture}</div>"
+            f"<div class='theme-evidence{' scroll' if table else ''}'>{picture}{table}</div>"
             f"<div class='theme-ideas'>{people_}</div></div>"
         )
     return (
@@ -2252,10 +2958,18 @@ def card(
     elsewhere: Mapping[str, int],
     metric: str,
     tags: Mapping[str, list[str]],
+    colour: str = "",
+    place: str = "",
 ) -> str:
-    """One idea in its lane: its name and time, what it investigated as tags, and what
-    it found; the question is the card's title, and in full in the drawer."""
+    """One idea as a card: its name and time, what it investigated as tags, and what
+    it found; the question is the card's title, and in full in the drawer. With a
+    `colour`, the card stands among other students' ideas (`lineage`): it names its
+    student in that colour, sits at `place` in the grid, and its id says it is the
+    tree's card."""
     when = moment(r.start)
+    who = (f"<span class='idea-who'><i style='background:{colour}'></i>{esc(lane_of(r))}</span>"
+           if colour else "")  # fmt: skip
+    key = "node" if colour else "card"
     notes = []
     for p in r.parents:
         parent = by.get(p)
@@ -2270,13 +2984,16 @@ def card(
     if isinstance(r.objective, str) and r.objective != metric:
         notes.append(f"<span class='tag'>searched on {esc(r.objective)}</span>")
     return (
-        f"<a class='idea' href='#{esc(r.name)}' id='card-{esc(r.name)}' data-name='{esc(r.name)}' "
+        f"<a class='idea' href='#{esc(r.name)}' id='{key}-{esc(r.name)}' data-student='{esc(lane_of(r))}' "
+        f"data-name='{esc(r.name)}' "
         f"data-parents='{esc(json.dumps([p for p in r.parents if p in by and by[p].author != COURSE]))}' "
-        f"title='{esc(r.idea)}'>"
-        f"<span class='idea-head'><span class='idea-name'>{esc(r.name)}</span>"
+        f"title='{esc(r.idea)}'"
+        + (f" style='{place};--who:{colour}'" if colour else "")
+        + f">{who}<span class='idea-head'><span class='idea-name'>{esc(r.name)}</span>"
         f"<span class='idea-time'>{when.strftime('%a %H:%M') if when is not None else ''}</span></span>"
         f"<span class='chips'>{tag_chips(tags.get(r.name, []))}{''.join(notes)}</span>"
-        f"<span class='res'>{card_found(r, noise, eds)}</span></a>"
+        f"<span class='res'>{card_found(r, noise, eds)}</span>"
+        f"{classes_line(getattr(r, 'final_classes', None))}</a>"
     )
 
 
@@ -2322,6 +3039,120 @@ def lanes(
     return handed + (
         "<div class='lanes-wrap'><div class='lanes'>"
         f"<svg class='links' aria-hidden='true'></svg>{''.join(body)}</div></div>"
+    )
+
+
+def tree_places(own: pd.DataFrame) -> dict[str, tuple[int, int]]:
+    """Where every idea of a student stands in the tree of ideas, as (row, column) from
+    1: an idea stands one column right of the idea it builds on (of the deepest, when it
+    builds on more than one), on that idea's row when it is the first to build on it
+    (the same student's next idea before a classmate's), else on a row of its own under
+    it. So a line of ideas that each build on the last
+    reads left to right, whoever ran them, and ideas that start from the handed-out idea
+    alone begin in the first column, in the order they ran."""
+    by = {r.name: r for r in rows(own)}
+    depth = idea_depths(own)
+
+    def start(name: str) -> float:
+        at = number(by[name].start)
+        return at if not math.isnan(at) else math.inf
+
+    main: dict[str, str | None] = {}
+    for name, r in by.items():
+        known = [p for p in r.parents if p in by and p != name]
+        main[name] = max(known, key=lambda p: (depth[p], -start(p))) if known else None
+    kids: dict[str | None, list[str]] = {}
+    for name in sorted(by, key=start):
+        kids.setdefault(main[name], []).append(name)
+    for parent, mine in kids.items():
+        if parent is not None:  # a student's own next idea stays on the row
+            mine.sort(key=lambda n: lane_of(by[n]) != lane_of(by[parent]))
+    place: dict[str, tuple[int, int]] = {}
+    row = 0
+
+    def put(name: str, col: int) -> None:
+        nonlocal row
+        if name in place:
+            return
+        place[name] = (0, col)  # holds its place while its children are put
+        mine = kids.get(name, [])
+        if not mine:
+            row += 1
+            place[name] = (row, col)
+            return
+        for child in mine:
+            put(child, col + 1)
+        place[name] = (place[mine[0]][0], col)
+
+    for root in kids.get(None, []):
+        put(root, 1)
+    for name in by:  # an idea in a ring of ideas that name each other
+        put(name, 1)
+    return place
+
+
+def lineage(
+    ids: pd.DataFrame,
+    eds: pd.DataFrame,
+    noise: Noise | None,
+    elsewhere: Mapping[str, int],
+    metric: str = METRIC,
+    tags: Mapping[str, list[str]] | None = None,
+) -> str:
+    """The ideas of the class as a tree: an idea stands right of the idea it builds on
+    (`tree_places`), each card in its student's colour. The links between cards are
+    drawn by the page's script from `data-parents`. Above the tree stands a key of the
+    students."""
+    own = ids[ids.author != COURSE]
+    if own.empty:
+        return missing("No submitted run carries an idea of a student yet.")
+    by = {r.name: r for r in rows(ids)}
+    place = tree_places(own)
+    students = sorted({lane_of(r) for r in rows(own)})
+    colour = {
+        s: ENCODER_COLOURS[i % len(ENCODER_COLOURS)] for i, s in enumerate(students)
+    }
+    cards = "".join(
+        card(r, noise, by, eds, elsewhere, metric, tags or {}, colour[lane_of(r)],
+             f"grid-row:{place[r.name][0]};grid-column:{place[r.name][1]}")
+        for r in sorted(rows(own), key=lambda r: place[r.name])
+    )  # fmt: skip
+    key = "".join(
+        f"<li><button type='button' class='who' data-student='{esc(s)}' aria-pressed='false'>"
+        f"<i style='background:{colour[s]}'></i>{esc(s)}</button></li>"
+        for s in students
+    )
+    return (
+        f"<ul class='key who-key'>{key}</ul>"
+        "<div class='tree-wrap'><div class='tree'>"
+        f"<svg class='links' aria-hidden='true'></svg>{cards}"
+        "<svg class='links over' aria-hidden='true'></svg></div></div>"
+    )
+
+
+def built_view(
+    ids: pd.DataFrame,
+    eds: pd.DataFrame,
+    noise: Noise | None,
+    elsewhere: Mapping[str, int],
+    metric: str = METRIC,
+    tags: Mapping[str, list[str]] | None = None,
+) -> str:
+    """Who built on whom, arranged by idea (`lineage`) or by student (`lanes`), with a
+    switch between the two."""
+    handed = "".join(
+        f"<p class='handed-out'>The handed-out idea is <b>{esc(r.name)}</b>: an idea "
+        "in the first column builds on it alone.</p>"
+        for r in rows(ids[ids.author == COURSE])
+    )
+    if ids[ids.author != COURSE].empty:
+        return lanes(ids, eds, noise, elsewhere, metric, tags)
+    return (
+        "<div class='switch arrange' role='group' aria-label='Arrange the ideas'><span>arrange by</span>"
+        "<button type='button' data-arrange='idea' aria-pressed='true'>idea</button>"
+        "<button type='button' data-arrange='student' aria-pressed='false'>student</button></div>"
+        f"<div class='arranged' data-arrange='idea'>{handed}{lineage(ids, eds, noise, elsewhere, metric, tags)}</div>"
+        f"<div class='arranged' data-arrange='student' hidden>{lanes(ids, eds, noise, elsewhere, metric, tags)}</div>"
     )
 
 
@@ -2384,6 +3215,1088 @@ def effort_table(df: pd.DataFrame, ids: pd.DataFrame) -> str:
         "<th scope='col'>stopped early by the pruner</th><th scope='col'>runs of the handed-out notebook</th>"
         f"<th scope='col'>minutes of training</th></tr></thead><tbody>{body}</tbody></table></div>"
     )
+
+
+# ---- a model's architecture, read from its design ---------------------------------------
+
+
+class Stage(NamedTuple):
+    """One stage of a design, in the model one config builds."""
+
+    name: str
+    on: (
+        bool | None
+    )  # None where the config does not settle the condition it stands under
+    shape: str  # what the stage gives, as its signature states it
+    when: str  # the condition it stands under, in the design's words; empty for none
+
+
+class Loop(NamedTuple):
+    """The stages a design runs more than once."""
+
+    times: str  # how often, or what it runs over where the config does not say
+    over: str  # the field of the config that sets how often
+    body: list[Stage | Loop]
+
+
+UNKNOWN = object()  # an expression of a design whose value the config does not give
+COMPARE: dict[type[ast.cmpop], Callable[[Any, Any], Any]] = {
+    ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt, ast.LtE: operator.le,
+    ast.Gt: operator.gt, ast.GtE: operator.ge,
+    ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b,
+}  # fmt: skip
+SHAPE_NAME = re.compile(r"\{(?:self\.)?([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def config_value(value: object) -> object:
+    """A param of a run as its design's config holds it: a switch as a bool, a whole
+    number as an int."""
+    if isinstance(value, (bool, np.bool_)) or value in ("True", "False"):
+        return str(value) == "True"
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def config_field(node: ast.AST) -> str | None:
+    """The field of the config an expression reads (`self.config.depth`, `config.depth`)."""
+    if not isinstance(node, ast.Attribute):
+        return None
+    of = node.value
+    named = isinstance(of, ast.Name) and of.id == "config"
+    kept = isinstance(of, ast.Attribute) and of.attr == "config"
+    return node.attr if named or kept else None
+
+
+def read(node: ast.AST, config: Mapping[str, object]) -> object:
+    """The value of an expression of a design under `config`: a constant, a field of the
+    config, and `not`, `and`, `or` and one comparison of those. `UNKNOWN` for anything
+    else."""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if (name := config_field(node)) is not None:
+        return config.get(name, UNKNOWN)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        value = read(node.operand, config)
+        return UNKNOWN if value is UNKNOWN else not value
+    if isinstance(node, ast.BoolOp):
+        values = [read(v, config) for v in node.values]
+        settles = (lambda v: not v) if isinstance(node.op, ast.And) else bool
+        if any(v is not UNKNOWN and settles(v) for v in values):
+            return isinstance(node.op, ast.Or)
+        return UNKNOWN if any(v is UNKNOWN for v in values) else isinstance(node.op, ast.And)  # fmt: skip
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        values = [read(v, config) for v in node.elts]
+        return UNKNOWN if any(v is UNKNOWN for v in values) else tuple(values)
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        a, b = read(node.left, config), read(node.comparators[0], config)
+        if a is UNKNOWN or b is UNKNOWN:
+            return UNKNOWN
+        try:
+            return COMPARE[type(node.ops[0])](a, b)
+        except (KeyError, TypeError):
+            return UNKNOWN
+    return UNKNOWN
+
+
+def design_words(node: ast.AST) -> str:
+    """An expression of a design as the page says it: without `self` and `config`."""
+    return ast.unparse(node).replace("self.config.", "").replace("self.", "")
+
+
+def methods_of(cls: ast.ClassDef) -> dict[str, ast.FunctionDef]:
+    return {f.name: f for f in cls.body if isinstance(f, ast.FunctionDef)}
+
+
+def design_parts(
+    script: str,
+) -> tuple[ast.ClassDef, dict[str, object], dict[str, object]] | None:
+    """The model of a design script, the defaults of its config, and the constants of
+    the module. The model and the config are the two classes `Design(...)` names; in a
+    script without that line, the class with a `forward` and the most methods, and the
+    class `Config`. None for a script that does not parse or has no model."""
+    try:
+        tree = ast.parse(script)
+    except SyntaxError:
+        return None
+    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+    named = next(
+        (
+            [a.id for a in n.args if isinstance(a, ast.Name)]
+            for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "Design"
+        ),
+        [],
+    )  # fmt: skip
+    with_forward = [c for c in classes.values() if "forward" in methods_of(c)]
+    model = classes.get(named[0]) if named else None
+    model = model or max(with_forward, key=lambda c: len(methods_of(c)), default=None)
+    if model is None:
+        return None
+
+    def literals(body: list[ast.stmt]) -> dict[str, object]:
+        out = {}
+        for node in body:
+            if isinstance(node, ast.AnnAssign):
+                target, value = node.target, node.value
+            elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+                target, value = node.targets[0], node.value
+            else:
+                continue
+            if isinstance(target, ast.Name) and value is not None:
+                try:
+                    out[target.id] = ast.literal_eval(value)
+                except ValueError:
+                    continue
+        return out
+
+    config = classes.get(named[1] if len(named) > 1 else "Config")
+    return model, literals(config.body) if config else {}, literals(tree.body)
+
+
+def model_widths(
+    model: ast.ClassDef, config: Mapping[str, object], consts: Mapping[str, object]
+) -> dict[str, object]:
+    """What a model keeps under a name of its own (`self.width = config.width`,
+    `self.steps = STEPS`): the names its signatures state their shapes in."""
+    init = methods_of(model).get("__init__")
+    out = {}
+    for node in ast.walk(init) if init else []:
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
+            continue
+        target = node.targets[0]
+        if not (
+            isinstance(target, ast.Attribute) and design_words(target.value) == "self"
+        ):
+            continue  # fmt: skip
+        value = (
+            consts.get(node.value.id, UNKNOWN)
+            if isinstance(node.value, ast.Name)
+            else read(node.value, config)
+        )
+        if isinstance(value, (int, float, str)):
+            out[target.attr] = value
+    return out
+
+
+def stage_shape(stage: ast.FunctionDef, widths: Mapping[str, object]) -> str:
+    """What a stage gives, from the shape its signature states, in the widths of this
+    model: `(batch, 187, 32)`. Empty for a stage that states none."""
+    said = [
+        n.value
+        for n in ast.walk(stage.returns) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+    ] if stage.returns is not None else []  # fmt: skip
+    if not said:
+        return ""
+    dims = SHAPE_NAME.sub(lambda m: str(widths.get(m.group(1), m.group(1))), said[-1])
+    return f"({', '.join(dims.replace('self.', '').split())})"
+
+
+def design_flow(script: str, params: Mapping[str, object]) -> list[Stage | Loop]:
+    """The stages of a design in the order its `forward` calls them, for the model that
+    `params` builds: a stage under a condition of the config (`if self.config.skip:`) is
+    on or off by it, and a loop (`for i in range(self.config.depth)`) says how often its
+    stages run. A param the run does not log has the default of the design's config.
+    Empty for a script that is not a model of stages."""
+    parts = design_parts(script)
+    if parts is None:
+        return []
+    model, defaults, consts = parts
+    config = {**defaults, **{k: config_value(v) for k, v in params.items()}}
+    stages = {k: f for k, f in methods_of(model).items() if k not in ("__init__", "forward")}  # fmt: skip
+    forward = methods_of(model).get("forward")
+    if forward is None or not stages:
+        return []
+    widths = model_widths(model, config, consts)
+    Under = list[
+        tuple[ast.AST, bool]
+    ]  # the conditions a stage stands under, each as wanted
+
+    def stage(name: str, under: Under) -> Stage:
+        on: bool | None = True
+        for test, wanted in under:
+            value = read(test, config)
+            if value is UNKNOWN:
+                on = None if on else on
+            elif bool(value) != wanted:
+                on = False
+        when = " and ".join(
+            design_words(t) if w else f"not ({design_words(t)})" for t, w in under
+        )
+        return Stage(name, on, stage_shape(stages[name], widths), when)
+
+    def called(node: ast.AST, under: Under) -> list[Stage | Loop]:
+        if isinstance(node, ast.IfExp):
+            return [
+                *called(node.test, under),
+                *called(node.body, [*under, (node.test, True)]),
+                *called(node.orelse, [*under, (node.test, False)]),
+            ]
+        out = [s for child in ast.iter_child_nodes(node) for s in called(child, under)]
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and design_words(node.func.value) == "self"
+            and node.func.attr in stages
+        ):
+            out.append(stage(node.func.attr, under))
+        return out
+
+    def loop(stmt: ast.For | ast.While, body: list[Stage | Loop]) -> Loop:
+        over = stmt.iter if isinstance(stmt, ast.For) else stmt.test
+        if (
+            isinstance(over, ast.Call)
+            and design_words(over.func) == "range"
+            and len(over.args) == 1
+            and isinstance(n := read(over.args[0], config), int)
+        ):
+            return Loop(str(n), config_field(over.args[0]) or "", body)
+        return Loop(design_words(over), "", body)
+
+    def walk(body: list[ast.stmt], under: Under) -> list[Stage | Loop]:
+        out: list[Stage | Loop] = []
+        for stmt in body:
+            if isinstance(stmt, ast.If):
+                out += called(stmt.test, under)
+                out += walk(stmt.body, [*under, (stmt.test, True)])
+                out += walk(stmt.orelse, [*under, (stmt.test, False)])
+            elif isinstance(stmt, (ast.For, ast.While)):
+                if inner := walk(stmt.body, under):
+                    out.append(loop(stmt, inner))
+            elif isinstance(stmt, (ast.With, ast.Try)):
+                out += walk(stmt.body, under)
+            elif not isinstance(stmt, (ast.FunctionDef, ast.ClassDef)):
+                out += called(stmt, under)
+        return out
+
+    return walk(forward.body, [])
+
+
+def flow_html(flow: list[Stage | Loop]) -> str:
+    """A design's flow (`design_flow`) as a row of stages with what each gives: a stage
+    under a condition lit when this model has it, struck when it leaves it out; a loop as
+    a bracket with how often it runs."""
+    out = ""
+    for part in flow:
+        if isinstance(part, Loop):
+            over = f"<i>{esc(part.over)}</i>" if part.over else ""
+            times = f"{esc(part.times)} ×" if part.over or part.times.isdigit() else f"for {esc(part.times)}"  # fmt: skip
+            out += f"<li class='loop'><span class='times'>{times}{over}</span><ol>{flow_html(part.body)}</ol></li>"
+            continue
+        kind = "" if not part.when else {True: "on", False: "off"}.get(part.on, "maybe")
+        said = {"on": "on: ", "off": "left out: ", "maybe": "the config does not say: "}.get(kind, "")  # fmt: skip
+        title = f" title='{esc(said + part.when)}'" if part.when else ""
+        out += (
+            f"<li class='stage {kind}'{title}><b>{esc(part.name)}</b>"
+            f"<span>{esc(part.shape)}</span></li>"
+        )
+    return out
+
+
+def lesson_design(lesson: int) -> str | None:
+    """The design the lesson hands out: `exercises/designs.py` of its notebooks."""
+    found = sorted(COURSE_ROOT.glob(f"notebooks/{lesson}_*/exercises/designs.py"))
+    return found[0].read_text(encoding="utf-8") if found else None
+
+
+# ---- the front page: what the class found ----------------------------------------------
+
+# Per lesson, what its front page reads the class's runs by: the axes the lesson is
+# about, and the pairs of them drawn together, the first as lines over the second. A
+# lesson without an entry gets the axes most studies varied and no pairs.
+HIGHLIGHT_AXES: dict[int, tuple[str, ...]] = {
+    2: ("kernel_size", "depth", "width", "skip", "state", "gate"),
+}
+HIGHLIGHT_PAIRS: dict[int, list[tuple[str, str]]] = {
+    2: [("kernel_size", "depth"), ("skip", "depth"), ("gate", "depth")],
+}
+OFF_WORDS = ("False", "none", "off", "no", "0")
+MAX_FRONT = 12  # models of the front that its table lists, the best last
+
+
+def lesson_axes(lesson: int, trials: pd.DataFrame) -> list[str]:
+    """The axes the front page names a model by (`HIGHLIGHT_AXES`), those of them the
+    class's trials have."""
+    axes = HIGHLIGHT_AXES.get(lesson) or [a for a in varied_axes(trials, most=7) if a != "lr"]  # fmt: skip
+    return [a for a in axes if f"p_{a}" in trials and trials[f"p_{a}"].notna().any()]
+
+
+def setting(axis: str, value: object) -> str:
+    """One value of an axis as a model is named by it: `skip on`, `depth 3`."""
+    return f"{axis} {held_text(value)}"
+
+
+def is_set(value: object) -> bool:
+    """Whether a run has a value of a param."""
+    return value is not None and not (isinstance(value, float) and math.isnan(value))
+
+
+def own_additions(run: Mapping[str, object], trials: pd.DataFrame) -> list[str]:
+    """What `run` has that the handed-out design lacks: its params that no trial of the
+    handed-out search has, and that are not switched off."""
+    handed = trials[trials.origin == "notebook"] if "origin" in trials else trials.iloc[:0]  # fmt: skip
+    out = []
+    for c in sorted(c for c in trials.columns if c.startswith("p_")):
+        name, value = c.removeprefix("p_"), run.get(c)
+        if name in ALONG_THE_WAY or not is_set(value):
+            continue
+        if str(value) in OFF_WORDS or held_text(value) in ("off", "0"):
+            continue
+        if c in handed and handed[c].notna().any():
+            continue
+        out.append(name if value is True or str(value) == "True" else setting(name, value))  # fmt: skip
+    return out
+
+
+def lineage_to(ids: pd.DataFrame, name: str) -> list[SimpleNamespace]:
+    """The ideas that lead to idea `name`, the first first: from an idea to the parent
+    among the submitted ideas, the one with the best final where it has more."""
+    by_name = {r.name: r for r in rows(ids)}
+    chain, seen = [], set()
+    while name in by_name and name not in seen:
+        seen.add(name)
+        chain.append(by_name[name])
+        known = [p for p in by_name[name].parents if p in by_name and p not in seen]
+        if not known:
+            break
+        name = max(known, key=lambda p: (number(by_name[p].final), p))
+    return chain[::-1]
+
+
+def class_cells(found: object, classes: list[str]) -> str:
+    """A score per class (`by_class`) as cells of a table, in the order of `classes`."""
+    values = found.get("values", {}) if isinstance(found, dict) else {}
+    return "".join(f"<td>{number_text(values.get(c), 2)}</td>" for c in classes)
+
+
+def class_names(frame: pd.DataFrame, column_: str = "by_class") -> list[str]:
+    """The classes the runs of `frame` log a score of."""
+    if column_ not in frame:
+        return []
+    found = [f for f in frame[column_] if isinstance(f, dict) and f.get("values")]
+    return list(found[0]["values"]) if found else []
+
+
+def best_idea(
+    ids: pd.DataFrame, runs: pd.DataFrame
+) -> tuple[SimpleNamespace, SimpleNamespace | None] | None:
+    """The student's idea with the best final of the class, and the run of that final
+    (the best of its seeds) among `runs`; None when no student handed in a final."""
+    own = ids[(ids.author != COURSE) & ids.final.notna()]
+    if own.empty:
+        return None
+    best = rows(own.sort_values("final").iloc[[-1]])[0]
+    finals = runs[(runs.role == "final") & (runs.idea_name == best.name)]
+    return best, (rows(finals.sort_values("score").iloc[[-1]])[0] if len(finals) else None)  # fmt: skip
+
+
+def cost_words(run: Mapping[str, object], score: float, noise: Noise) -> str:
+    """A model's distance to the baseline and what it costs, on one line."""
+    return " · ".join(
+        text
+        for text in (
+            f"{signed(100 * (score - noise.center))} pt above the baseline",
+            f"{count_text(run.get('n_params'))} parameters" if is_set(run.get("n_params")) else "",
+            f"{flops_text(float(f'{run['flops']:.2g}'))} FLOPs" if is_set(run.get("flops")) else "",
+        )
+        if text
+    )  # fmt: skip
+
+
+def made_chips(run: Mapping[str, object], runs: pd.DataFrame, axes: list[str]) -> str:
+    """What a model is, as chips: its value on each of the lesson's `axes`, then what its
+    student added to the handed-out design (`own_additions` among `runs`), lit."""
+    made = [setting(a, run[f"p_{a}"]) for a in axes if is_set(run.get(f"p_{a}"))]
+    return (
+        f"<p class='chips'>{''.join(f'<span>{esc(m)}</span>' for m in made)}"
+        f"{''.join(f"<span class='on'>{esc(a)}</span>" for a in own_additions(run, runs))}</p>"
+    )
+
+
+def best_model(
+    best: SimpleNamespace,
+    run: SimpleNamespace | None,
+    runs: pd.DataFrame,
+    noise: Noise,
+    metric: str,
+    axes: list[str],
+) -> str:
+    """The idea with the best final of the class (`best_idea`): who, its score with the
+    spread over its seeds and per class, what it costs, and what the model is by the
+    lesson's `axes` and by what its student added to the handed-out design."""
+    found = vars(run) if run is not None else {}
+    spread = (
+        f" <span class='of'>± {number_text(best.final_std)} over {int(best.final_n)} seeds</span>"
+        if not math.isnan(number(best.final_std)) and number(best.final_n) > 1
+        else ""
+    )
+    return (
+        f"<p class='hl-score'><span class='num'>{best.final:.3f}</span> {esc(metric)}{spread}</p>"
+        f"<p class='hl-who'><b>{esc(lane_of(best))}</b> · <a href='#{esc(best.name)}'>{esc(best.name)}</a></p>"
+        f"{classes_line(getattr(best, 'final_classes', None))}"
+        f"<p class='note'>{cost_words(found, best.final, noise)}</p>"
+        + (made_chips(found, runs, axes) if found else "")
+    )
+
+
+def ran_by(r: SimpleNamespace, link: bool = False) -> str:
+    """Who ran a trial and under which idea; a trial of the handed-out search is named
+    as that. With `link`, as HTML whose idea opens."""
+    who = plain(r.student)
+    if getattr(r, "origin", "") == "notebook" or not r.idea_name:
+        return f"{esc(who) if link else who} · handed-out search"
+    if link:
+        return f"{esc(who)} · <a href='#{esc(r.idea_name)}'>{esc(r.idea_name)}</a>"
+    return f"{who} · {r.idea_name}"
+
+
+def front_of(trials: pd.DataFrame, noise: Noise) -> pd.DataFrame:
+    """The cheapest way the class found to each score (`pareto`), among the finished
+    trials above the baseline with a known cost."""
+    has = trials[trials.flops.notna() & (trials.flops > 0) & (trials.score > noise.center)]  # fmt: skip
+    return pareto(has) if len(has) else has
+
+
+BEST = "best"  # the key of the best final among the models the front page opens
+STAR = "★"  # its mark
+
+
+class Shown(NamedTuple):
+    """A model the front page opens: the key it is picked by, the mark it carries in the
+    picture and the list, and its run."""
+
+    key: str
+    mark: str
+    run: SimpleNamespace
+
+
+def front_models(
+    trials: pd.DataFrame, noise: Noise, best: SimpleNamespace | None = None
+) -> list[Shown]:
+    """The models the front page opens: those of the front (`front_of`, the last
+    `MAX_FRONT`) numbered from the cheapest, then the run of the best final."""
+    front = rows(front_of(trials, noise).iloc[-MAX_FRONT:])
+    shown = [Shown(str(i + 1), str(i + 1), r) for i, r in enumerate(front)]
+    return shown + ([Shown(BEST, STAR, best)] if best is not None else [])
+
+
+LABEL_STEPS = [(r, a) for r in (30, 48, 66, 86, 110) for a in (135, 100, 170, 70, 200, 45)]  # fmt: skip
+
+
+def label_places(
+    points: list[tuple[float, float]],
+    size: tuple[float, float],
+    apart: float = 30.0,
+) -> list[tuple[float, float]]:
+    """Where the label of each point stands so that no label covers another: points and
+    places in pixels of a picture of `size`, y upward. A label stands up and to the
+    left of its point, the nearest place (`LABEL_STEPS`: a distance and an angle) inside
+    the picture that is `apart` pixels from every label placed before it and clear of
+    the other points."""
+    placed: list[tuple[float, float]] = []
+    for i, (x, y) in enumerate(points):
+        others = [p for k, p in enumerate(points) if k != i]
+        spot = (x, y)
+        for radius, angle in LABEL_STEPS:
+            spot = (
+                x + radius * math.cos(math.radians(angle)),
+                y + radius * math.sin(math.radians(angle)),
+            )
+            inside = 12 <= spot[0] <= size[0] - 12 and 12 <= spot[1] <= size[1] - 12
+            free = all(math.dist(spot, p) >= apart for p in placed)
+            clear = all(math.dist(spot, p) >= 0.6 * apart for p in others)
+            if inside and free and clear:
+                break
+        placed.append(spot)
+    return placed
+
+
+FRONT_SIZE = (
+    600.0,
+    330.0,
+)  # the plot of `fig_front` in pixels, as its labels are placed
+
+
+def fig_front(
+    trials: pd.DataFrame, noise: Noise, metric: str, shown: list[Shown] | None = None
+) -> go.Figure:
+    """Score against cost with the front lit up: every trial above the baseline in grey,
+    the cheapest way to each score (`front_of`) as a line, and each of the models the
+    page opens (`shown`) as a dot with its mark on a label beside it. The labels stand
+    apart (`label_places`), so two models that score and cost nearly the same can each
+    be clicked. Dots and labels carry the key of their model; the last trace is the
+    ring the page puts on the model that is open."""
+    has = trials[trials.flops.notna() & (trials.flops > 0) & (trials.score > noise.center)]  # fmt: skip
+    fig = go.Figure()
+    if has.empty:
+        empty_note(fig, "no trial with a known cost beat the baseline")
+        return style(fig, 200)
+    front = front_of(trials, noise)
+    shown = front_models(trials, noise) if shown is None else shown
+    shown = [m for m in shown if number(getattr(m.run, "flops", None)) > 0]
+    fig.add_scatter(
+        x=has.flops, y=has.score, mode="markers", name="a trial of the class",
+        marker={"size": 6, "color": MUTED, "opacity": 0.28}, hoverinfo="skip",
+    )  # fmt: skip
+    fig.add_scatter(
+        x=front.flops, y=front.score, mode="lines", name="cheapest way to each score",
+        line={"color": ORANGE, "width": 2, "shape": "hv"}, hoverinfo="skip",
+    )  # fmt: skip
+    ticks, words = decade_ticks(has.flops)
+    costs = [*has.flops, *(m.run.flops for m in shown)]
+    lo, hi = math.log10(min(costs)), math.log10(max(costs))
+    xr = [lo - 0.06 * (hi - lo or 1), hi + 0.06 * (hi - lo or 1)]
+    fit_range(fig, [has.score])
+    yr = list(fig.layout.yaxis.range or (has.score.min(), has.score.max()))
+    yr = [yr[0], yr[1] + 0.1 * (yr[1] - yr[0] or 1)]  # room for the labels of the best
+    w, h = FRONT_SIZE
+
+    def pixel(flops: float, score: float) -> tuple[float, float]:
+        return (
+            (math.log10(flops) - xr[0]) / (xr[1] - xr[0]) * w,
+            (score - yr[0]) / (yr[1] - yr[0]) * h,
+        )
+
+    at = [pixel(m.run.flops, m.run.score) for m in shown]
+    labels = [
+        (10 ** (xr[0] + px / w * (xr[1] - xr[0])), yr[0] + py / h * (yr[1] - yr[0]))
+        for px, py in label_places(at, FRONT_SIZE)
+    ]
+    tints = [INK if m.key == BEST else ORANGE for m in shown]
+    keys = [m.key for m in shown]
+    hover = [
+        plain(f"{ran_by(m.run)}<br>{m.run.score:.3f} at {flops_text(float(f'{m.run.flops:.2g}'))} FLOPs")
+        for m in shown
+    ]  # fmt: skip
+    leads_x, leads_y = [], []
+    for m, (lx, ly) in zip(shown, labels, strict=True):
+        leads_x += [m.run.flops, lx, None]
+        leads_y += [m.run.score, ly, None]
+    fig.add_scatter(
+        x=leads_x, y=leads_y, mode="lines", showlegend=False, hoverinfo="skip",
+        line={"color": MUTED, "width": 1},
+    )  # fmt: skip
+    fig.add_scatter(
+        x=[m.run.flops for m in shown], y=[m.run.score for m in shown], mode="markers",
+        showlegend=False, meta="models", customdata=keys, hovertext=hover, hoverinfo="text",
+        marker={"size": 10, "color": tints, "line": {"color": PAPER, "width": 1.5}},
+    )  # fmt: skip
+    fig.add_scatter(
+        x=[x for x, _ in labels], y=[y for _, y in labels], mode="markers+text",
+        showlegend=False, meta="labels", customdata=keys, hovertext=hover, hoverinfo="text",
+        marker={"size": 23, "color": tints, "line": {"color": PAPER, "width": 1.5}},
+        text=[m.mark for m in shown], textposition="middle center",
+        textfont={"family": MONO, "size": 12, "color": "#ffffff"},
+    )  # fmt: skip
+    fig.add_scatter(
+        x=[None], y=[None], mode="markers", showlegend=False, meta="picked", hoverinfo="skip",
+        marker={"size": 33, "color": "rgba(0,0,0,0)", "line": {"color": INK, "width": 2.5}},
+    )  # fmt: skip
+    fig.update_xaxes(
+        type="log", tickvals=ticks, ticktext=words, range=xr,
+        title="compute of training the head (FLOPs)" if cost_kind(has) == TRAINING
+        else "FLOPs of one forward pass",
+    )  # fmt: skip
+    fig.update_yaxes(title=metric, range=yr)
+    return style(fig, 420)
+
+
+def who_and_idea(run: SimpleNamespace) -> tuple[str, str]:
+    """Who ran a model, and the idea it ran under; a trial of the handed-out search is
+    named as that."""
+    handed = getattr(run, "origin", "") == "notebook" or not run.idea_name
+    return plain(run.student), "handed-out search" if handed else str(run.idea_name)
+
+
+def mark_of(m: Shown, button: bool = False) -> str:
+    """A model's mark as the dot it carries everywhere on the front page; as a button,
+    it opens the model."""
+    star = " star" if m.key == BEST else ""
+    if not button:
+        return f"<span class='dot{star}'>{esc(m.mark)}</span>"
+    who, idea = who_and_idea(m.run)
+    return (
+        f"<button type='button' class='dot{star}' data-model='{esc(m.key)}' "
+        f"title='{esc(who)} · {esc(idea)}'>{esc(m.mark)}</button>"
+    )
+
+
+def front_list(shown: list[Shown]) -> str:
+    """The models the front page opens as a list, one row each: its mark, what it scores,
+    per class too, what it costs and who ran it under which idea. A row opens its
+    model."""
+    classes = class_names(pd.DataFrame([vars(m.run) for m in shown]))
+    body = ""
+    for m in sorted(shown, key=lambda m: m.key != BEST):
+        r = m.run
+        who, idea = who_and_idea(r)
+        cost = flops_text(float(f"{r.flops:.2g}")) if is_set(getattr(r, "flops", None)) else "–"  # fmt: skip
+        body += (
+            f"<tr data-model='{esc(m.key)}' tabindex='0' role='button'><td>{mark_of(m)}</td>"
+            f"<td><b>{number_text(r.score)}</b></td>{class_cells(getattr(r, 'by_class', None), classes)}"
+            f"<td>{cost}</td><th scope='row'>{esc(who)}<span class='ctx'>{esc(idea)}"
+            f"{' · its best final' if m.key == BEST else ''}</span></th></tr>"
+        )
+    head = "".join(f"<th scope='col'>{esc(c)}</th>" for c in classes)
+    return (
+        "<table class='hl-table models'><thead><tr><th scope='col'></th><th scope='col'>score</th>"
+        f"{head}<th scope='col'>FLOPs</th><th scope='col'>who · idea</th></tr></thead>"
+        f"<tbody>{body}</tbody></table>"
+    )
+
+
+def is_switch(values: pd.Series) -> bool:
+    """Whether an axis is a switch: on or off and nothing else."""
+    return set(values.dropna().astype(str)) <= {"True", "False"}
+
+
+def front_made(
+    shown: list[Shown], trials: pd.DataFrame, runs: pd.DataFrame, axes: list[str]
+) -> str:
+    """What the models of the front are made of: a row per axis of the lesson, a column
+    per model. A switch is a dot where the model has it on, and its row ends with how
+    many models of the front have it on beside its share of all the class's trials; a
+    number is its value, and its row ends with the median on the front beside the
+    class's. The last row marks the models whose student added something to the
+    handed-out design, read against `runs` (`own_additions`). The best final stands
+    beside the front and is not counted."""
+    front = [m for m in shown if m.key != BEST]
+    if not front:
+        return ""
+    body = ""
+    for a in axes:
+        column_ = trials[f"p_{a}"]
+        switch = is_switch(column_)
+        values = [getattr(m.run, f"p_{a}", None) for m in shown]
+        on_front = [v for m, v in zip(shown, values, strict=True) if m.key != BEST and is_set(v)]  # fmt: skip
+        if switch:
+            cells = "".join(
+                f"<td class='sw{' on' if str(v) == 'True' else ''}'>{'●' if str(v) == 'True' else '·'}</td>"
+                for v in values
+            )  # fmt: skip
+            n = sum(str(v) == "True" for v in on_front)
+            share = (column_.dropna().astype(str) == "True").mean()
+            end = (
+                f"<b>on in {n} of {len(front)}</b> on the front · in "
+                f"{100 * share:.0f}% of the class’s trials"
+            )
+        else:
+            cells = "".join(
+                f"<td>{esc(held_text(v)) if is_set(v) else '–'}</td>" for v in values
+            )
+            numbers = pd.to_numeric(pd.Series(on_front), errors="coerce").dropna()
+            end = (
+                f"<b>median {held_text(numbers.median())}</b> on the front · "
+                f"{held_text(pd.to_numeric(column_, errors='coerce').median())} over the class’s trials"
+                if len(numbers) and is_number_axis(column_)
+                else ""
+            )
+        body += (
+            f"<tr><th scope='row'>{esc(a)}</th>{cells}<td class='end'>{end}</td></tr>"
+        )
+    added = [own_additions(vars(m.run), runs) for m in shown]
+    if any(added):
+        n = sum(bool(a) for m, a in zip(shown, added, strict=True) if m.key != BEST)
+        cells = "".join(
+            f"<td class='sw{' on' if a else ''}' title='{esc(', '.join(a))}'>{'●' if a else '·'}</td>"
+            for a in added
+        )
+        body += (
+            f"<tr class='adds'><th scope='row'>adds its own</th>{cells}<td class='end'>"
+            f"<b>{n} of {len(front)}</b> on the front add to the handed-out design</td></tr>"
+        )
+    head = "".join(f"<th scope='col'>{mark_of(m, button=True)}</th>" for m in shown)
+    return (
+        "<div class='table-wrap'><table class='hl-made'><thead><tr><th scope='col'></th>"
+        f"{head}<th scope='col'></th></tr></thead><tbody>{body}</tbody></table></div>"
+    )
+
+
+def fig_run(run: SimpleNamespace, noise: Noise, metric: str) -> go.Figure | None:
+    """One run epoch by epoch: its train and test loss, and beside them the metric with
+    the baseline as a dotted line. None for a run that logged neither."""
+    losses = run.losses if isinstance(getattr(run, "losses", None), tuple) else None
+    curve = run.curve if isinstance(getattr(run, "curve", None), list) else None
+    if not losses and not curve:
+        return None
+    titles = [t for t, has in (("loss", losses), (metric, curve)) if has]
+    epochs = len(curve) if curve else len(losses[0]) if losses else 0
+    fig = make_subplots(rows=1, cols=len(titles), horizontal_spacing=0.14)
+    col = 1
+    if losses:
+        for name, values, tint, dash in (("train", losses[0], MUTED, "dot"), ("test", losses[1], BLUE, "solid")):  # fmt: skip
+            fig.add_scatter(
+                x=list(range(1, len(values) + 1)), y=values, mode="lines", name=f"{name} loss",
+                line={"color": tint, "width": 2.2, "dash": dash}, row=1, col=col,
+                hovertemplate=f"epoch %{{x}}: {name} loss %{{y:.3f}}<extra></extra>",
+            )  # fmt: skip
+        fig.update_yaxes(title_text="loss", row=1, col=col)
+        col += 1
+    if curve:
+        fig.add_scatter(
+            x=list(range(1, len(curve) + 1)), y=curve, mode="lines", name=metric,
+            line={"color": INK, "width": 2.2}, row=1, col=col,
+            hovertemplate="epoch %{x}: %{y:.3f}<extra></extra>",
+        )  # fmt: skip
+        fig.add_hline(y=noise.center, line_color=BLUE, line_dash="dot", line_width=1.2, row=1, col=col)  # fmt: skip
+        fig.update_yaxes(title_text=metric, row=1, col=col)
+    fig.update_xaxes(title_text="epoch", dtick=max(1, epochs // 8))
+    return style(fig, 250, margin={"l": 60, "r": 12, "t": 34, "b": 46})
+
+
+def model_card(
+    m: Shown,
+    ids: pd.DataFrame,
+    runs: pd.DataFrame,
+    noise: Noise,
+    metric: str,
+    axes: list[str],
+    handed_out: str | None,
+) -> str:
+    """One model in full: who ran it under which idea and what it scores and costs, what
+    its idea asked and expected, the ideas that lead to it (`lineage_to`), and its
+    architecture: the stages of its design with this model's options on or off
+    (`design_flow`, on the student's own `designs.py`, or on the `handed_out` design for
+    a trial of the handed-out search), the layers it logged, and its whole config. The
+    run's curves are drawn into `.hl-curves` by the page."""
+    r, run = m.run, vars(m.run)
+    by = {i.name: i for i in rows(ids)}
+    who, idea_name = who_and_idea(r)
+    idea = by.get(idea_name)
+    name = f"<a href='#{esc(idea_name)}'>{esc(idea_name)}</a>" if idea is not None else esc(idea_name)  # fmt: skip
+    if r.role == "final" and idea is not None and number(idea.final_n) > 1:
+        kind = f"the best of the {int(idea.final_n)} seeds of its final"
+    else:
+        kind = (
+            "the final of its idea" if r.role == "final" else "one trial of its search"
+        )
+    words = ""
+    if idea is not None:
+        final = (
+            f"<b class='num'>{idea.final:.3f}</b> {classes_line(getattr(idea, 'final_classes', None))}"
+            if not math.isnan(number(idea.final))
+            else "<i>no final yet</i>"
+        )
+        words = (
+            f"<dl class='words'><dt>Asked</dt><dd>{esc(idea.idea) or '<i>not written</i>'}</dd>"
+            f"<dt>Expected</dt><dd>{esc(idea.expects) or '<i>not said</i>'}</dd>"
+            f"<dt>Its final</dt><dd>{final}</dd></dl>"
+        )
+    else:
+        words = (
+            "<p class='note'>A trial of the search every student ran as handed out: the design "
+            "of the lesson, its options drawn by the search.</p>"
+        )
+    chain = lineage_to(ids, idea_name) if idea is not None else []
+    classes = class_names(ids, "final_classes") if "final_classes" in ids else []
+    steps = "".join(
+        f"<tr><th scope='row'><a href='#{esc(i.name)}'>{esc(i.name)}</a>"
+        f"<span class='ctx'>{esc('handed out' if i.author == COURSE else lane_of(i))} · {esc(i.idea)}</span></th>"
+        f"<td>{number_text(i.final)}</td>{class_cells(getattr(i, 'final_classes', None), classes)}</tr>"
+        for i in chain
+    )  # fmt: skip
+    lead = (
+        "<table class='hl-table chain'><thead><tr><th scope='col'>the ideas that lead to it</th>"
+        f"<th scope='col'>final</th>{''.join(f"<th scope='col'>{esc(c)}</th>" for c in classes)}"
+        f"</tr></thead><tbody>{steps}</tbody></table>"
+        if len(chain) > 1
+        else ""
+    )
+    params = {k[2:]: v for k, v in run.items() if k.startswith("p_") and is_set(v)}
+    own = isinstance(run.get("design_script"), str)
+    script = run["design_script"] if own else handed_out
+    flow = design_flow(script, params) if script else []
+    layers = run.get("architecture")
+    order = [a for a in axes if a in params] + sorted(
+        a for a in params if a not in axes
+    )
+    config = "".join(
+        f"<span{' class=on' if a in axes else ''}>{esc(a)} = {esc(chip_value(params[a]))}</span>"
+        for a in order
+    )
+    arch = (
+        f"<ol class='arch'>{flow_html(flow)}</ol><p class='note'>The stages of "
+        f"{'its own' if own else 'the handed-out'} <code>designs.py</code>, in the order a beat "
+        "passes them, with what each gives. <span class='arch-key'>lit</span> an option this model "
+        "has on · <span class='arch-key off'>struck</span> an option it leaves out.</p>"
+        if flow
+        else ""
+    )
+    return (
+        "<div class='hl-model'><div>"
+        f"<h3>{mark_of(m)} {esc(who)} · {name}</h3>"
+        f"<p class='hl-score'><span class='num'>{r.score:.3f}</span> {esc(metric)} "
+        f"<span class='of'>{kind}</span></p>{classes_line(run.get('by_class'))}"
+        f"<p class='note'>{cost_words(run, r.score, noise)}</p>{made_chips(run, runs, axes)}"
+        f"{words}{lead}</div><div><h4>Its architecture</h4>{arch}"
+        + (f"<p class='layers'>{esc(layers)}</p>" if isinstance(layers, str) else "")
+        + f"<details><summary>its whole config · {len(params)} params</summary><p class='chips'>{config}</p></details>"
+        "<h4>Its run, epoch by epoch</h4><div class='hl-curves'></div></div></div>"
+    )
+
+
+def models_data(
+    shown: list[Shown],
+    ids: pd.DataFrame,
+    runs: pd.DataFrame,
+    noise: Noise,
+    metric: str,
+    axes: list[str],
+    lesson: int,
+) -> str:
+    """Per model the front page opens, its card as HTML (`model_card`) and its curves as
+    plotly JSON (`fig_run`); safe inside a script tag."""
+    handed_out = lesson_design(lesson)
+    parts = {}
+    for m in shown:
+        fig = fig_run(m.run, noise, metric)
+        parts[m.key] = {
+            "html": model_card(m, ids, runs, noise, metric, axes, handed_out),
+            "fig": json.loads(fig.to_json()) if fig is not None else None,
+        }
+    return json.dumps(parts).replace("</", "<\\/")
+
+
+def together(
+    trials: pd.DataFrame, a: str, b: str
+) -> tuple[pd.DataFrame, pd.DataFrame] | None:
+    """The handed-out search read on two of its axes together: per value of `a` (rows)
+    and of `b` (columns, a number in ranges: `grid_bins`) the median score of the
+    finished trials, and their number. None when the search did not vary both."""
+    handed = (
+        finished(trials[trials.origin == "notebook"])
+        if "origin" in trials
+        else trials.iloc[:0]
+    )
+    if len(handed) < MIN_FACET or not {a, b} <= set(varied_axes(handed, most=99)):
+        return None
+    cells = handed.assign(
+        _a=grid_bins(handed[f"p_{a}"]).values, _b=grid_bins(handed[f"p_{b}"]).values
+    ).groupby(["_a", "_b"]).score  # fmt: skip
+    med, cnt = cells.median().unstack(), cells.size().unstack().fillna(0)
+    ys = sorted(med.index, key=lambda v: order_key(v, a))
+    xs = sorted(med.columns, key=lambda v: order_key(v, b))
+    return med.reindex(index=ys, columns=xs), cnt.reindex(index=ys, columns=xs)
+
+
+def value_word(axis: str, value: str) -> str:
+    """A value of an axis as a line is named by it: `skip on`, `kernel_size 9`."""
+    words = {"True": "on", "False": "off"}
+    return f"{axis} {words.get(value, value)}"
+
+
+def fig_together(
+    trials: pd.DataFrame, noise: Noise, metric: str, pairs: list[tuple[str, str]]
+) -> tuple[go.Figure | None, list[str]]:
+    """Per pair of axes of the handed-out search (`together`) one picture: the second
+    axis along x, one line per value of the first through the median score of its
+    trials, named at its end. Lines that run side by side say the first axis does the
+    same at every value of the second; a corner of the picture names them. A point of
+    fewer than `MIN_CELL` trials is left out. Also, per picture, the gap between the last and the first line at every value
+    of the second axis, in points."""
+    found = [(a, b, *t) for a, b in pairs if (t := together(trials, a, b)) is not None]
+    if not found:
+        return None, []
+    fig = make_subplots(rows=1, cols=len(found), shared_yaxes=True, horizontal_spacing=0.04)  # fmt: skip
+    gaps = []
+    for k, (a, b, med, cnt) in enumerate(found):
+        med = med.where(cnt >= MIN_CELL)
+        ref = "" if k == 0 else str(k + 1)
+        for i, value in enumerate(med.index):
+            tint = ENCODER_COLOURS[i % len(ENCODER_COLOURS)]
+            fig.add_scatter(
+                x=list(med.columns), y=med.loc[value], mode="lines+markers", showlegend=False,
+                line={"color": tint, "width": 2.5}, marker={"size": 8}, customdata=cnt.loc[value],
+                hovertemplate=f"{value_word(a, value)}, {b} %{{x}}: median %{{y:.3f}} of %{{customdata}} trials<extra></extra>",
+                row=1, col=k + 1,
+            )  # fmt: skip
+            fig.add_annotation(
+                x=0.03, y=0.98 - 0.085 * (len(med.index) - 1 - i), xref=f"x{ref} domain",
+                yref=f"y{ref} domain", xanchor="left", yanchor="top", showarrow=False,
+                text=f"━ {plain(value_word(a, value))}", font={"family": MONO, "size": 13, "color": tint},
+            )  # fmt: skip
+        fig.update_xaxes(type="category", title_text=b, title_font={"family": MONO, "size": 14},
+                         row=1, col=k + 1)  # fmt: skip
+        diff = 100 * (med.iloc[-1] - med.iloc[0])
+        gaps.append(
+            f"<b>{esc(value_word(a, med.index[-1]))}</b> against {esc(value_word(a, med.index[0]))}, "
+            f"per {esc(b)}: <span class='num'>"
+            + " · ".join("–" if math.isnan(d) else signed(d) for d in diff)
+            + "</span> pt"
+        )
+    fig.update_yaxes(title_text=metric, row=1, col=1)
+    return style(fig, 360, margin={"l": 64, "r": 16, "t": 16, "b": 56}), gaps
+
+
+def effects(
+    runs: pd.DataFrame, axis: str, metric: str = METRIC
+) -> list[tuple[Contrast, str, str, float, bool]]:
+    """What changing `axis` moved, per search that varied it (`contrasts`): the search,
+    the value it is read from, the value it is read to, the difference between their
+    medians in points, and whether both stand on at least `MIN_CELL` trials. A number is
+    read from its lowest to its highest value in that search; a choice from the value
+    that switches it off (`OFF_WORDS`), or else its first, to each other value."""
+    searches, _ = contrasts(runs, axis, metric)
+    numeric = f"p_{axis}" in runs and is_number_axis(runs[f"p_{axis}"])
+    out = []
+    for c in searches:
+        cells = c.cells.set_index("_value")
+        values = list(cells.index)
+        off = next((v for v in values if v in OFF_WORDS), values[0])
+        targets = [values[-1]] if numeric else [v for v in values if v != off]
+        start = values[0] if numeric else off
+        for t in targets:
+            moved = 100 * (cells.loc[t, "median"] - cells.loc[start, "median"])
+            enough = min(cells.loc[t, "size"], cells.loc[start, "size"]) >= MIN_CELL
+            out.append((c, start, t, float(moved), bool(enough)))
+    return out
+
+
+def fig_effects(
+    themes: Iterable[Theme], runs: pd.DataFrame, noise: Noise, metric: str
+) -> go.Figure | None:
+    """What each choice of the lesson moved: a row per axis of the `themes`, a dot per
+    search that varied it at the difference `effects` reads, in the colour of its
+    student and the handed-out search as a black diamond. An open dot stands on fewer
+    than `MIN_CELL` trials at one of its two values. The band is how far one run of the
+    handed-out model moves when run again. None when no search varied an axis."""
+    found = []
+    for t in themes:
+        for axis in t.axes:
+            moved = effects(runs, axis, metric)
+            if moved:
+                found.append((t, axis, moved))
+    if not found:
+        return None
+    students = sorted({c.who for _, _, m in found for c, *_ in m} - {"handed-out search"})  # fmt: skip
+    hues = [
+        c for c in ENCODER_COLOURS if c.lower() not in ("#000000", INK)
+    ]  # black is the handed-out search's
+    colour = {w: hues[i % len(hues)] for i, w in enumerate(students)}
+    colour["handed-out search"] = INK
+    labels = [axis for _, axis, _ in found]
+    fig = go.Figure()
+    for who in ["handed-out search", *students]:
+        xs, ys, text, hover, symbols = [], [], [], [], []
+        for _, axis, moved in found:
+            choice = not is_number_axis(runs[f"p_{axis}"]) and len({t for _, _, t, _, _ in moved}) > 1  # fmt: skip
+            for c, start, to, value, enough in moved:
+                if c.who != who:
+                    continue
+                shape = "diamond" if who == "handed-out search" else "circle"
+                xs.append(value)
+                ys.append(axis)
+                text.append(to if choice else "")
+                symbols.append(shape if enough else f"{shape}-open")
+                hover.append(plain(
+                    f"{who}{' · ' + c.idea if c.idea else ''}<br>{axis} {start} → {to}: {signed(value)} pt"
+                ))  # fmt: skip
+        if xs:
+            fig.add_scatter(
+                x=xs, y=ys, mode="markers+text", name=who, text=text, textposition="top center",
+                textfont={"family": MONO, "size": 11, "color": MUTED},
+                marker={"size": 13 if who == "handed-out search" else 11, "color": colour[who],
+                        "symbol": symbols, "line": {"color": colour[who], "width": 1.5}},
+                customdata=hover, hovertemplate="%{customdata}<extra></extra>",
+            )  # fmt: skip
+    half = 100 * noise.spread
+    fig.add_vrect(x0=-half, x1=half, fillcolor=BLUE_WASH, opacity=0.5, line_width=0, layer="below")  # fmt: skip
+    fig.add_vline(x=0, line_color=BLUE, line_width=1.2, line_dash="dot")
+    first: dict[str, str] = {}
+    for t, axis, _ in found:
+        first.setdefault(t.key, axis)
+    for t in {t.key: t for t, _, _ in found}.values():
+        fig.add_annotation(
+            x=1.01, xref="paper", xanchor="left", y=first[t.key], yanchor="middle", showarrow=False,
+            text=plain(f"{t.goal} {t.title.split(':')[0]}".strip()),
+            font={"size": 12, "color": MUTED},
+        )  # fmt: skip
+    fig.update_yaxes(type="category", categoryorder="array", categoryarray=labels[::-1],
+                     tickfont={"family": MONO, "size": 13})  # fmt: skip
+    fig.update_xaxes(title=f"points of {metric} the change moved the median of a search’s trials",
+                     ticksuffix=" pt")  # fmt: skip
+    return style(fig, 120 + 34 * len(labels), margin={"l": 130, "r": 250, "t": 36, "b": 52})  # fmt: skip
+
+
+def highlights_view(
+    df: pd.DataFrame,
+    ids: pd.DataFrame,
+    noise: Noise,
+    trials: pd.DataFrame,
+    lesson: int,
+    metric: str,
+) -> str:
+    """The front page: the best model of the class (`best_model`) above the list of the
+    models on the front (`front_list`), the cheapest way to each score with what its
+    models are made of (`fig_front`, `front_made`), the model that is open
+    (`models_data`: a click on a row of the list, on a model in the picture or on a
+    mark opens it), the lesson's pairs of axes read together (`fig_together`), and what
+    each choice of the lesson moved (`fig_effects`). Empty when no student handed in an
+    idea with a final."""
+    finals = finished(df[df.role == "final"])
+    done = with_cost(pd.concat([finished(trials), finals], ignore_index=True))
+    axes = lesson_axes(lesson, trials)
+    found = best_idea(ids, done)
+    if found is None:
+        return ""
+    best, run = found
+    shown = front_models(trials, noise, run)
+    front = [m for m in shown if m.key != BEST]
+    has = trials[trials.flops.notna() & (trials.score > noise.center)]
+    costly = has[has.flops >= has.flops.quantile(0.9)] if len(has) else has
+    words = (
+        f"The best model of the front costs <b class='num'>{flops_text(float(f'{front[-1].run.flops:.2g}'))}</b> "
+        f"FLOPs; the costliest tenth of the class’s trials, from "
+        f"<span class='num'>{flops_text(float(f'{costly.flops.min():.2g}'))}</span> FLOPs up, reaches at most "
+        f"<span class='num'>{number_text(costly.score.max())}</span>."
+        if front and len(costly)
+        else ""
+    )  # fmt: skip
+    lines_, gaps = fig_together(trials, noise, metric, HIGHLIGHT_PAIRS.get(lesson, []))
+    moved = fig_effects(themes_of(lesson, ids), done, noise, metric)
+    star = f"; {STAR} is the best final" if run is not None else ""
+    parts = [
+        (
+            "<section class='hl-best'><h3>The best model of the class</h3>"
+            f"{best_model(best, run, done, noise, metric, axes)}"
+            "<h3>The models on the front</h3><p class='note'>The cheapest way the class found to "
+            f"each score, numbered from the cheapest{star}. Click a model, here or in the picture, to "
+            f"open it.</p>{front_list(shown)}</section>"
+        ),
+        (
+            "<section class='hl-front'><h3>The cheapest way to each score</h3>"
+            f"{figure(fig_front(trials, noise, metric, shown), div_id='front-fig')}<p class='note'>{words}</p>"
+            f"<h3>What the front is made of</h3>{front_made(shown, trials, done, axes)}</section>"
+        ),
+        (
+            "<section class='hl-wide hl-detail' id='hl-detail'><div class='hl-pick'><span>The model "
+            f"that is open</span>{''.join(mark_of(m, button=True) for m in shown)}</div>"
+            "<div id='hl-model' aria-live='polite'></div><script type='application/json' id='hl-models'>"
+            f"{models_data(shown, ids, done, noise, metric, axes, lesson)}</script></section>"
+        ),
+    ]
+    if lines_ is not None:
+        seconds = {b for _, b in HIGHLIGHT_PAIRS.get(lesson, [])}
+        title = f"Does it depend on {next(iter(seconds))}?" if len(seconds) == 1 else "Two axes together"  # fmt: skip
+        parts.append(
+            f"<section class='hl-wide'><h3>{esc(title)}</h3><p class='note'>The handed-out search, "
+            "pooled over the class: the median of its trials. Lines side by side: the choice does the "
+            f"same at every value. One run of the handed-out design moves ± {100 * noise.spread:.1f} pt "
+            f"when run again.</p>{figure(lines_)}"
+            f"<ul class='gaps' style='grid-template-columns:repeat({len(gaps)},1fr)'>"
+            f"{''.join(f'<li>{g}</li>' for g in gaps)}</ul></section>"
+        )
+    if moved is not None:
+        parts.append(
+            "<section class='hl-wide'><h3>What each choice moved</h3><p class='note'>A dot is one "
+            "search that varied the axis: the median of its trials with the choice on against off, at "
+            "its highest value against its lowest for a number, or at the named value against its first "
+            "for a choice. Everything else is as that search had it, so two dots of a row differ in their "
+            "models too. An open dot stands on fewer than "
+            f"{MIN_CELL} trials at one of the two values; the band is ± {100 * noise.spread:.1f} pt, how "
+            f"far one run moves when run again.</p>{figure(moved)}</section>"
+        )
+    return f"<div class='hl'>{''.join(parts)}</div>"
 
 
 def missing(text: str) -> str:
@@ -2470,7 +4383,7 @@ def drawer_data(
         parent = next(
             (by[p] for p in r.parents if p in by and by[p].author != COURSE), None
         )
-        lines, below = fig_lines(trials, r.axes or AXES, noise, metric, height=340)
+        lines, below = fig_lines(trials, r.axes or None, noise, metric, height=340)
         when = moment(r.start)
         links = [
             f"<a href='#{esc(p)}'>{esc(p)}</a>" if p in by and by[p].author != COURSE
@@ -2501,7 +4414,12 @@ def drawer_data(
             f"<dl class='words'><dt>Asked</dt><dd>{esc(r.idea) or '<i>not written</i>'}</dd>"
             f"<dt>Expected</dt><dd>{esc(r.expects) or '<i>not said</i>'}</dd>"
             f"<dt>Found</dt><dd><ul class='found'>{found}</ul></dd>"
-            f"<dt>Builds on</dt><dd>{', '.join(links) or 'nothing named'}</dd>"
+            + (
+                f"<dt>Per class</dt><dd>{per}</dd>"
+                if (per := classes_line(getattr(r, "final_classes", None)))
+                else ""
+            )
+            + f"<dt>Builds on</dt><dd>{', '.join(links) or 'nothing named'}</dd>"
             + (f"<dt>Built on by</dt><dd>{', '.join(kids)}</dd>" if kids else "")
             + "</dl>"
         )
@@ -2558,7 +4476,8 @@ SCRIPT = r"""
         const parent = document.getElementById('card-' + p);
         if (!parent) return;
         const a = parent.getBoundingClientRect(), b = child.getBoundingClientRect();
-        const cross = laneOf(parent) !== laneOf(child);
+        if (!a.width || !b.width) return;
+        const cross = parent.dataset.student !== child.dataset.student;
         let d;
         if (b.left > a.right - 4) {
           // out of the parent's right edge, down the gutter beside its column, into the child
@@ -2604,11 +4523,95 @@ SCRIPT = r"""
     const last = pts[pts.length - 1];
     return d + ' L' + last[0] + ' ' + last[1];
   }
-  function laneOf(card) {
-    let el = card.closest('.cell');
-    while (el && !el.classList.contains('lane-label')) el = el.previousElementSibling;
-    return el ? el.textContent : '';
+  // the tree: a link from an idea's right side to the idea that builds on it; the link to
+  // an idea's first parent (the one a column to its left) lies under the cards, a link to
+  // another parent over them, dashed
+  const tree = document.querySelector('.tree');
+  const HEADS = '<defs><marker id="K-own" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="head-own"/></marker>' +
+    '<marker id="K-cross" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="head-cross"/></marker></defs>';
+  function node(name) { return document.getElementById('node-' + name); }
+  function drawTree() {
+    if (!tree || !tree.offsetParent) return;
+    const box = tree.getBoundingClientRect();
+    const layers = tree.querySelectorAll('svg.links');
+    layers.forEach(function (g, k) {
+      g.setAttribute('width', tree.scrollWidth); g.setAttribute('height', tree.scrollHeight);
+      while (g.lastChild) g.removeChild(g.lastChild);
+      g.insertAdjacentHTML('afterbegin', HEADS.replace(/K-/g, 'tree' + k + '-'));
+    });
+    tree.querySelectorAll('a.idea').forEach(function (child) {
+      const b = child.getBoundingClientRect();
+      const parents = JSON.parse(child.dataset.parents || '[]').map(node).filter(Boolean);
+      // the first parent is the one nearest on the left
+      parents.sort(function (p, q) { return q.getBoundingClientRect().right - p.getBoundingClientRect().right; });
+      parents.forEach(function (parent, k) {
+        const a = parent.getBoundingClientRect();
+        const cross = parent.dataset.student !== child.dataset.student;
+        const x1 = a.right - box.left, y1 = a.top + 30 - box.top;
+        const x2 = b.left - box.left - 3, y2 = b.top + 30 - box.top;
+        const bend = Math.max(24, (x2 - x1) / 2);
+        const path = document.createElementNS(NS, 'path');
+        path.setAttribute('d', 'M' + x1 + ' ' + y1 + ' C' + (x1 + bend) + ' ' + y1 + ' ' + (x2 - bend) + ' ' + y2 + ' ' + x2 + ' ' + y2);
+        path.setAttribute('class', (cross ? 'cross' : 'own') + (k ? ' second' : ''));
+        path.setAttribute('marker-end', 'url(#tree' + (k ? 1 : 0) + '-' + (cross ? 'cross' : 'own') + ')');
+        path.dataset.parent = parent.dataset.name; path.dataset.child = child.dataset.name;
+        layers[k ? 1 : 0].appendChild(path);
+      });
+    });
   }
+  // an idea with everything it builds on and everything built on it
+  function lineOf(name) {
+    const up = {}, down = {};
+    tree.querySelectorAll('a.idea').forEach(function (c) {
+      JSON.parse(c.dataset.parents || '[]').forEach(function (p) {
+        (up[c.dataset.name] = up[c.dataset.name] || []).push(p);
+        (down[p] = down[p] || []).push(c.dataset.name);
+      });
+    });
+    const seen = {};
+    function walk(n, edges) { (edges[n] || []).forEach(function (m) { if (!seen[m]) { seen[m] = true; walk(m, edges); } }); }
+    seen[name] = true; walk(name, up); walk(name, down);
+    return seen;
+  }
+  function light(seen) {
+    if (!tree) return;
+    tree.classList.toggle('lit', !!seen);
+    tree.querySelectorAll('a.idea').forEach(function (c) { c.classList.toggle('lit', !!seen && !!seen[c.dataset.name]); });
+    tree.querySelectorAll('svg.links path').forEach(function (l) {
+      l.classList.toggle('on', !!seen && !!seen[l.dataset.parent] && !!seen[l.dataset.child]);
+    });
+  }
+  let kept = null;  // the student whose ideas stay lit
+  function keptSeen() {
+    if (!kept) return null;
+    const seen = {};
+    tree.querySelectorAll('a.idea').forEach(function (c) { if (c.dataset.student === kept) seen[c.dataset.name] = true; });
+    return seen;
+  }
+  if (tree) {
+    tree.querySelectorAll('a.idea').forEach(function (c) {
+      c.addEventListener('mouseenter', function () { light(lineOf(c.dataset.name)); });
+      c.addEventListener('focus', function () { light(lineOf(c.dataset.name)); });
+      c.addEventListener('mouseleave', function () { light(keptSeen()); });
+      c.addEventListener('blur', function () { light(keptSeen()); });
+    });
+    document.querySelectorAll('.who-key button.who').forEach(function (b) {
+      b.addEventListener('click', function () {
+        kept = kept === b.dataset.student ? null : b.dataset.student;
+        document.querySelectorAll('.who-key button.who').forEach(function (x) {
+          x.setAttribute('aria-pressed', String(x.dataset.student === kept));
+        });
+        light(keptSeen());
+      });
+    });
+  }
+  document.querySelectorAll('.arrange button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      b.parentElement.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      document.querySelectorAll('.arranged').forEach(function (v) { v.hidden = v.dataset.arrange !== b.dataset.arrange; });
+      drawLinks(); drawTree();
+    });
+  });
 
   let opener = null;
   function show(name) {
@@ -2643,11 +4646,12 @@ SCRIPT = r"""
     });
     drawer.querySelector('.drawer-body').scrollTop = 0;
     drawer.focus({preventScroll: true});
-    const card = document.getElementById('card-' + name);
-    if (card) {
+    ['node-', 'card-'].forEach(function (k) {
+      const card = document.getElementById(k + name);
+      if (!card) return;
       card.classList.add('on');
-      card.scrollIntoView({block: 'nearest', inline: 'nearest'});
-    }
+      if (card.offsetParent) card.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    });
     document.querySelectorAll('svg.links path').forEach(function (l) {
       if (l.dataset.parent === name || l.dataset.child === name) l.classList.add('on');
     });
@@ -2679,8 +4683,12 @@ SCRIPT = r"""
       document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
     });
     const panel = document.getElementById('panel-' + id);
-    if (panel) { resizeIn(panel); if (id === 'built') drawLinks(); }
-    try { localStorage.setItem('class-tab', id); } catch (e) {}
+    if (panel) { resizeIn(panel); if (id === 'built') { drawLinks(); drawTree(); } }
+    try {
+      const q = new URLSearchParams(location.search);
+      q.set('tab', id);
+      history.replaceState(null, '', location.pathname + '?' + q.toString() + location.hash);
+    } catch (e) {}
   }
   document.querySelectorAll('.tab').forEach(function (t) {
     t.addEventListener('click', function () { openTab(t.id.slice(4)); });
@@ -2693,6 +4701,7 @@ SCRIPT = r"""
   });
   document.querySelectorAll('.theme-tab').forEach(function (b) {
     b.addEventListener('click', function () {
+      try { localStorage.setItem('class-theme', b.dataset.theme); } catch (e) {}
       document.querySelectorAll('.theme-tab').forEach(function (x) {
         x.setAttribute('aria-selected', String(x === b));
       });
@@ -2708,7 +4717,7 @@ SCRIPT = r"""
   }
   // what the lines show: colour by score or by encoder, every encoder or one; a picked
   // encoder's lines alone are drawn
-  const view = {colour: 'score', code: -1};
+  const view = {colour: 'score', code: -1, floor: null};
   let whole = null;
   function snapshot() {
     const d = lines.data[0], f = lines._fullData[0];
@@ -2724,13 +4733,15 @@ SCRIPT = r"""
     if (!whole) snapshot();
     const m = lines.layout.meta, by = view.colour === 'encoder' ? m.by_encoder : m.by_score;
     const codes = Array.from(m.by_encoder.color);
-    const keep = codes.map(function (c, k) { return view.code < 0 || c === view.code ? k : -1; })
+    const keep = codes.map(function (c, k) { return (view.code < 0 || c === view.code) && overFloor(k) ? k : -1; })
                       .filter(function (k) { return k >= 0; });
+    if (!keep.length) { summarise(); return; }
     const dims = whole.map(function (dim) {
       const out = Object.assign({}, dim, {values: keep.map(function (r) { return dim.values[r]; })});
       delete out.constraintrange;
       return out;
     });
+
     const colours = Array.from(by.color);
     Plotly.restyle(lines, {dimensions: [dims], 'line.color': [keep.map(function (r) { return colours[r]; })],
                            'line.colorscale': [by.colorscale], 'line.cmin': by.cmin, 'line.cmax': by.cmax}, [0])
@@ -2746,18 +4757,166 @@ SCRIPT = r"""
       view.code = Number(b.dataset.code); draw(); press(b, 'button.enc');
     });
   });
+  // the floor: a line stays when its trial lies that many points above the baseline
+  function overFloor(r) {
+    const R = lines.layout.meta.rows;
+    return view.floor === null || !R || R.gain[r] >= view.floor;
+  }
+  const floorIn = document.getElementById('lines-floor');
+  if (floorIn && lines) {
+    floorIn.addEventListener('input', function () {
+      const v = parseFloat(floorIn.value);
+      view.floor = isFinite(v) && v > 0 ? v : null;
+      draw();
+    });
+  }
+  // the lines kept: those of the picked group that lie in every range dragged on an axis
+  function inRanges(v, cr) {
+    if (!cr) return true;
+    const rs = Array.isArray(cr[0]) ? cr : [cr];
+    return rs.some(function (r) { return v >= r[0] && v <= r[1]; });
+  }
+  function keptLines() {
+    if (!whole) snapshot();
+    const now = lines.data[0].dimensions, codes = Array.from(lines.layout.meta.by_encoder.color);
+    return codes.map(function (c, r) { return r; }).filter(function (r) {
+      return (view.code < 0 || codes[r] === view.code) && overFloor(r) && whole.every(function (dim, k) {
+        return inRanges(dim.values[r], now[k] && now[k].constraintrange);
+      });
+    });
+  }
+  const common = document.getElementById('lines-common');
+  function share(n, of) { return of ? Math.round(100 * n / of) + '%' : '–'; }
+  function summarise() {
+    if (!common || !lines || !lines.layout || !lines.layout.meta || !lines.layout.meta.rows) return;
+    const R = lines.layout.meta.rows, all = R.gain.length, rows = keptLines();
+    if (rows.length === all) {
+      common.innerHTML = '<p class="note">Every trial is kept. Set a floor, pick a ' + esc(lines.layout.meta.group) +
+        ' or drag along an axis: what the kept trials have in common then stands here.</p>';
+      return;
+    }
+    if (!rows.length) { common.innerHTML = '<p class="note">No trial is kept.</p>'; return; }
+    const gains = rows.map(function (r) { return R.gain[r]; });
+    let html = '<h3>The ' + rows.length + ' kept trials of ' + all + '</h3><p class="me">median ' +
+      (R.unit ? '+' + median(gains).toFixed(1) + ' ' + esc(R.unit) : median(gains).toFixed(3));
+    Object.keys(R.classes).forEach(function (m) {
+      const v = rows.map(function (r) { return R.classes[m][r]; }).filter(function (x) { return x !== null; });
+      const a = R.classes[m].filter(function (x) { return x !== null; });
+      if (v.length) html += ' · ' + esc(m) + ' <b class="num">' + median(v).toFixed(2) + '</b> <span class="of">(all ' +
+        median(a).toFixed(2) + ')</span>';
+    });
+    html += '</p>';
+    // who ran them
+    const by = {}, total = {};
+    R.who.forEach(function (w, r) { const k = w + '\u0000' + R.idea[r]; total[k] = (total[k] || 0) + 1; });
+    rows.forEach(function (r) { const k = R.who[r] + '\u0000' + R.idea[r]; (by[k] = by[k] || []).push(r); });
+    const keys = Object.keys(by).sort(function (a, b) { return by[b].length - by[a].length; });
+    html += '<div class="common-grid"><table><thead><tr><th>who · idea</th><th>kept</th><th>of its trials</th><th>best</th>';
+    Object.keys(R.classes).forEach(function (m) { html += '<th>' + esc(m) + '</th>'; });
+    html += '</tr></thead><tbody>';
+    keys.forEach(function (k) {
+      const parts = k.split('\u0000'), mine = by[k];
+      const best = Math.max.apply(null, mine.map(function (r) { return R.gain[r]; }));
+      html += '<tr><th>' + esc(parts[0]) + ' · ' + (parts[1] ? '<a href="#' + esc(parts[1]) + '">' + esc(parts[1]) + '</a>'
+        : 'handed-out search') + '</th><td>' + mine.length + '</td><td>' + total[k] + '</td><td>' +
+        (R.unit ? '+' + best.toFixed(1) : best.toFixed(3)) + '</td>';
+      Object.keys(R.classes).forEach(function (m) {
+        const v = mine.map(function (r) { return R.classes[m][r]; }).filter(function (x) { return x !== null; });
+        html += '<td>' + (v.length ? median(v).toFixed(2) : '–') + '</td>';
+      });
+      html += '</tr>';
+    });
+    html += '</tbody></table>';
+    // per param: the share of the kept trials at each value, beside the share of all
+    const found = R.axes.map(function (a) {
+      const k = a.values.map(function () { return 0; }), t = k.slice();
+      a.codes.forEach(function (c) { t[c] += 1; });
+      rows.forEach(function (r) { k[a.codes[r]] += 1; });
+      let d = 0;
+      a.values.forEach(function (_, i) { d += Math.abs(k[i] / rows.length - t[i] / all); });
+      return {name: a.name, values: a.values, kept: k, total: t, apart: d / 2};
+    }).sort(function (a, b) { return b.apart - a.apart; });
+    const out = found.filter(function (a) { return a.apart >= 0.15; });
+    const same = found.filter(function (a) { return a.apart < 0.15; });
+    html += '<table><thead><tr><th>param</th><th class="vals">share of the kept trials at a value (of all trials)</th></tr></thead><tbody>';
+    out.forEach(function (a) {
+      const order = a.values.map(function (_, i) { return i; }).filter(function (i) { return a.kept[i] > 0; })
+        .sort(function (x, y) { return a.kept[y] - a.kept[x]; }).slice(0, 4);
+      html += '<tr><th>' + esc(a.name) + '</th><td class="vals">' + order.map(function (i) {
+        return '<span class="val"><b>' + esc(a.values[i]) + '</b> ' + share(a.kept[i], rows.length) +
+          ' <span class="of">(' + share(a.total[i], all) + ')</span></span>';
+      }).join('') + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    if (!out.length) html += '<p class="note">No param sets the kept trials apart from all trials.</p>';
+    if (same.length) html += '<p class="note">About the same shares as among all trials: ' +
+      same.map(function (a) { return esc(a.name); }).join(', ') + '.</p>';
+    common.innerHTML = html;
+  }
+  if (lines && lines.on) { lines.on('plotly_restyle', summarise); summarise(); }
 
   // a goal's picture: one student's own trials lit up, the rest of the class dimmed
-  function pick(g, who) {
+  // also the metrics its lines are drawn on, with the score axis fitted to them or held
+  const drawn = new WeakMap();
+  function stateOf(g) {
+    if (!drawn.has(g)) drawn.set(g, {who: null, metrics: null, held: false});
+    return drawn.get(g);
+  }
+  function refresh(g) {
     if (!g || !g.data) return;
-    const idx = [], vis = [], op = [];
+    const s = stateOf(g), idx = [], vis = [], op = [], ys = [];
     g.data.forEach(function (t, i) {
       const m = t.meta || {};
-      if (m.student !== undefined) { idx.push(i); vis.push(m.student === who); op.push(1); }
-      else if (m.base) { idx.push(i); vis.push(true); op.push(who ? 0.22 : 1); }
+      const on = !s.metrics || m.metric === undefined || s.metrics.indexOf(m.metric) >= 0;
+      if (m.student !== undefined) { idx.push(i); vis.push(on && m.student === s.who); op.push(1); }
+      else if (m.base) {
+        idx.push(i); vis.push(on); op.push(s.who ? 0.22 : 1);
+        if (on && s.metrics) Array.from(g._fullData[i].y || []).forEach(function (y) {
+          if (typeof y === 'number' && isFinite(y)) ys.push(y);
+        });
+      }
     });
     if (idx.length) Plotly.restyle(g, {visible: vis, opacity: op}, idx);
+    if (!s.metrics) return;
+    const M = g.layout.meta || {}, lay = {}, own = s.metrics.indexOf(M.metric) >= 0;
+    (g.layout.shapes || []).forEach(function (_, i) { lay['shapes[' + i + '].visible'] = own; });
+    const names = s.metrics.map(function (m) { return m.replace('/', ' '); }).join(', ');
+    Object.keys(g.layout).filter(function (k) { return /^yaxis\d*$/.test(k); }).forEach(function (k) {
+      if (g.layout[k].title && g.layout[k].title.text) lay[k + '.title.text'] = names || ' ';
+      if (!s.held && ys.length) {
+        const lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys), pad = (hi - lo) * 0.12 || 0.01;
+        lay[k + '.range'] = [lo - pad, hi + pad];
+      }
+    });
+    Plotly.relayout(g, lay);
   }
+  function pick(g, who) {
+    if (!g || !g.data) return;
+    stateOf(g).who = who; refresh(g);
+  }
+  document.querySelectorAll('.metric-pick').forEach(function (sw) {
+    const g = document.getElementById(sw.dataset.fig);
+    const on = function () {
+      return Array.from(sw.querySelectorAll('button[data-metric][aria-pressed=true]'))
+        .map(function (b) { return b.dataset.metric; });
+    };
+    sw.querySelectorAll('button[data-metric]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+        if (!g || !g.data) return;
+        stateOf(g).metrics = on(); refresh(g);
+      });
+    });
+    sw.querySelector('.fix-y').addEventListener('click', function (e) {
+      const b = e.currentTarget, held = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(held));
+      if (!g || !g.data) return;
+      const s = stateOf(g);
+      s.held = held;
+      if (!s.metrics) s.metrics = on();
+      if (!held) refresh(g);
+    });
+  });
   document.querySelectorAll('.theme-panel').forEach(function (p) {
     const g = p.querySelector('.theme-evidence .js-plotly-plot');
     p.querySelectorAll('button.pick').forEach(function (b) {
@@ -2866,7 +5025,7 @@ SCRIPT = r"""
       me[1].toFixed(3) + '</span> at <span class="num">' + fl(me[0]) + '</span> FLOPs · ' + esc(me[2]) +
       ' · ' + esc(me[6]) + '<br><span class="chip">' + esc(me[5]).split(', ').join('</span><span class="chip">') +
       '</span></p><h4>' + near.length + ' trials of about the same compute (' + fl(lo) + '–' + fl(hi) + ')</h4>' +
-      '<table><thead><tr><th>encoder, then what the ideas investigated</th><th>n</th><th>median</th><th>best</th>' +
+      '<table><thead><tr><th>' + esc(M.group || 'encoder') + ', then what the ideas investigated</th><th>n</th><th>median</th><th>best</th>' +
       '</tr></thead><tbody>' + rowsOf + '</tbody></table>';
   }
   if (costFig && costFig.on && same) {
@@ -2875,14 +5034,79 @@ SCRIPT = r"""
       if (p && typeof p.customdata === 'number') showSame(p.customdata);
     });
   }
+  // the front page: a model picked in the list, in the picture or by its mark opens below
+  const modelData = document.getElementById('hl-models');
+  if (modelData) {
+    const models = JSON.parse(modelData.textContent);
+    const frontFig = document.getElementById('front-fig');
+    const detail = document.getElementById('hl-detail');
+    const pickModel = function (key, reveal) {
+      const m = models[key];
+      if (!m) return;
+      document.getElementById('hl-model').innerHTML = m.html;
+      document.querySelectorAll('[data-model]').forEach(function (el) {
+        el.classList.toggle('picked', el.dataset.model === key);
+      });
+      const div = detail.querySelector('.hl-curves');
+      if (div && m.fig && window.Plotly) {
+        div.style.height = (m.fig.layout.height || 250) + 'px';
+        Plotly.newPlot(div, m.fig.data, Object.assign({}, m.fig.layout, {autosize: true, width: null}), CONFIG);
+      } else if (div) {
+        div.innerHTML = '<p class="note">This run logged no curve.</p>';
+      }
+      if (frontFig && frontFig.data && window.Plotly) {
+        const labels = frontFig.data.findIndex(function (t) { return t.meta === 'labels'; });
+        const ring = frontFig.data.findIndex(function (t) { return t.meta === 'picked'; });
+        const i = labels < 0 ? -1 : frontFig.data[labels].customdata.indexOf(key);
+        if (ring >= 0) Plotly.restyle(frontFig, {
+          x: [[i < 0 ? null : frontFig.data[labels].x[i]]], y: [[i < 0 ? null : frontFig.data[labels].y[i]]]
+        }, [ring]);
+      }
+      if (reveal && detail.getBoundingClientRect().top > window.innerHeight - 260) {
+        detail.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+    };
+    document.querySelectorAll('[data-model]').forEach(function (el) {
+      const outside = !detail.contains(el);
+      el.addEventListener('click', function () { pickModel(el.dataset.model, outside); });
+      el.addEventListener('keydown', function (e) {
+        if (el.tagName === 'BUTTON' || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault(); pickModel(el.dataset.model, outside);
+      });
+    });
+    if (frontFig && frontFig.on) frontFig.on('plotly_click', function (ev) {
+      const p = ev.points && ev.points.find(function (q) { return typeof q.customdata === 'string' && q.customdata in models; });
+      if (p) pickModel(p.customdata, true);
+    });
+    pickModel('best' in models ? 'best' : Object.keys(models)[0], false);
+  }
   window.addEventListener('hashchange', fromHash);
-  window.addEventListener('resize', drawLinks);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawLinks);
-  let start = 'investigated';
-  try { start = localStorage.getItem('class-tab') || start; } catch (e) {}
-  if (!document.getElementById('tab-' + start)) start = 'investigated';
+  window.addEventListener('resize', function () { drawLinks(); drawTree(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { drawLinks(); drawTree(); });
+  // the page of another metric opens on the tab and the goal this one stands on
+  const asked = new URLSearchParams(location.search);
+  function standsOn() {
+    const tab = document.querySelector('.tab[aria-selected=true]');
+    const theme = document.querySelector('.theme-tab[aria-selected=true]');
+    return {tab: tab ? tab.id.slice(4) : '', theme: theme ? theme.dataset.theme : ''};
+  }
+  document.querySelectorAll('.switch.metrics a').forEach(function (a) {
+    a.addEventListener('click', function () {
+      const at = standsOn(), q = new URLSearchParams();
+      if (at.tab) q.set('tab', at.tab);
+      if (at.theme) q.set('theme', at.theme);
+      a.href = a.getAttribute('href').split('?')[0] + '?' + q.toString();
+    });
+  });
+  const opening = document.querySelector('.tab').id.slice(4);
+  let start = asked.get('tab') || opening, theme = '';
+  try { theme = localStorage.getItem('class-theme') || ''; } catch (e) {}
+  theme = asked.get('theme') || theme;
+  if (!document.getElementById('tab-' + start)) start = opening;
   openTab(start);
-  drawLinks();
+  const goal = Array.from(document.querySelectorAll('.theme-tab')).find(function (b) { return b.dataset.theme === theme; });
+  if (goal) goal.click();
+  drawLinks(); drawTree();
   fromHash();
 })();
 """
@@ -2979,8 +5203,117 @@ border-radius:6px;color:var(--ink);text-decoration:none}
 .switch button{font:15px var(--sans);border:1px solid var(--rule);background:#fbfbf8;color:var(--ink);border-radius:6px;
 padding:3px 10px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .switch button[aria-pressed=true]{background:var(--blue-wash);border-color:var(--blue)}
+.switch.metrics{margin:8px 0 2px}
+.switch.metrics a{font:15px var(--sans);border:1px solid var(--rule);background:#fbfbf8;color:var(--ink);
+border-radius:6px;padding:2px 10px;text-decoration:none}
+.switch.metrics a[aria-current=page]{background:var(--blue-wash);border-color:var(--blue)}
+.by-class{display:flex;flex-wrap:wrap;gap:0 10px;font-size:13px;color:var(--muted);align-items:baseline}
+.by-class i{font-style:normal;font-weight:500;color:var(--ink)}
 .switch button i{width:14px;height:4px;border-radius:2px;display:inline-block}
 .switch .gap{width:18px}
+.switch .floor{display:inline-flex;align-items:center;gap:6px;color:var(--ink)}
+.switch .floor input{font:15px var(--mono);width:64px;padding:3px 6px;border:1px solid var(--rule);border-radius:6px;background:#fbfbf8}
+.switch i.dash{width:26px;height:0;border-radius:0;border-top:3px solid var(--ink)}
+.switch i.dash.d1{border-top-style:dashed}.switch i.dash.d2{border-top-style:dotted}
+.switch i.dash.d3{border:0;height:3px;width:30px;background:linear-gradient(90deg,var(--ink) 0 11px,transparent 11px 15px,var(--ink) 15px 18px,transparent 18px 22px,var(--ink) 22px)}
+.switch i.dash.d4{border-top-style:dashed;width:34px}.switch i.dash.d5{border-top-style:double}
+.theme-evidence.scroll{overflow-y:auto;padding-right:6px}
+.ctx-wrap{margin:14px 0 28px;font-size:15px}
+.ctx-table{border-collapse:collapse;margin:14px 0 6px;font-size:14px;width:min(100%,780px)}
+.ctx-table th,.ctx-table td{text-align:right;padding:4px 0 4px 16px;border-bottom:1px solid var(--rule);font-weight:400}
+.ctx-table thead th{color:var(--muted);font-size:13px}
+.ctx-table thead th:first-child{text-align:left;padding-left:0;font:500 15px var(--mono);color:var(--ink)}
+.ctx-table tbody th{text-align:left;padding-left:14px;font-family:var(--mono);font-size:13px}
+.ctx-table td{font-family:var(--mono)}
+.ctx-table tr.search th{padding:12px 0 4px;font-family:var(--sans);font-size:15px;font-weight:500;border-bottom:0}
+.ctx-table tr.search a{color:var(--ink)}
+.ctx-table .idea-name{font-family:var(--mono);font-size:13px;font-weight:400}
+.ctx-table .ctx{display:block;font-weight:400;font-size:13px;color:var(--muted);line-height:1.45;max-width:78ch}
+.hl{display:grid;grid-template-columns:minmax(320px,2fr) minmax(0,3fr);gap:8px 44px;align-items:start;padding-bottom:28px}
+.hl h3{margin:10px 0 6px}
+.hl .note{color:var(--muted);font-size:14px;margin:4px 0 8px;max-width:110ch}
+.hl section{min-width:0}
+.hl-wide{grid-column:1/-1}
+.hl-score{font-size:17px;margin:6px 0 0}
+.hl-score .num{font-size:44px;font-weight:500;letter-spacing:-0.02em;margin-right:6px}
+.hl-score .of,.hl .of{color:var(--muted)}
+.hl-who{margin:2px 0 6px;font-size:16px}
+.hl-who a,.hl-table a{font-family:var(--mono);font-size:14px}
+.hl .chips{margin:8px 0 0}
+.hl-table{border-collapse:collapse;font-size:14px;margin:14px 0 0;width:100%}
+.hl-table th,.hl-table td{text-align:right;padding:5px 0 5px 14px;border-bottom:1px solid var(--rule);font-weight:400;vertical-align:top}
+.hl-table thead th{color:var(--muted);font-size:13px;vertical-align:bottom}
+.hl-table td{font-family:var(--mono)}
+.hl-table td b{font-weight:500}
+.hl-table th[scope=row],.hl-table thead th:first-child,.hl-table.front thead th:last-child{text-align:left}
+.hl-table.chain th[scope=row]{padding-left:0}
+.hl-table .ctx{display:block;font-size:13px;color:var(--muted);line-height:1.4;max-width:64ch}
+.hl .gaps{list-style:none;margin:0;padding:0 16px 0 64px;display:grid;gap:0 24px;font-size:14px;color:var(--muted)}
+.hl .gaps b{font-weight:500;color:var(--ink)}
+.hl-table.models tbody tr{cursor:pointer}
+.hl-table.models tbody tr:hover{background:var(--surface)}
+.hl-table.models tbody tr.picked{background:var(--blue-wash)}
+.hl-table.models td:first-child{padding-left:6px;text-align:left}
+.hl .dot{display:inline-block;min-width:22px;line-height:22px;border-radius:11px;background:var(--orange);color:#fff;text-align:center;font:12px var(--mono);padding:0}
+.hl .dot.star{background:var(--ink)}
+.hl button.dot{border:0;cursor:pointer}
+.hl button.dot.picked{outline:2.5px solid var(--ink);outline-offset:2px}
+.hl-made{border-collapse:collapse;font-size:14px;margin:6px 0 0}
+.hl-made th,.hl-made td{padding:4px 5px;text-align:center;font-weight:400;border-bottom:1px solid var(--rule)}
+.hl-made thead th{border-bottom:0;padding-bottom:6px}
+.hl-made th[scope=row]{text-align:left;font-family:var(--mono);font-size:13px;padding-right:12px;white-space:nowrap}
+.hl-made td{font-family:var(--mono);font-size:13px}
+.hl-made td.sw{color:var(--rule);font-size:16px;line-height:1}
+.hl-made td.sw.on{color:var(--blue)}
+.hl-made td.end{text-align:left;font-family:var(--sans);color:var(--muted);padding-left:14px;white-space:nowrap}
+.hl-made td.end b{font-weight:500;color:var(--ink)}
+.hl-made tr.adds th{font-family:var(--sans)}
+.hl-detail{border-top:2px solid var(--ink);margin-top:22px;padding-top:12px;scroll-margin-top:8px}
+.hl-pick{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.hl-pick span{color:var(--muted);font-size:14px;margin-right:6px}
+.hl-model{display:grid;grid-template-columns:minmax(320px,2fr) minmax(0,3fr);gap:8px 44px;align-items:start;margin-top:6px}
+.hl-model>div{min-width:0}
+.hl-model h3{font-size:19px;font-weight:500}
+.hl-model h3 a{font-family:var(--mono);font-size:17px;font-weight:400}
+.hl-model h4{margin:10px 0 4px;font-size:15px;font-weight:500}
+.hl-model dl.words{display:grid;grid-template-columns:84px minmax(0,1fr);gap:6px 14px;margin:14px 0 0;font-size:15px}
+.hl-model dl.words dt{color:var(--muted);font-size:14px;padding-top:2px}
+.hl-model dl.words dd{margin:0;max-width:68ch}
+.hl-model .layers{font:12px/1.5 var(--mono);color:var(--muted);margin:6px 0;overflow-wrap:anywhere}
+.hl-model details summary{cursor:pointer;color:var(--muted);font-size:14px}
+.hl-model .arch-key{font:13px var(--mono);border-radius:4px;padding:0 6px;border:1.5px solid var(--blue);background:var(--blue-wash);color:#0c3445}
+.hl-model .arch-key.off{border:1.5px dashed var(--muted);background:none;color:var(--muted);text-decoration:line-through}
+ol.arch{list-style:none;display:flex;flex-wrap:wrap;align-items:stretch;gap:12px 24px;margin:8px 0 8px 20px;padding:0}
+ol.arch li{position:relative}
+ol.arch li+li::before{content:'→';position:absolute;left:-20px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:15px}
+ol.arch li.stage{display:flex;flex-direction:column;justify-content:center;border:1.5px solid var(--ink);border-radius:6px;padding:5px 10px;background:var(--paper)}
+ol.arch li.stage b{font:500 14px var(--mono)}
+ol.arch li.stage span{font:12px var(--mono);color:var(--muted)}
+ol.arch li.stage.on{background:var(--blue-wash);border-color:var(--blue)}
+ol.arch li.stage.off{border:1.5px dashed var(--muted);opacity:.62}
+ol.arch li.stage.off b{font-weight:400;text-decoration:line-through}
+ol.arch li.stage.maybe{border-style:dotted}
+ol.arch li.loop{flex:0 0 calc(100% - 24px);border:1.5px solid var(--muted);border-radius:9px;padding:16px 10px 9px 12px;margin:4px 0}
+ol.arch li.loop>.times{position:absolute;top:-11px;left:10px;background:var(--paper);padding:0 6px;font:500 13px var(--mono)}
+ol.arch li.loop>.times i{font-style:normal;font-weight:400;color:var(--muted);margin-left:6px}
+ol.arch li.loop>ol{list-style:none;display:flex;flex-wrap:wrap;align-items:stretch;gap:12px 24px;margin:0;padding:0}
+ol.arch li.loop>ol>li.loop{flex-basis:auto}
+@media (max-width:1100px){.hl,.hl-model{grid-template-columns:1fr}.hl .gaps{grid-template-columns:1fr!important;padding-left:0}}
+.common{font-size:15px;padding:4px 0 28px}
+.common h3{margin:14px 0 4px}
+.common .me{margin:0 0 10px}
+.common .of{color:var(--muted)}
+.common-grid{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:8px 40px;align-items:start}
+.common table{border-collapse:collapse;font-size:14px}
+.common th,.common td{text-align:right;padding:4px 0 4px 14px;border-bottom:1px solid var(--rule);font-weight:400}
+.common thead th{color:var(--muted);font-size:13px;vertical-align:bottom}
+.common th:first-child,.common .vals{text-align:left}
+.common th:first-child{padding-left:0}
+.common td{font-family:var(--mono)}
+.common tbody th{font-family:var(--mono);font-size:13px}
+.common .val{display:inline-block;margin:0 18px 0 0;white-space:nowrap}
+.common .val b{font-weight:500}
+@media (max-width:1100px){.common-grid{grid-template-columns:1fr}}
 .theme-evidence{display:flex;flex-direction:column}
 .theme-evidence .js-plotly-plot{flex:none}
 h2{font-weight:500;font-size:28px;line-height:1.2;letter-spacing:-0.01em;margin:0 0 8px;text-wrap:balance}
@@ -2998,14 +5331,33 @@ h3{font-weight:500;font-size:17px;margin:28px 0 6px}
 .key svg{flex:none}
 
 /* lanes: one row per student, one column per day */
-.lanes-wrap{padding:4px 0 12px}
-.lanes{position:relative;display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:32px}
+.lanes-wrap{padding:4px 0 12px;overflow-x:auto}
+.lanes{position:relative;display:grid;grid-template-columns:max-content max-content;column-gap:32px;
+width:max-content;min-width:100%}
 .lanes svg.links{position:absolute;inset:0;pointer-events:none;overflow:visible;z-index:2}
 .lane-label{padding:10px 0;border-bottom:1px solid var(--rule);display:flex;flex-direction:column;gap:2px}
 .lane-label b{font-weight:500;font-size:16px;white-space:nowrap}
 .lane-label span{color:var(--muted);font-size:14px}
-.cell{padding:8px 0;border-bottom:1px solid var(--rule);display:flex;flex-wrap:wrap;gap:8px 40px}
-.cell a.idea{width:250px}
+.cell{padding:8px 0;border-bottom:1px solid var(--rule);display:flex;gap:8px 40px;align-items:flex-start}
+.cell a.idea{width:250px;flex:none}
+/* the tree: an idea right of the idea it builds on */
+.tree-wrap{padding:4px 0 16px;overflow-x:auto}
+.tree{position:relative;display:grid;grid-auto-columns:238px;column-gap:48px;row-gap:12px;
+width:max-content;align-items:start;padding:2px 24px 2px 2px}
+.tree svg.links{position:absolute;inset:0;pointer-events:none;overflow:visible;z-index:2}
+.tree svg.links.over{z-index:4}
+.tree a.idea{border-left:5px solid var(--who);transition:opacity .15s,border-color .15s,box-shadow .15s}
+.tree.lit a.idea:not(.lit){opacity:.28}
+.tree.lit svg.links path:not(.on){opacity:.15}
+.idea-who{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:500}
+.idea-who i,.who-key i{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.who-key{margin-bottom:12px}
+.who-key button{display:flex;align-items:center;gap:6px;font:inherit;font-size:14px;color:var(--ink);
+background:none;border:1px solid var(--rule);border-radius:999px;padding:2px 10px;cursor:pointer}
+.who-key button[aria-pressed=true]{background:var(--surface);border-color:var(--ink)}
+.arrange{margin:0 0 12px}
+.arranged[hidden]{display:none}
+
 a.idea{position:relative;z-index:3;display:flex;flex-direction:column;gap:4px;background:#fbfbf8;
 border:1px solid var(--rule);border-radius:8px;padding:7px 10px;color:var(--ink);text-decoration:none;
 box-shadow:0 1px 2px rgba(17,17,17,.05);transition:border-color .15s,box-shadow .15s}
@@ -3028,6 +5380,7 @@ ul.found li.diff .num{font-weight:500}
 svg.links path{fill:none;stroke-linecap:round}
 svg.links path.own{stroke:#9a958d;stroke-width:1.6}
 svg.links path.cross{stroke:var(--orange);stroke-width:3}
+svg.links path.second{stroke-dasharray:6 5;opacity:.85}
 svg.links path.on{stroke-width:3.4}
 svg.links path.own.on{stroke:var(--blue)}
 .head-own{fill:#9a958d}.head-cross{fill:var(--orange)}
@@ -3099,8 +5452,9 @@ summary{cursor:pointer;color:var(--blue)}
 """
 
 
-def key_line() -> str:
-    """What the links between cards mean."""
+def key_line(second: bool = False) -> str:
+    """What the links between cards mean; with `second`, also the link to the second
+    idea an idea builds on."""
     own = ("<svg width='34' height='10' aria-hidden='true'><path d='M1 5H31' stroke='#9a958d' stroke-width='1.6'/>"
            "<path d='M27 1L33 5L27 9z' fill='#9a958d'/></svg>")  # fmt: skip
     cross = ("<svg width='34' height='10' aria-hidden='true'><path d='M1 5H31' stroke='#c43a14' stroke-width='3'/>"
@@ -3108,7 +5462,14 @@ def key_line() -> str:
     return (
         "<ul class='key'>"
         f"<li>{own}a student builds on their own idea</li>"
-        f"<li>{cross}a student builds on a classmate’s idea</li></ul>"
+        f"<li>{cross}a student builds on a classmate’s idea</li>"
+        + (
+            "<li><svg width='34' height='10' aria-hidden='true'><path d='M1 5H33' stroke='#9a958d' "
+            "stroke-width='2.4' stroke-dasharray='6 5'/></svg>dashed: the second idea it builds on</li>"
+            if second
+            else ""
+        )
+        + "</ul>"
     )
 
 
@@ -3197,8 +5558,11 @@ def build_page(
     submitted: int | None = None,
     plotly: str = "inline",
     course: str = "",
+    family: Iterable[str] = (),
 ) -> str:
-    """The page of `lesson` from `df` (`runs_frame`). `source` names where the runs came
+    """The page of `lesson` from `df` (`runs_frame`). `family` names the metrics this
+    page stands among (`metric_family`): with more than one, the header links the page
+    of each (`metric_file`). `source` names where the runs came
     from, `submitted` how many submission files `df` was read from: `runs_frame` keeps
     every one but a handed-out notebook's earlier executions, so the difference is
     named as those. The `teacher`'s runs are drawn as the teacher's (`as_teacher`).
@@ -3210,9 +5574,23 @@ def build_page(
     cmp = comparisons(df)
     noise = class_noise(df)
     ids = ideas(df, cmp)
+    if "final_classes" in cmp:  # the final of every idea, per class
+        per = {(c.student, c.study): c.final_classes for c in rows(cmp)}
+        ids["final_classes"] = [per.get((r.student, r.study)) for r in rows(ids)]
     eds = edges(ids, noise)
-    runs = reruns(df)
     pooled = all_trials(df)
+    family = list(family)
+    reads_on = ""
+    if len(family) > 1:
+        reads_on = (
+            "<nav class='switch metrics' aria-label='The metric the page reads'><span>read on</span>"
+            + "".join(
+                f"<a href='{esc(metric_file(m, family))}'"
+                f"{" aria-current='page'" if m == metric else ''}>{esc(m.replace('/', ' '))}</a>"
+                for m in family
+            )
+            + "</nav>"
+        )
     tags = {r.name: idea_tags(df, r) for r in rows(ids)}
 
     other = [m for m in others if m != metric and "/" not in m]
@@ -3232,27 +5610,42 @@ def build_page(
         else ""
     )
     tabs: list[tuple[str, str, str, str]] = []  # (id, label, goal, html)
+    front_page = highlights_view(df, ids, noise, pooled, lesson, metric) if noise is not None else ""  # fmt: skip
+    if front_page:
+        tabs.append((
+            "highlights", "Highlights", "",
+            panel("What the class found, before the evidence per goal: the best model, what a better "
+                  "score costs, and what the choices of the lesson moved. Click a model to open it; click an "
+                  "idea to open its study.",
+                  front_page, scroll=True),
+        ))  # fmt: skip
     tabs.append((
         "investigated", "What they investigated", "",
         panel("The class’s evidence per learning goal. Click a student to light up the runs of "
               "their ideas on that goal, a final as a star; click an idea to open it. The dotted line is the handed-out "
               "baseline, its band the spread of its reruns.",
-              themes_view(df, ids, noise, pooled, lesson, tags, metric)),
+              themes_view(df, ids, noise, pooled, lesson, tags, metric, family)),
     ))  # fmt: skip
     tabs.append((
-        "built", "Built on", "1.15",
-        panel("One lane per student, their ideas in the order they ran, tagged with what they "
-              "investigated; an orange link builds on a classmate’s idea. Click a card to open the idea.",
-              key_line() + lanes(ids, eds, noise, elsewhere, metric, tags), scroll=True),
+        "built", "Built on", "1.15" if lesson == 1 else "",
+        panel("An idea stands right of the idea it builds on, in its student’s colour and tagged with "
+              "what it investigated; an orange link builds on a classmate’s idea. Point at a card to "
+              "light up the line of ideas it stands in, click it to open the idea.",
+              key_line(second=bool((eds[eds.parent_author != COURSE].child.value_counts() > 1).any()))
+              + built_view(ids, eds, noise, elsewhere, metric, tags), scroll=True),
     ))  # fmt: skip
     if noise is not None:
-        noise_body = figure(fig_reruns(runs, noise, metric))
+        finals = df[(df.role == "final") & (df.dataset == noise.dataset)].score
+        best = float(finals.max()) if finals.notna().any() else None
+        noise_body = figure(fig_reruns(repeated(df), noise, metric, best))
         noise_how = (
-            f"Everyone ran the handed-out baseline with the same config: <b>{noise.n} runs</b> of one "
-            f"model. Each averages its own seeds on its own machine, and what is left between them is "
-            f"noise, a spread of <b class='num'>{100 * noise.spread:.2f} pt</b> (one standard deviation). "
-            f"The band is the median ± that spread. A bar is one run’s spread over its seeds, smaller "
-            f"than the spread between runs, so a difference on the page carries the spread between runs."
+            f"A row is one model that everyone ran with the same config; a dot is one run, the mean "
+            f"of its own seeds on its own machine. What is left between the dots of a row is noise. "
+            f"The page reads it from the {esc(noise.of)}: <b>{noise.n} runs</b> "
+            f"with a spread of <b class='num'>{100 * noise.spread:.2f} pt</b> (one standard deviation), "
+            f"the band. A model that trains nothing scores the same on the same data. The axis runs on to "
+            f"the class’s best final, so the spread stands beside the differences the class found. A "
+            f"bar is one run’s spread over its seeds."
         )
     else:
         noise_body = missing(
@@ -3260,52 +5653,90 @@ def build_page(
         )
         noise_how = ""
     tabs.append((
-        "noise", "Run again", "1.10",
-        panel("The handed-out baseline, run again by everyone: how far one model’s score moves.",
+        "noise", "Run again", "1.10" if lesson == 1 else "",
+        panel("The handed-out models, run again by everyone: how far one model’s score moves.",
               noise_body, how=noise_how),
     ))  # fmt: skip
-    lines, below = fig_lines(pooled, AXES, noise, metric)
+    lines, below = fig_lines(pooled, LINE_AXES.get(lesson), noise, metric)
     searched = (
         f"Every finished trial above the handed-out baseline, <b>{len(pooled) - below}</b> of {len(pooled)}"
         + (f"; the {below} under it are left out" if below and noise else "")
-        + ". Pick an encoder to draw only its trials. The darker a line, the higher its score."
+        + f". Pick {'an encoder' if lines.layout.meta and lines.layout.meta.get('group') == 'encoder' else 'a student'} "
+        "to draw only their trials, or set a floor to draw only the best. The darker a line, the "
+        "higher its score. Under the picture: what the kept trials have in common."
     )
     tabs.append((
-        "searched", "Search space", "1.14",
+        "searched", "Search space", "1.14" if lesson == 1 else "",
         panel(searched, (colour_switch(lines.layout.meta) if len(pooled) and noise is not None else "")
-              + (figure(lines, div_id="lines-fig") if len(pooled) else missing("No finished trial submitted.")),
-              how="One line is one trial. Drag along an axis to keep a range; drag again elsewhere to "
-                  "clear it."),
+              + (figure(lines, div_id="lines-fig") if len(pooled) else missing("No finished trial submitted."))
+              + "<div id='lines-common' class='common' aria-live='polite'></div>",
+              how="One line is one trial. Drag along an axis to keep a range; click the axis outside the "
+                  "range to clear it. The table under the picture counts the kept trials: who ran them, "
+                  "and per param the share of the kept trials at a value beside the share of all trials "
+                  "there. A param stands at the top when the two differ most. It counts every param that "
+                  "differs among the trials, also those the picture has no axis for.", scroll=True),
     ))  # fmt: skip
     inter = fig_interactions(pooled, noise, metric) if noise is not None else None
-    tabs.append((
-        "interactions", "Two choices", "",
-        panel("Each grid crosses two choices of the head; a cell is the median of its trials in points "
-              "above the baseline, a bold number its row’s best."
-              + (f" No grid for {esc('; '.join(left))}." if (left := facets_left_out(pooled)) else ""),
-              figure(inter) if inter is not None else missing(
-                  "Not enough finished trials over hidden layers, width and dropout for a grid."),
-              how=f"Grey: under the baseline, or fewer than {MIN_CELL} trials. One row per encoder, "
-                  "because a larger encoder lifts every cell and would hide the head; each row has its own "
-                  "colour scale, from its weakest coloured cell to its best. The trials come from "
-                  "different studies with their own learning rates and epochs, so read a cell as what the "
-                  "class happened to find there.", scroll=True),
-    ))  # fmt: skip
+    grids = (
+        fig_search_grids(pooled, noise, metric, GRID_PAIRS.get(lesson))
+        if noise is not None and inter is None
+        else None
+    )
+    if grids is not None:
+        n_handed = int((pooled.origin == "notebook").sum())
+        tops = pooled.groupby(pooled.origin == "notebook").score.max()
+        reach = f" The best trial of this search scores <span class='num'>{tops.get(True, math.nan):.3f}</span>"
+        if False in tops.index:
+            reach += f", the best of a student’s own study <span class='num'>{tops[False]:.3f}</span>"
+        tabs.append((
+            "interactions", "Heatmaps", "",
+            panel(f"Each grid crosses two axes of the handed-out search, over the {n_handed} finished "
+                  "trials the class ran of it together; a cell is the median of its trials in points "
+                  f"above the baseline, the bold number the best cell.{reach}.",
+                  figure(grids),
+                  how=f"Grey: fewer than {MIN_CELL} trials. Every student searched the same space with "
+                      "other seeds, so the class together ran one search many times the size. The colour "
+                      "runs from the weakest coloured cell to the best. A student’s own study changed "
+                      "more than two things at once and is not in these grids; its contrasts stand under "
+                      "What they investigated.", scroll=True),
+        ))  # fmt: skip
+    else:
+        tabs.append((
+            "interactions", "Heatmaps", "",
+            panel("Each grid crosses two choices of the head; a cell is the median of its trials in points "
+                  "above the baseline, a bold number its row’s best."
+                  + (f" No grid for {esc('; '.join(left))}." if (left := facets_left_out(pooled)) else ""),
+                  figure(inter) if inter is not None else missing(
+                      "Not enough finished trials over hidden layers, width and dropout for a grid."),
+                  how=f"Grey: under the baseline, or fewer than {MIN_CELL} trials. One row per encoder, "
+                      "because a larger encoder lifts every cell and would hide the head; each row has its own "
+                      "colour scale, from its weakest coloured cell to its best. The trials come from "
+                      "different studies with their own learning rates and epochs, so read a cell as what the "
+                      "class happened to find there.", scroll=True),
+        ))  # fmt: skip
     if noise is not None:
         cost, below_c = fig_cost(pooled, noise, metric, tags)
+        measured = cost_kind(pooled) == MEASURED
+        n_predicted = int((pooled.flops_kind == FROM_PARAMS).sum())
         tabs.append((
-            "cost", "Cost", "1.4",
-            panel("Score against the compute of training the head, the same on every machine; the line "
+            "cost", "Cost", "1.4" if lesson == 1 else "",
+            panel(("Score against the FLOPs of one forward pass through the model" if measured else
+                   "Score against the compute of training the head") + ", the same on every machine; the line "
                   "is the cheapest way the class found to each score. Click a point to set it beside the "
                   "trials of about the same compute."
                   + (f" {plural(below_c, 'trial')} under the baseline left out." if below_c else ""),
                   "<div class='cost-wrap'><div class='cost-plot'>" + figure(cost, div_id="cost-fig")
                   + "</div><aside class='same' id='same-flops' aria-live='polite'><p class='note'>Click a "
-                  "point: the trials within ×1.6 of its compute stand here, by encoder and by what their "
+                  f"point: the trials within ×1.6 of its compute stand here, by {group_of(pooled)[0]} and by what their "
                   "ideas investigated.</p></aside></div>",
-                  how="Compute is about 6 FLOPs per parameter per training row per epoch, from the "
-                      "parameters and epochs every trial logs. The encoder ran once, when the cache was "
-                      "made, and is not in it."),
+                  how=(f"A filled marker is a trial that logged the FLOPs of one forward pass, counted on "
+                       f"its model. An open marker is one of the {n_predicted} trials that logged none: it "
+                       f"stands at the FLOPs its parameters predict, by the line through the trials that "
+                       f"logged both, within about a third of the count."
+                       if measured else
+                       "Compute is about 6 FLOPs per parameter per training row per epoch, from the "
+                       "parameters and epochs every trial logs. The encoder ran once, when the cache was "
+                       "made, and is not in it.")),
         ))  # fmt: skip
     tabs.append((
         "students", "Effort", "",
@@ -3330,8 +5761,9 @@ def build_page(
         for i, (t, _, _, body) in enumerate(tabs)
     )
     yardstick = (
-        f"<p class='yardstick'>The handed-out baseline scores <span class='num'>{noise.center:.3f}</span> "
-        f"and moves <b class='num'>± {100 * noise.spread:.1f} pt</b> when run again "
+        f"<p class='yardstick'>The handed-out baseline scores <span class='num'>{noise.center:.3f}</span>"
+        + (" and moves " if noise.of == "baseline" else f"; the {esc(noise.of)} moves ")
+        + f"<b class='num'>± {100 * noise.spread:.1f} pt</b> when run again "
         f"(the standard deviation over {noise.n} runs).</p>"
         if noise is not None
         else "<p class='yardstick'>Too few runs of the handed-out baseline to say how far a score moves.</p>"
@@ -3343,7 +5775,7 @@ def build_page(
         f"<style>{font_faces()}{CSS}</style>{plotly_script(plotly)}</head><body>"
         f"<header class='top'>{course_link(course)}<div class='title-row'>"
         f"<h1>Lesson {lesson}: what the class did</h1>{yardstick}</div>"
-        f"{class_summary(df, ids, eds)}"
+        f"{class_summary(df, ids, eds)}{reads_on}"
         f"<nav class='tabs' role='tablist' aria-label='Views'>{bar}</nav></header>"
         f"<main>{panels}</main>"
         f"<footer><details><summary>Where these runs come from</summary>"
@@ -3368,28 +5800,42 @@ def panel(caption: str, body: str, how: str = "", scroll: bool = False) -> str:
 
 
 def colour_switch(meta: Mapping[str, object] | None = None) -> str:
-    """The switch between colouring the lines by score and by encoder, and, when the
-    lines have an encoder axis, buttons that keep one encoder's lines and fade the
-    rest."""
+    """The switch between colouring the lines by score and by their group (the encoder,
+    or the student: `group_of`), and, when the lines have more than one group, buttons
+    that keep one group's lines and leave out the rest. With a baseline, also a floor:
+    the points above the baseline a trial needs to stay coloured."""
     keep = ""
     listed = (meta or {}).get("encoders")
     encoders = list(listed) if isinstance(listed, list) else []
-    if (meta or {}).get("encoder_axis") is not None and len(encoders) > 1:
+    group = str((meta or {}).get("group") or "encoder")
+    by_student = group == "student"
+    if ((meta or {}).get("encoder_axis") is not None or by_student) and len(
+        encoders
+    ) > 1:
         keep = (
             "<span class='gap'></span><span>keep</span>"
-            "<button type='button' class='enc' data-code='-1' aria-pressed='true'>every encoder</button>"
+            f"<button type='button' class='enc' data-code='-1' aria-pressed='true'>every {group}</button>"
             + "".join(
                 f"<button type='button' class='enc' data-code='{i}' aria-pressed='false'>"
                 f"<i style='background:{c}'></i>{esc(e)}</button>"
                 for i, (e, c) in enumerate(encoders)
             )
         )
+    floor = (meta or {}).get("floor")
+    best = ""
+    if isinstance(floor, list):
+        top = math.floor(100 * (floor[1] - floor[0]))
+        best = (
+            "<span class='gap'></span><label class='floor'>keep trials at least "
+            f"<input type='number' id='lines-floor' min='0' max='{top}' step='1' placeholder='0' "
+            f"inputmode='numeric'> pt above the baseline</label><span class='num'>(best +{top})</span>"
+        )
     return (
         "<div class='switch' role='group' aria-label='Colour and keep the lines'>"
         "<span>colour by</span>"
         "<button type='button' data-colour='score' aria-pressed='true'>score</button>"
-        "<button type='button' data-colour='encoder' aria-pressed='false'>encoder</button>"
-        f"{keep}</div>"
+        f"<button type='button' data-colour='encoder' aria-pressed='false'>{group}</button>"
+        f"{keep}{best}</div>"
     )
 
 
@@ -3518,30 +5964,29 @@ def main() -> None:
     if metric not in known:
         sys.exit(f"no run logs the metric {metric!r}; the runs log {known}")
     df = runs_frame(subs, metric)
-    out = (
-        args.out
-        or COURSE_ROOT
-        / "artefacts"
-        / "class-analysis"
-        / f"lesson{args.lesson}"
-        / "index.html"
-    )
+    folder = COURSE_ROOT / "artefacts" / "class-analysis" / f"lesson{args.lesson}"
+    # one page per metric of the family, linked to each other; a page asked for at
+    # `--out` stands alone
+    family = [metric] if args.out else metric_family(metric, known)
+    out = args.out or folder / metric_file(metric, family)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(
-        build_page(
-            df,
+    for m in family:
+        page = build_page(
+            df if m == metric else runs_frame(subs, m),
             args.lesson,
             source,
-            metric,
+            m,
             known,
             elsewhere,
             teacher,
             len(subs),
             args.plotly,
             args.course_link,
-        ),
-        encoding="utf-8",
-    )
+            family,
+        )
+        (out if m == metric else folder / metric_file(m, family)).write_text(
+            page, encoding="utf-8"
+        )
     who = people(as_teacher(df, teacher).student)
     trials, studies = int((df.role == "trial").sum()), int((df.origin == "study").sum())
     print(

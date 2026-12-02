@@ -1,24 +1,21 @@
 """Designed features for US Supreme Court opinions.
 
-This module exists for the same reason `2_convolutions/cnn.py` does: two
-notebooks (04_composition) need the same definition, and pasting it
-into both guarantees they drift apart silently (lesson2.yml C10).
+`scripts/build_scotus_caches.py` finds these patterns in every chunk of every opinion for
+the published cache `pttrn-io/scotus-512-51-regex`, which notebook 4.5 reads beside the
+embeddings. A pattern and a harmonizer, the protocol of vectormesh's `RegexVectorizer`:
+the pattern finds candidate matches, the harmonizer collapses surface variants into one
+feature name. It is the US counterpart of vectormesh's Dutch
+`build_legal_reference_pattern`, aimed at what a US opinion contains:
 
-It is the US counterpart of vectormesh's Dutch `build_legal_reference_pattern`
-(the `aktes` example): the same two-function protocol — a pattern that finds
-candidate matches, and a harmonizer that collapses surface variants into one
-feature name — aimed at what a US opinion actually contains:
-
-- case citations by reporter    "347 U.S. 483"       -> cite:US
-- statutes                      "28 U.S.C. § 1291"   -> cite:USC
+- case citations by reporter    "347 U.S. 483"         -> cite:US
+- statutes                      "28 U.S.C. § 1291"     -> cite:USC
 - constitutional amendments     "Fourteenth Amendment" -> amend:fourteenth
 - procedural posture            "certiorari", "remanded", "dissenting"
 - doctrinal vocabulary          "due process", "antitrust", "equal protection"
 
-Note what the harmonizer throws away on purpose: "347 U.S. 483" and
-"410 U.S. 113" both become `cite:US`. The feature is *that a reporter is
-cited*, not which case — keeping every citation distinct would give a feature
-per case, and no feature would clear `min_doc_frequency`.
+The harmonizer throws away on purpose which case is cited: "347 U.S. 483" and
+"410 U.S. 113" both become `cite:US`. The feature is that a reporter is cited; a feature
+per case would occur in too few opinions to clear `min_doc_frequency`.
 """
 
 import re

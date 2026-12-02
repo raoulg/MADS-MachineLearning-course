@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import statistics
 import time
+from itertools import pairwise
 
 import jaxtyping
 import torch
@@ -89,8 +90,10 @@ def flops_per_image(model: nn.Module, example: TensorInput) -> int:
     """The floating-point operations of one forward pass of `model` over `example`,
     divided by its rows: a multiply and an add count as two. `FlopCounterMode` counts
     the operations that ran, so a sparse mixture of experts counts its router and the
-    experts each row went to, not the experts it stores."""
-    with torch.no_grad(), FlopCounterMode(display=False) as counter:
+    experts each row went to, not the experts it stores. Gradients stay on while it
+    counts: without them `nn.MultiheadAttention` takes a fused kernel the counter does
+    not see."""
+    with torch.enable_grad(), FlopCounterMode(display=False) as counter:
         model(example)
     return round(counter.get_total_flops() / _rows(example))
 
@@ -123,6 +126,33 @@ def latency_per_image(model: nn.Module, example: TensorInput) -> float:
         torch.set_num_threads(threads)
         jaxtyping.config.update("jaxtyping_disable", checking)
     return statistics.median(times) * 1e6 / LATENCY_ROWS
+
+
+class _Unpadded(nn.Module):
+    """`model` called on plain tensors: the values and the mask of every `Padded` part of
+    `example`, in order, and every other part as it is. torchinfo walks tensors and
+    tuples of them, not a `Padded`, so it is given this view of a model whose input
+    holds one."""
+
+    def __init__(self, model: nn.Module, example: TensorInput) -> None:
+        super().__init__()
+        self.model = model
+        self.example = example
+
+    def flat(self) -> list[Tensor]:
+        out: list[Tensor] = []
+        for part in _parts(self.example):
+            out += [part.values, part.mask] if isinstance(part, Padded) else [part]
+        return out
+
+    def forward(self, *tensors: Tensor) -> Tensor:
+        given, parts = list(tensors), []
+        for part in _parts(self.example):
+            if isinstance(part, Padded):
+                parts.append(Padded(values=given.pop(0), mask=given.pop(0)))
+            else:
+                parts.append(given.pop(0))
+        return self.model(_like(self.example, tuple(parts)))
 
 
 class Layer(BaseModel):
@@ -169,26 +199,36 @@ class Architecture(BaseModel):
             latency = latency_per_image(model, _on(example, device))
         finally:
             model.train(training)
+        padded = any(isinstance(part, Padded) for part in _parts(example))
+        view = _Unpadded(model, example)
         stats = summary(
-            model,
-            input_data=[example],
+            view if padded else model,
+            input_data=view.flat() if padded else [example],
             device=device,
             verbose=0,
-            depth=8,
+            depth=8 + padded,
             mode="eval",
             col_names=["input_size", "output_size", "num_params"],
         )
+        # the view is one row above the model; its rows are left out
+        infos = [info for info in stats.summary_list if info.depth >= padded]
+        # A layer is a leaf when no layer ran inside it, the next row being no deeper:
+        # also `nn.MultiheadAttention`, which holds `out_proj` and calls its weights
+        # directly.
+        parents = {
+            id(info) for info, below in pairwise(infos) if below.depth > info.depth
+        }
         layers = [
             Layer(
-                depth=info.depth,
+                depth=info.depth - padded,
                 type=info.class_name,
                 name=info.var_name,
                 input_shape=_shape(info.input_size),
                 output_shape=_shape(info.output_size),
-                params=info.num_params if info.is_leaf_layer else None,
-                leaf=info.is_leaf_layer,
+                params=info.num_params if id(info) not in parents else None,
+                leaf=id(info) not in parents,
             )
-            for info in stats.summary_list
+            for info in infos
             if info.class_name != "ModuleList"
         ]
         return cls(
@@ -197,7 +237,13 @@ class Architecture(BaseModel):
             n_trainable=int(stats.trainable_params),
             flops_per_image=flops,
             latency_us=round(latency, 3),
-            input_shape=layers[0].input_shape if layers else None,
+            input_shape=(
+                _shape([list(part.shape) for part in _parts(example)])
+                if padded
+                else layers[0].input_shape
+                if layers
+                else None
+            ),
             output_shape=layers[0].output_shape if layers else None,
             layers=layers,
             summary=str(stats),

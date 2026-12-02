@@ -1,4 +1,4 @@
-"""Build the SCOTUS caches of lesson 4 for one chunk setting: embeddings and regex counts.
+"""Build the SCOTUS caches of lesson 4 for one chunk setting: embeddings and regex patterns.
 
     uv run python scripts/build_scotus_caches.py --chunk 256 --overlap 25
     uv run python scripts/build_scotus_caches.py --chunk 512 --overlap 128
@@ -7,8 +7,9 @@ A setting is a chunk size and an overlap, both in tokens of the `bge-large-en-v1
 tokenizer. For each split the script writes two caches into `artefacts/`:
 
 - the embeddings, one `(chunks, 1024)` matrix per opinion, built on the GPU;
-- the regex counts of `notebooks/4_language/legal_patterns.py`, one row per chunk with
-  the same chunk boundaries, built from the tokenizer only.
+- the regex patterns of `notebooks/4_language/legal_patterns.py`, one row of 0s and 1s
+  per chunk (a pattern occurs in it or not), with the same chunk boundaries, built from
+  the tokenizer only.
 
 The rows are the rows of the published cache `pttrn-io/scotus-bge-large-en-v1.5`, in
 its order: its `source_idx` and `source_split` point into `coastalcph/lex_glue` at a
@@ -166,11 +167,12 @@ def main() -> None:
             )
 
     print(
-        "\nnow publish them, embeddings and regex counts each as one repo:\n"
+        "\nnow publish them, embeddings and regex patterns each as one repo:\n"
         f"  uv run python scripts/publish_cache.py --dataset {tag} --source {SOURCE} \\\n"
         f"      --train artefacts/<newest *{tag}_train_embed*> --test artefacts/<newest *{tag}_test_embed*>\n"
-        f"  uv run python scripts/publish_cache.py --dataset {tag}-regex --source {SOURCE} \\\n"
-        f"      --train artefacts/<newest *{tag}_train_regex*> --test artefacts/<newest *{tag}_test_regex*>"
+        f"  uv run python scripts/publish_cache.py --dataset {tag} --name {tag}-regex --card scripts/cards/{tag}-regex.md \\\n"
+        f"      --train artefacts/<newest *{tag}_train_regex*> --test artefacts/<newest *{tag}_test_regex*>\n"
+        "the regex card lists the feature names in column order; a generated card describes embeddings"
     )
 
 

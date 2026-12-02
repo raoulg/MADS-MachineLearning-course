@@ -176,9 +176,9 @@ FLOAT = {
     [
         ("params", {"bad\nkey": 1}, "param key"),
         ("params", {"k" * 251: 1}, "param key"),
-        ("params", {"lr": "x" * 20_001}, "limit 20000"),
+        ("params", {"lr": "x" * 1_000_001}, "limit 1000000"),
         ("params", {"lr": [1, 2]}, "params.lr"),
-        ("attrs", {"role": "x" * 20_001}, "limit 20000"),
+        ("attrs", {"role": "x" * 1_000_001}, "limit 1000000"),
         ("attrs", {"a;b": 1}, "attr key"),
         ("experiment", "Lesson1-notebook", "lesson<N>-<lowercase-name>"),
         ("experiment", "lesson1-notebook\n", "lesson<N>-<lowercase-name>"),
@@ -625,6 +625,26 @@ def test_a_run_carries_its_confusion(submission):
         with_confusion(submission("alice"), confusion).run.attrs["confusion"]
         == confusion
     )
+
+
+# Class names as the mix of lesson 3 writes them: `domain/class`, up to 83 characters.
+MIX_CLASSES = [
+    "dtd/banded",
+    "gtsrb/red and white triangle with person digging / construction / road work warning",
+    "bloodmnist/immature granulocytes(myelocytes, metamyelocytes and promyelocytes)",
+]
+
+
+def test_a_run_of_321_classes_fits(submission):
+    classes = [*MIX_CLASSES, *(f"mix/class {i}" for i in range(321 - len(MIX_CLASSES)))]
+    n = len(classes)
+    counts = [[100 if i == j else 1 for j in range(n)] for i in range(n)]
+    per_class = {c: 0.123456789 for c in classes}
+    metrics = {**METRICS, "recall": per_class, "precision": per_class, "f1": per_class}
+    s = with_metrics(submission("alice"), metrics, value=0.9, std=metrics)
+    s = with_confusion(s, {"classes": classes, "counts": counts})
+    assert s.metric(f"recall/{MIX_CLASSES[1]}") == pytest.approx(0.123456789)
+    assert len(s.dump()) < 2_000_000
 
 
 @pytest.mark.parametrize(

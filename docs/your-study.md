@@ -10,8 +10,27 @@ exercise notebook, its harness) stands there under "Per lesson", `#lesson-1`,
 `#lesson-2` and `#lesson-3`. Run every command from the root of the course repository (the directory with
 `pyproject.toml` and `Makefile`).
 
-The student designs and states the hypothesis; you ask first, and write code once they
-have said it in their own words.
+## How you coach
+
+The aim is that the student goes round this loop many times, because the feel for what a
+choice does to a model comes from the rounds. How much you ask and how much you build
+depends on the student. The section "For a student's assistant" of `CLAUDE.md` (or
+`AGENTS.md`) at the root of the repository says how; outside the repository it is at
+https://raw.githubusercontent.com/raoulg/MADS-MachineLearning-course/master/AGENTS.md.
+In short:
+
+- Read `ToM.md` at the root of the repository before you start, and keep it up to date:
+  what this student grasps, what is still vague, what frustrated them, which help is on.
+- For a student who finds the concepts hard, you propose a small experiment from the
+  building blocks of the lesson, build it, help them run it, and read the result with
+  them. A student who is finding their feet chooses and combines; a student who is ahead
+  gets a challenge and less of your code.
+- The **Ask** lines below are questions to choose from, not a list to get through. Pick
+  the one or two this student can answer now. One they cannot answer before the run,
+  you ask again in step 6, with the result in front of them.
+- Step 6, reading the result together, is in every round. The other steps bend.
+- When the student gets frustrated, find out what it is about, note it in `ToM.md`, and
+  look for another way in.
 
 ## The commands
 
@@ -23,14 +42,17 @@ tells you which you have). The plain form is what the `Makefile` recipe runs.
 | run the study | 1 | `make study` or `make study LESSON=1` | `uv run notebooks/1_representation_and_head/exercises/study.py` |
 | run the study | 2 | `make study LESSON=2` | `uv run notebooks/2_kernels_state_and_gates/exercises/study.py` |
 | run the study | 3 | `make study LESSON=3` | `uv run notebooks/3_scaling_and_search/exercises/study.py` |
+| run the study | 4 | `make study LESSON=4` | `uv run notebooks/4_language/exercises/study.py` |
 | read the student's own runs | any | `make optuna-dashboard` | `uv run optuna-dashboard sqlite:///artefacts/optuna/studies.db --artifact-dir artefacts/optuna/artifacts --port 8088` |
 | build and open the student's page | any | `make page LESSON=<N>` | `uv run scripts/study_page.py --lesson <N> --open` |
 | hand in | 1 | `make share LESSON=1` | `uv run scripts/submit_runs.py --lesson 1` |
 | hand in | 2 | `make share LESSON=2` | `uv run scripts/submit_runs.py --lesson 2` |
 | hand in | 3 | `make share LESSON=3` | `uv run scripts/submit_runs.py --lesson 3` |
+| hand in | 4 | `make share LESSON=4` | `uv run scripts/submit_runs.py --lesson 4` |
 | the class's ideas and runs | 1 | `make dashboard LESSON=1` | `uv run scripts/class_analysis.py --lesson 1 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 1 --no-pull --ui` |
 | the class's ideas and runs | 2 | `make dashboard LESSON=2` | `uv run scripts/class_analysis.py --lesson 2 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 2 --no-pull --ui` |
 | the class's ideas and runs | 3 | `make dashboard LESSON=3` | `uv run scripts/class_analysis.py --lesson 3 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 3 --no-pull --ui` |
+| the class's ideas and runs | 4 | `make dashboard LESSON=4` | `uv run scripts/class_analysis.py --lesson 4 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 4 --no-pull --ui` |
 
 `make optuna-dashboard` serves on `http://127.0.0.1:8088` (`OPTUNA_PORT=<port>` for
 another port); its store exists once Part 1 of the lesson's exercise notebook has run.
@@ -41,10 +63,10 @@ they were last fetched; `PULL=1` fetches the newest first (the first run fetches
 own).
 
 The lesson folders are `notebooks/1_representation_and_head/exercises/`,
-`notebooks/2_kernels_state_and_gates/exercises/` and
-`notebooks/3_scaling_and_search/exercises/`. The exercise notebook is
-`05_exercises.ipynb` in lesson 1, `04_exercise.ipynb` in lesson 2 and
-`05_exercise.ipynb` in lesson 3.
+`notebooks/2_kernels_state_and_gates/exercises/`,
+`notebooks/3_scaling_and_search/exercises/` and `notebooks/4_language/exercises/`. The
+exercise notebook is `05_exercises.ipynb` in lesson 1, `04_exercise.ipynb` in lesson 2,
+`05_exercise.ipynb` in lesson 3 and `06_exercise.ipynb` in lesson 4.
 
 Lesson 3 adds two things to the loop. Every run logs what one image costs it,
 `flops_per_image` and `latency_us`, beside `n_params`, so step 6 reads accuracy against
@@ -53,6 +75,13 @@ FLOPs as a Pareto front, not only the best trial (`rows_of` and `plot_front` in
 has a control of equal compute beside it: the plain head at the same FLOPs per image,
 among the trials of the same space (`control_width` in `designs.py` gives its width from
 the design's FLOPs; Part 2 of `05_exercise.ipynb` gives the recipe).
+
+In lesson 4 a batch is an opinion's two streams as `Padded` batches, the chunk vectors and
+the legal patterns, and the objective is `macro_f1`: 13 issue areas of very unequal size.
+The harness's data knobs are `share` (the share of the training opinions) and
+`max_chunks` (the most chunks a run reads of an opinion); every run logs `n_train` and
+`chunks_read`, and its F1 per area (`f1_per_area` in `harness.py` sets runs side by side,
+and `rows_of` gives the trials of a study as such runs).
 
 ## Before the loop: Part 1 of the exercise notebook
 
@@ -68,13 +97,17 @@ Which block may the search leave out? Which idea does this first design build on
 exercise as handed out, `Idea.handed_out(<N>).name`)?
 
 The design is `designs.py`: a `Config` with the choices, one method per stage, and a
-`forward` that calls them in order. Use the vectormesh coach's `/vectormesh:design` to ask
-these one stage at a time. The student reads the shapes in atlas before anything trains:
+`forward` that calls them in order. The vectormesh coach knows which components each
+lesson offers and holds questions for every stage of a design; take from it what this
+student can use now. A student who cannot answer the questions above yet gets a first
+design from you: the smallest model from the blocks of this lesson, with one stage the
+search may leave out. The student reads the shapes in atlas before anything trains:
 
 ```bash
 atlas-code-nightly view notebooks/1_representation_and_head/exercises   # lesson 1
 atlas-code-nightly view notebooks/2_kernels_state_and_gates/exercises   # lesson 2
 atlas-code-nightly view notebooks/3_scaling_and_search/exercises        # lesson 3
+atlas-code-nightly view notebooks/4_language/exercises                  # lesson 4
 ```
 
 ## 2. Build
@@ -91,6 +124,7 @@ shape after every stage:
 uv run notebooks/1_representation_and_head/exercises/designs.py   # lesson 1
 uv run notebooks/2_kernels_state_and_gates/exercises/designs.py    # lesson 2
 uv run notebooks/3_scaling_and_search/exercises/designs.py         # lesson 3
+uv run notebooks/4_language/exercises/designs.py                   # lesson 4
 ```
 
 ## 3. Baseline
@@ -110,7 +144,7 @@ step 5.
 
 ## 4. Budget and space
 
-**Ask, before any code:** what is the study called? What does it investigate, in a few
+**Ask:** what is the study called? What does it investigate, in a few
 words of their own, and which idea does it build on? What do they expect, and why? Which
 metric does the search maximise? Which axes, over which ranges? How many minutes, and
 what do those minutes buy on their machine?
@@ -124,8 +158,11 @@ read?
 
 The answers become the six settings at the top of `study.py`: `STUDY`, `IDEA`
 (`Idea.of(..., builds_on=...)`), `EXPECTS`, `OBJECTIVE`, `SPACE` and `MINUTES`. Every
-option of the design needs an axis in `SPACE`, searched or fixed. Write them once the
-student has said them; do not pick an idea, a parent or an expectation for them.
+option of the design needs an axis in `SPACE`, searched or fixed. The class reads `IDEA`
+and `EXPECTS`, so they stay true to the student: a guess is enough for `EXPECTS`, and so
+is "I do not know yet, I want to see what it does". When you proposed the experiment,
+`IDEA` is what the two of you agreed on, in words the student recognises, and you may
+suggest an idea of the class to build on and say why.
 
 ## 5. Search
 
@@ -150,6 +187,10 @@ a study that already holds trials of another space. Put a refusal to the student
 
 ## 6. Read
 
+This step is in every round, whoever built the design. Start from what the student sees:
+open the dashboard and ask what they notice. A concept they found hard before the run is
+explained here, from their own curves and trials.
+
 **Ask:** what did each axis do to the objective and to `train_seconds`? How far is the
 winner from the baseline, in points, and how far do they trust that difference, after
 step 3? What does it cost against the runs below it? What does that say about what they
@@ -172,7 +213,7 @@ Every run logs more than the objective, for a question asked later.
 
 ## 7. Explain
 
-The student builds their page and you interview them about it, so that what stands on
+The student builds their page and you talk it through with them, so that what stands on
 the page is what they can say themselves. The page is what the teacher reads in class,
 walking past, in three minutes.
 
@@ -224,12 +265,14 @@ interview them about the handed-out study.
 4. What do you want to look into next, and which idea of the class does it build on?
 5. Is there one picture that would carry your message, and what would be on it?
 
-When the student cannot explain a part of the page, name that part and send them back to
-the step it belongs to: the blocks of the architecture and the Design tab to step 1, the
+When the student cannot explain a part of the page, name that part and explain it from
+their own runs, or go back with them to the step it belongs to: the blocks of the architecture and the Design tab to step 1, the
 shapes to step 2, how far a number can be trusted to step 3, the budget, the axes and
 ranges and a study's idea and expectation in the line of ideas to step 4, a refusal or a
 missing trial to step 5, the winner against the baseline and against its cost to step 6,
-and what a study builds on to step 9. The interview goes on once they can say it. A starred view is the student's own question to
+and what a study builds on to step 9. Then ask them to say it themselves. A part that
+stays unclear goes on the page as an open question, in `surprised` or `next`: the teacher
+reads the page in class and can pick it up there. A starred view is the student's own question to
 the trials: ask what they see in it, and do not star views for them.
 
 Write `exercises/page.toml` once, after the last question, in the student's own words:
@@ -240,7 +283,9 @@ Write `exercises/page.toml` once, after the last question, in the student's own 
 - `picture`: the file of the picture, below.
 
 Correct spelling and nothing else: do not write the message for them, do not improve or
-shorten their sentences, and do not judge the page. Rebuild the page with the same
+shorten their sentences, and do not judge the page. A student who cannot find the words
+is helped by a smaller question (what did you change, what happened to the score), and
+what they answer is what you write down. Rebuild the page with the same
 command and ask the student to read it back. A message of more than three sentences shows
 on the page as "N sentences: say it in 3"; ask the student to say it shorter, and write
 down what they say.
@@ -272,7 +317,8 @@ make dashboard LESSON=<N>
 ```
 
 The class page shows the class's ideas with their names (`blissful-bee-18`). The name the
-student picks goes in `builds_on`, and a new idea is a new `STUDY`: back to step 1. The
-student defends the new design without you. The page of a class rehearsal,
+student picks goes in `builds_on`, and a new idea is a new `STUDY`: back to step 1. Look
+in `ToM.md` at what the student now does without help, and leave that to them in the
+next round. The page of a class rehearsal,
 `pages/huiswerk/lesson1-class-rehearsal.html`, shows what a class page looks like after
 three rounds.

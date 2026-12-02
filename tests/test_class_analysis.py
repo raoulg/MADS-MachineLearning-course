@@ -263,6 +263,7 @@ def test_the_page_is_one_self_contained_file_with_every_picture():
     assert page.count("plotly-graph-div") >= 3
     assert "<script src" not in page and "<link" not in page  # nothing is fetched
     for tab in (
+        "highlights",
         "investigated",
         "built",
         "noise",
@@ -272,8 +273,9 @@ def test_the_page_is_one_self_contained_file_with_every_picture():
         "students",
     ):
         assert f"id='panel-{tab}'" in page and f"id='tab-{tab}'" in page
-    # the view of the investigated goals opens first; the others wait behind their tab
-    assert "id='panel-investigated' aria-labelledby='tab-investigated'>" in page
+    # the front page opens first; the others wait behind their tab
+    assert "id='panel-highlights' aria-labelledby='tab-highlights'>" in page
+    assert "id='panel-investigated' aria-labelledby='tab-investigated' hidden>" in page
     assert "id='panel-built' aria-labelledby='tab-built' hidden>" in page
     for goal in ("1.5", "1.6", "1.9", "1.10"):
         assert f"<span class='goal num'>{goal}</span>" in page
@@ -343,7 +345,7 @@ def test_the_page_reads_any_logged_metric_and_names_it():
     by_recall = class_analysis.runs_frame(subs, "macro_recall")
     assert (by_recall.score < by_accuracy.score).all()
     page = class_analysis.build_page(by_recall, 1, "", "macro_recall", names)
-    assert "macro_recall of the handed-out baseline" in page
+    assert '"title":{"text":"macro_recall"}' in page
     assert "Every picture reads <b>macro_recall</b>" in page
 
 
@@ -946,7 +948,7 @@ def test_the_lines_carry_both_colourings_and_keep_every_trial():
     assert below == 1
     meta = fig.layout.meta
     assert [e for e, _ in meta["encoders"]] == ["dinov2-small", "dinov2-large"]
-    assert meta["by_score"]["colorscale"] == class_analysis.SCORE_SCALE
+    assert meta["by_score"]["colorscale"] == class_analysis.LINE_SCALE
     # no range is kept on any axis: every trial above the baseline is drawn
     assert all(d.constraintrange is None for d in fig.data[0].dimensions)
 
@@ -1071,3 +1073,436 @@ def test_a_picture_without_a_place_for_a_fused_final_lights_nothing_of_it():
         runs_with_a_fused_final(), noise, 400, {"pat": ["fused-idea"]}
     )
     assert lit_traces(fig, "pat") == []
+
+
+def test_the_noise_is_of_the_handed_out_design_where_the_baseline_trains_nothing():
+    """A baseline that predicts the largest class scores the same every time; the
+    spread of a trained model is then read from the handed-out design."""
+    runs = [sub(f"s{i}", "lesson2-notebook-runs", "baseline", "baseline", 0.337)
+            for i in range(4)]  # fmt: skip
+    runs += [sub(f"s{i}", "lesson2-notebook-runs", "handed-out design", "hypothesis", v)
+             for i, v in enumerate([0.54, 0.55, 0.56, 0.55])]  # fmt: skip
+    df = class_analysis.runs_frame(runs)
+    assert [name for name, _ in class_analysis.repeated(df)] == [
+        "baseline",
+        "handed-out design",
+    ]
+    noise = class_analysis.class_noise(df)
+    assert noise.of == "handed-out design" and noise.n == 4
+    assert noise.center == pytest.approx(0.337)  # scores are still read on the baseline
+    assert noise.spread == pytest.approx(
+        class_analysis.pd.Series([0.54, 0.55, 0.56, 0.55]).std()
+    )
+    fig = class_analysis.fig_reruns(
+        class_analysis.repeated(df), noise, "accuracy", 0.70
+    )
+    low, high = fig.layout.xaxis.range
+    assert low < 0.337 and high > 0.70  # the axis runs on to the class's best final
+
+
+def test_the_cost_is_the_measured_flops_and_a_run_without_them_is_predicted():
+    pd = class_analysis.pd
+    runs = pd.DataFrame({
+        "n_params": [1000, 2000, 4000, 8000, 3000],
+        "flops_per_image": [1e5, 2e5, 4e5, 8e5, None],
+        "dataset": ["mitbih"] * 5, "epochs_run": [8] * 5,
+    })  # fmt: skip
+    out = class_analysis.with_cost(runs)
+    assert out.flops.iloc[:4].tolist() == [1e5, 2e5, 4e5, 8e5]
+    assert out.flops.iloc[4] == pytest.approx(3e5)
+    assert out.flops_kind.tolist() == ["measured"] * 4 + ["from parameters"]
+    assert class_analysis.cost_kind(out) == "measured"
+    # where no run logs FLOPs, the cost is the compute of training the head
+    plain = class_analysis.with_cost(
+        runs.drop(columns="flops_per_image").assign(dataset="dtd")
+    )
+    assert class_analysis.cost_kind(plain) == "training"
+    assert plain.flops.iloc[0] == pytest.approx(6 * 1000 * 8 * 3760)
+
+
+def test_the_tree_sets_an_idea_right_of_the_idea_it_builds_on():
+    pd = class_analysis.pd
+    own = pd.DataFrame({
+        "name": ["a1", "a2", "b1", "c1", "a3"],
+        "student": ["a", "a", "b", "c", "a"],
+        "students": [["a"], ["a"], ["b"], ["c"], ["a"]],
+        "author": ["a", "a", "b", "c", "a"],
+        "parents": [["root"], ["a1"], ["a1"], ["b1", "a2"], ["a2"]],
+        "start": [1, 3, 2, 5, 4],
+    })  # fmt: skip
+    place = class_analysis.tree_places(own)
+    assert place["a1"] == (1, 1)
+    # a's own next idea keeps the row, though b built on a1 first
+    assert place["a2"] == (1, 2) and place["a3"] == (1, 3)
+    assert place["b1"][1] == 2 and place["b1"][0] > 1
+    # c1 builds on two ideas of the same depth: it stands right of both
+    assert place["c1"][1] == 3
+    assert len(set(place.values())) == len(place)  # no two ideas on one spot
+
+
+def test_the_axes_of_a_lesson_without_a_list_are_those_its_studies_varied():
+    pd = class_analysis.pd
+    trials = pd.DataFrame({
+        "experiment": ["s1"] * 3 + ["s2"] * 3 + ["s3"] * 3,
+        "status": ["COMPLETE"] * 9, "score": [0.5, 0.6, 0.7] * 3,
+        "p_kernel_size": [3, 5, 9, 3, 5, 9, 5, 5, 5],
+        "p_gate": [True, False, True, True, True, True, True, True, True],
+        "p_lr": [0.1, 0.01, 0.001] * 3,
+        "p_dataset": ["mitbih"] * 9,
+        "p_downsample": ["pool", "stride", "pool"] + [None] * 6,
+    })  # fmt: skip
+    assert class_analysis.varied_axes(trials) == [
+        "kernel_size",
+        "gate",
+        "downsample",
+        "lr",
+    ]
+    fig, _ = class_analysis.fig_lines(trials, None, None, "macro_recall")
+    labels = [d.label for d in fig.data[0].dimensions]
+    assert labels == ["kernel_size", "gate", "downsample", "lr", "macro_recall"]
+    down = fig.data[0].dimensions[2]
+    # a choice written as text has a tick per value, and one for the trials without it
+    assert list(down.ticktext) == [class_analysis.NOT_SET, "pool", "stride"]
+    assert not class_analysis.np.isnan(
+        class_analysis.np.array(down.values, dtype=float)
+    ).any()
+
+
+def test_a_contrast_compares_the_trials_of_one_search():
+    pd = class_analysis.pd
+    trials = pd.DataFrame({
+        "experiment": ["lesson2-notebook"] * 4 + ["lesson2-study-a-x"] * 4 + ["lesson2-study-b-y"] * 2,
+        "origin": ["notebook"] * 4 + ["study"] * 6,
+        "student": ["a", "b", "a", "b", "a", "a", "a", "a", "b", "b"],
+        "idea_name": [""] * 4 + ["x"] * 4 + ["y"] * 2,
+        "role": ["trial"] * 10, "status": ["COMPLETE"] * 10,
+        "score": [0.50, 0.52, 0.56, 0.58, 0.60, 0.62, 0.70, 0.72, 0.9, 0.9],
+        "p_gate": [False, False, True, True, False, False, True, True, True, True],
+    })  # fmt: skip
+    searches, values = class_analysis.contrasts(trials, "gate")
+    # b's study fixed the gate: it has no contrast of its own
+    assert [(c.who, c.idea) for c in searches] == [
+        ("handed-out search", ""),
+        ("a", "x"),
+    ]
+    cells = searches[1].cells.set_index("_value")
+    assert cells.loc["False", "median"] == pytest.approx(0.61)
+    assert cells.loc["True", "median"] == pytest.approx(0.71)
+    assert len(values) == 10
+
+
+def lesson2_trials():
+    """Trials of one study that varied the gate and the depth, held the width, and
+    logged a recall per class."""
+    pd = class_analysis.pd
+    return pd.DataFrame({
+        "experiment": ["lesson2-study-a-x"] * 4,
+        "origin": ["study"] * 4, "student": ["a"] * 4, "idea_name": ["x"] * 4,
+        "role": ["trial"] * 4, "status": ["COMPLETE"] * 4,
+        "score": [0.60, 0.62, 0.70, 0.72],
+        "by_class": [{"of": "recall", "values": {"N": 0.9, "S": s}} for s in (0.1, 0.2, 0.3, 0.5)],
+        "n_params": [1000, 1000, 2000, 2000],
+        "p_gate": [False, False, True, True],
+        "p_depth": [1, 2, 1, 2],
+        "p_width": [32, 32, 32, 32],
+    })  # fmt: skip
+
+
+def test_a_contrast_names_what_its_search_varied_and_held():
+    family = ["macro_recall", "recall/N", "recall/S"]
+    (found,), _ = class_analysis.contrasts(
+        lesson2_trials(), "gate", "macro_recall", family
+    )
+    assert found.varied == ("depth",)
+    assert found.held == {"width": "32"}
+    cells = found.cells.set_index("_value")
+    # every metric of the family has its own median per value
+    assert cells.loc["True", "recall/S"] == pytest.approx(0.4)
+    assert cells.loc["False", "params"] == 1000
+    theme = class_analysis.Theme("gate", "", "Gates", ("gate",))
+    # a second study with another width: the width now sets two searches apart
+    wider = lesson2_trials().assign(
+        experiment="lesson2-study-b-y", student="b", p_width=64
+    )
+    both = class_analysis.pd.concat([lesson2_trials(), wider], ignore_index=True)
+    table = class_analysis.contrast_table(theme, both, "macro_recall", family)
+    assert "varied with it: depth" in table
+    assert "held: width 64" in table
+    assert "held: width 32" in table
+
+
+def test_the_lines_of_a_contrast_are_drawn_once_per_metric():
+    noise = class_analysis.Noise(0.34, 0.006, 9, "mitbih")
+    theme = class_analysis.Theme("gate", "", "Gates", ("gate",))
+    family = ["macro_recall", "recall/N", "recall/S"]
+    fig = class_analysis.fig_contrasts(
+        theme, lesson2_trials(), noise, 400, None, "macro_recall", family
+    )
+    drawn = {t.meta["metric"]: t.visible for t in fig.data if t.meta}
+    # the page's metric is drawn, the others wait for the page to show them
+    assert drawn == {"macro_recall": True, "recall/N": False, "recall/S": False}
+    assert fig.layout.meta["family"] == family
+
+
+def test_a_subset_of_the_lines_is_counted_per_value_of_every_param():
+    pd = class_analysis.pd
+    noise = class_analysis.Noise(0.34, 0.006, 9, "mitbih")
+    trials = lesson2_trials().assign(p_rhythm=[None, None, "gru", "gru"])
+    data = class_analysis.subset_rows(trials, noise)
+    assert data["gain"] == [26.0, 28.0, 36.0, 38.0]
+    assert data["who"] == ["a"] * 4 and data["idea"] == ["x"] * 4
+    assert data["classes"]["recall S"] == [0.1, 0.2, 0.3, 0.5]
+    axes = {a["name"]: a for a in data["axes"]}
+    # the width is the same everywhere and says nothing about a subset
+    assert set(axes) == {"gate", "depth", "rhythm"}
+    rhythm = axes["rhythm"]
+    assert [rhythm["values"][c] for c in rhythm["codes"]] == [
+        class_analysis.NOT_SET, class_analysis.NOT_SET, "gru", "gru",
+    ]  # fmt: skip
+    # a value many trials share stands alone, beside ranges of the others
+    lr = pd.Series([0.001] * 12 + [0.002 * i for i in range(1, 13)])
+    groups = class_analysis.value_groups(lr)
+    assert (groups[:12] == "0.001").all()
+    assert groups[12:].nunique() > 1 and "0.001" not in set(groups[12:])
+
+
+def test_a_grid_can_cross_a_choice_with_a_number():
+    pd = class_analysis.pd
+    trials = pd.DataFrame({
+        "experiment": ["lesson2-notebook"] * 6, "origin": ["notebook"] * 6,
+        "status": ["COMPLETE"] * 6, "score": [0.5, 0.6, 0.7, 0.5, 0.6, 0.7],
+        "p_depth": [1, 2, 3, 1, 2, 3],
+        "p_skip": pd.Series([True, False, True, False, True, False], dtype=object),
+        "p_downsample": ["pool", "stride"] * 3,
+    })  # fmt: skip
+    assert class_analysis.grid_pairs(trials) == [
+        ("skip", "downsample"),
+        ("skip", "depth"),
+        ("downsample", "depth"),
+    ]
+
+
+def test_the_front_page_reads_what_a_choice_moved_per_search():
+    moved = class_analysis.effects(lesson2_trials(), "gate", "macro_recall")
+    ((found, start, to, points, enough),) = moved
+    # the switch is read from off to on, on the medians of that search
+    assert (found.who, start, to) == ("a", "False", "True")
+    assert points == pytest.approx(10.0)
+    assert not enough  # two trials at each value
+    ((_, low, high, points, _),) = class_analysis.effects(
+        lesson2_trials(), "depth", "macro_recall"
+    )
+    # a number is read from its lowest to its highest value
+    assert (low, high) == ("1", "2") and points == pytest.approx(2.0)
+
+
+def test_the_best_model_is_reached_through_the_ideas_it_builds_on():
+    pd = class_analysis.pd
+    ids = pd.DataFrame({
+        "name": ["root", "a", "b", "c"],
+        "parents": [[], ["root"], ["a"], ["a", "not-submitted"]],
+        "final": [float("nan"), 0.6, 0.7, 0.65],
+    })  # fmt: skip
+    assert [r.name for r in class_analysis.lineage_to(ids, "b")] == ["root", "a", "b"]
+    assert [r.name for r in class_analysis.lineage_to(ids, "c")] == ["root", "a", "c"]
+
+
+def test_what_a_model_adds_is_what_the_handed_out_search_lacks():
+    pd = class_analysis.pd
+    trials = pd.DataFrame({
+        "origin": ["notebook", "study"],
+        "p_depth": [3, 3], "p_rhythm": [None, "gru"], "p_film": [None, True],
+        "p_likeness": [None, False], "p_sigma": [None, 0.0], "p_lr": [None, 0.01],
+    })  # fmt: skip
+    run = trials.iloc[1].to_dict()
+    # the depth is the handed-out design's too; what is switched off adds nothing
+    assert class_analysis.own_additions(run, trials) == ["film", "rhythm gru"]
+
+
+def test_two_axes_of_the_handed_out_search_are_read_together():
+    pd = class_analysis.pd
+    n = 40
+    trials = pd.DataFrame({
+        "experiment": ["lesson2-notebook"] * n, "origin": ["notebook"] * n,
+        "status": ["COMPLETE"] * n,
+        "p_skip": pd.Series([i % 2 == 0 for i in range(n)], dtype=object),
+        "p_depth": [1 + (i // 2) % 2 for i in range(n)],
+    })  # fmt: skip
+    trials["score"] = 0.5 + 0.05 * trials.p_depth + 0.02 * trials.p_skip.astype(float)
+    med, cnt = class_analysis.together(trials, "skip", "depth")
+    assert list(med.index) == ["False", "True"] and list(med.columns) == ["1", "2"]
+    assert med.loc["True", "2"] - med.loc["False", "2"] == pytest.approx(0.02)
+    assert (cnt.values == 10).all()
+    noise = class_analysis.Noise(0.34, 0.006, 9, "mitbih")
+    fig, gaps = class_analysis.fig_together(
+        trials, noise, "macro_recall", [("skip", "depth"), ("gate", "depth")]
+    )
+    # the search did not vary a gate: that pair has no picture
+    assert len(fig.data) == 2 and len(gaps) == 1
+    assert "+2.0 · +2.0" in gaps[0]
+
+
+DESIGN_SCRIPT = """
+STEPS = 187
+
+
+class Config:
+    width: int = 32
+    depth: int = 3
+    skip: bool = False
+    state: bool = False
+    rhythm: str = "none"
+
+
+class Layer:
+    def forward(self, x):
+        return self.inner(x)
+
+
+class Beats:
+    def __init__(self, config):
+        self.config = config
+        self.width = config.width
+        self.steps = STEPS
+
+    def kernel(self, beat) -> Float[Tensor, "batch {self.steps} {self.width}"]:
+        return self.narrow(beat)
+
+    def block(self, features, i) -> Float[Tensor, "batch steps {self.width}"]:
+        return self.blocks[i](features)
+
+    def skip(self, features, block) -> Float[Tensor, "batch steps {self.width}"]:
+        return features + block
+
+    def state(self, features):
+        return self.recurrent(features)
+
+    def rhythm_head(self, row):
+        return self.head(row)
+
+    def rhythm_state(self, row):
+        return self.gru(row)
+
+    def classify(self, features):
+        return self.classifier(features)
+
+    def forward(self, beat):
+        features = self.kernel(beat)
+        for i in range(self.config.depth):
+            block = self.block(features, i)
+            if self.config.skip:
+                block = self.skip(features, block)
+            features = block
+        if self.config.state:
+            features = self.state(features)
+        if self.config.rhythm != "none":
+            if self.config.rhythm == "head":
+                features = self.rhythm_head(beat)
+            else:
+                features = self.rhythm_state(beat)
+        return self.classify(features)
+
+
+DESIGN = Design(Beats, Config)
+"""
+
+
+def test_a_models_architecture_is_its_designs_stages_under_its_config():
+    flow = class_analysis.design_flow(
+        DESIGN_SCRIPT, {"depth": 2.0, "skip": True, "width": 16.0, "rhythm": "gru"}
+    )
+    kernel, loop, state, head, gru, classify = flow
+    # the widths of this model stand in the shapes its signatures state
+    assert kernel == class_analysis.Stage("kernel", True, "(batch, 187, 16)", "")
+    assert (loop.times, loop.over) == ("2", "depth")
+    assert [(s.name, s.on) for s in loop.body] == [("block", True), ("skip", True)]
+    # a param the run does not log has the default of the design's config
+    assert (state.name, state.on, state.when) == ("state", False, "state")
+    assert (head.name, head.on) == ("rhythm_head", False)
+    assert (gru.name, gru.on) == ("rhythm_state", True)
+    assert gru.when == "rhythm != 'none' and not (rhythm == 'head')"
+    assert classify.on is True and classify.when == ""
+    drawn = class_analysis.flow_html(flow)
+    assert "<li class='stage on' title='on: skip'><b>skip</b>" in drawn
+    assert "<li class='stage off' title='left out: state'><b>state</b>" in drawn
+    assert "2 ×<i>depth</i>" in drawn
+
+
+def test_a_script_that_is_no_model_of_stages_has_no_flow():
+    assert class_analysis.design_flow("def broken(:", {}) == []
+    assert class_analysis.design_flow("x = 1", {}) == []
+
+
+def test_labels_of_models_that_lie_on_each_other_stand_apart():
+    points = [(100.0, 100.0), (103.0, 101.0), (106.0, 102.0), (400.0, 300.0)]
+    places = class_analysis.label_places(points, (600.0, 330.0))
+    for i, a in enumerate(places):
+        assert 12 <= a[0] <= 588 and 12 <= a[1] <= 318
+        for b in places[i + 1 :]:
+            assert class_analysis.math.dist(a, b) >= 30
+
+
+def front_trials():
+    """Finished trials with a cost: two of the handed-out search that score and cost
+    nearly the same, one of a student's own study, and one that costs more and scores
+    less."""
+    pd = class_analysis.pd
+    return pd.DataFrame({
+        "origin": ["notebook", "notebook", "study", "study"],
+        "student": ["a", "b", "c", "c"], "idea_name": ["handed", "handed", "x", "x"],
+        "role": ["trial"] * 4, "status": ["COMPLETE"] * 4,
+        "score": [0.50, 0.51, 0.70, 0.60], "flops": [1.00e6, 1.02e6, 5e6, 9e6],
+        "n_params": [1000, 1020, 5000, 9000],
+        "by_class": [{"of": "recall", "values": {"N": 0.9, "S": s}} for s in (0.1, 0.1, 0.4, 0.2)],
+        "p_skip": pd.Series([True, False, True, False], dtype=object),
+        "p_depth": [1, 1, 3, 4], "p_rhythm": [None, None, True, True],
+        "design_script": [None, None, DESIGN_SCRIPT, DESIGN_SCRIPT],
+        "architecture": [None, None, "Conv1d > GRU > Linear", None],
+        "curve": [None, None, [0.5, 0.7], None],
+        "losses": [None, None, ([0.9, 0.4], [0.8, 0.6]), None],
+    })  # fmt: skip
+
+
+def test_the_front_page_opens_the_models_of_the_front():
+    pd = class_analysis.pd
+    trials = front_trials()
+    noise = class_analysis.Noise(0.34, 0.006, 9, "mitbih")
+    shown = class_analysis.front_models(trials, noise)
+    # the fourth trial costs more than the third and scores less: not on the front
+    assert [(m.key, m.run.student) for m in shown] == [
+        ("1", "a"),
+        ("2", "b"),
+        ("3", "c"),
+    ]
+    fig = class_analysis.fig_front(trials, noise, "macro_recall", shown)
+    by = {t.meta: t for t in fig.data if t.meta}
+    assert (
+        list(by["models"].customdata)
+        == list(by["labels"].customdata)
+        == ["1", "2", "3"]
+    )
+    assert list(by["labels"].text) == ["1", "2", "3"] and "picked" in by
+    listed = class_analysis.front_list(shown)
+    assert listed.count("<tr data-model=") == 3 and "handed-out search" in listed
+    made = class_analysis.front_made(shown, trials, trials, ["skip", "depth"])
+    assert "<b>on in 2 of 3</b> on the front · in 50% of the class’s trials" in made
+    assert "<b>1 of 3</b> on the front add to the handed-out design" in made
+    ids = pd.DataFrame({
+        "name": ["handed", "x"], "author": [class_analysis.COURSE, "c"], "student": [None, "c"],
+        "parents": [[], ["handed"]], "idea": ["as handed out", "does rhythm find S?"],
+        "expects": ["", "S goes up"], "final": [float("nan"), 0.68],
+        "final_n": [float("nan"), 1.0], "final_classes": [None, None],
+    })  # fmt: skip
+    data = class_analysis.json.loads(
+        class_analysis.models_data(shown, ids, trials, noise, "macro_recall", ["skip", "depth"], 2)
+    )  # fmt: skip
+    assert list(data) == ["1", "2", "3"]
+    own = data["3"]["html"]
+    assert "does rhythm find S?" in own and "the ideas that lead to it" in own
+    assert (
+        "<b>kernel</b>" in own and "3 ×<i>depth</i>" in own and "Conv1d &gt; GRU" in own
+    )
+    assert len(data["3"]["fig"]["data"]) == 3  # train loss, test loss, the metric
+    # a trial of the handed-out search has no study: the lesson's design, no curve logged
+    assert "A trial of the search every student ran as handed out" in data["1"]["html"]
+    assert "<b>downsample</b>" in data["1"]["html"] and data["1"]["fig"] is None
