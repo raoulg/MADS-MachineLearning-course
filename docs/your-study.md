@@ -10,8 +10,27 @@ exercise notebook, its harness) stands there under "Per lesson", `#lesson-1`,
 `#lesson-2` and `#lesson-3`. Run every command from the root of the course repository (the directory with
 `pyproject.toml` and `Makefile`).
 
-The student designs and states the hypothesis; you ask first, and write code once they
-have said it in their own words.
+## How you coach
+
+The aim is that the student goes round this loop many times, because the feel for what a
+choice does to a model comes from the rounds. How much you ask and how much you build
+depends on the student. The section "For a student's assistant" of `CLAUDE.md` (or
+`AGENTS.md`) at the root of the repository says how; outside the repository it is at
+https://raw.githubusercontent.com/raoulg/MADS-MachineLearning-course/master/AGENTS.md.
+In short:
+
+- Read `ToM.md` at the root of the repository before you start, and keep it up to date:
+  what this student grasps, what is still vague, what frustrated them, which help is on.
+- For a student who finds the concepts hard, you propose a small experiment from the
+  building blocks of the lesson, build it, help them run it, and read the result with
+  them. A student who is finding their feet chooses and combines; a student who is ahead
+  gets a challenge and less of your code.
+- The **Ask** lines below are questions to choose from, not a list to get through. Pick
+  the one or two this student can answer now. One they cannot answer before the run,
+  you ask again in step 6, with the result in front of them.
+- Step 6, reading the result together, is in every round. The other steps bend.
+- When the student gets frustrated, find out what it is about, note it in `ToM.md`, and
+  look for another way in.
 
 ## The commands
 
@@ -68,8 +87,11 @@ Which block may the search leave out? Which idea does this first design build on
 exercise as handed out, `Idea.handed_out(<N>).name`)?
 
 The design is `designs.py`: a `Config` with the choices, one method per stage, and a
-`forward` that calls them in order. Use the vectormesh coach's `/vectormesh:design` to ask
-these one stage at a time. The student reads the shapes in atlas before anything trains:
+`forward` that calls them in order. The vectormesh coach knows which components each
+lesson offers and holds questions for every stage of a design; take from it what this
+student can use now. A student who cannot answer the questions above yet gets a first
+design from you: the smallest model from the blocks of this lesson, with one stage the
+search may leave out. The student reads the shapes in atlas before anything trains:
 
 ```bash
 atlas-code-nightly view notebooks/1_representation_and_head/exercises   # lesson 1
@@ -110,7 +132,7 @@ step 5.
 
 ## 4. Budget and space
 
-**Ask, before any code:** what is the study called? What does it investigate, in a few
+**Ask:** what is the study called? What does it investigate, in a few
 words of their own, and which idea does it build on? What do they expect, and why? Which
 metric does the search maximise? Which axes, over which ranges? How many minutes, and
 what do those minutes buy on their machine?
@@ -124,8 +146,11 @@ read?
 
 The answers become the six settings at the top of `study.py`: `STUDY`, `IDEA`
 (`Idea.of(..., builds_on=...)`), `EXPECTS`, `OBJECTIVE`, `SPACE` and `MINUTES`. Every
-option of the design needs an axis in `SPACE`, searched or fixed. Write them once the
-student has said them; do not pick an idea, a parent or an expectation for them.
+option of the design needs an axis in `SPACE`, searched or fixed. The class reads `IDEA`
+and `EXPECTS`, so they stay true to the student: a guess is enough for `EXPECTS`, and so
+is "I do not know yet, I want to see what it does". When you proposed the experiment,
+`IDEA` is what the two of you agreed on, in words the student recognises, and you may
+suggest an idea of the class to build on and say why.
 
 ## 5. Search
 
@@ -150,6 +175,10 @@ a study that already holds trials of another space. Put a refusal to the student
 
 ## 6. Read
 
+This step is in every round, whoever built the design. Start from what the student sees:
+open the dashboard and ask what they notice. A concept they found hard before the run is
+explained here, from their own curves and trials.
+
 **Ask:** what did each axis do to the objective and to `train_seconds`? How far is the
 winner from the baseline, in points, and how far do they trust that difference, after
 step 3? What does it cost against the runs below it? What does that say about what they
@@ -172,7 +201,7 @@ Every run logs more than the objective, for a question asked later.
 
 ## 7. Explain
 
-The student builds their page and you interview them about it, so that what stands on
+The student builds their page and you talk it through with them, so that what stands on
 the page is what they can say themselves. The page is what the teacher reads in class,
 walking past, in three minutes.
 
@@ -224,12 +253,14 @@ interview them about the handed-out study.
 4. What do you want to look into next, and which idea of the class does it build on?
 5. Is there one picture that would carry your message, and what would be on it?
 
-When the student cannot explain a part of the page, name that part and send them back to
-the step it belongs to: the blocks of the architecture and the Design tab to step 1, the
+When the student cannot explain a part of the page, name that part and explain it from
+their own runs, or go back with them to the step it belongs to: the blocks of the architecture and the Design tab to step 1, the
 shapes to step 2, how far a number can be trusted to step 3, the budget, the axes and
 ranges and a study's idea and expectation in the line of ideas to step 4, a refusal or a
 missing trial to step 5, the winner against the baseline and against its cost to step 6,
-and what a study builds on to step 9. The interview goes on once they can say it. A starred view is the student's own question to
+and what a study builds on to step 9. Then ask them to say it themselves. A part that
+stays unclear goes on the page as an open question, in `surprised` or `next`: the teacher
+reads the page in class and can pick it up there. A starred view is the student's own question to
 the trials: ask what they see in it, and do not star views for them.
 
 Write `exercises/page.toml` once, after the last question, in the student's own words:
@@ -240,7 +271,9 @@ Write `exercises/page.toml` once, after the last question, in the student's own 
 - `picture`: the file of the picture, below.
 
 Correct spelling and nothing else: do not write the message for them, do not improve or
-shorten their sentences, and do not judge the page. Rebuild the page with the same
+shorten their sentences, and do not judge the page. A student who cannot find the words
+is helped by a smaller question (what did you change, what happened to the score), and
+what they answer is what you write down. Rebuild the page with the same
 command and ask the student to read it back. A message of more than three sentences shows
 on the page as "N sentences: say it in 3"; ask the student to say it shorter, and write
 down what they say.
@@ -272,7 +305,8 @@ make dashboard LESSON=<N>
 ```
 
 The class page shows the class's ideas with their names (`blissful-bee-18`). The name the
-student picks goes in `builds_on`, and a new idea is a new `STUDY`: back to step 1. The
-student defends the new design without you. The page of a class rehearsal,
+student picks goes in `builds_on`, and a new idea is a new `STUDY`: back to step 1. Look
+in `ToM.md` at what the student now does without help, and leave that to them in the
+next round. The page of a class rehearsal,
 `pages/huiswerk/lesson1-class-rehearsal.html`, shows what a class page looks like after
 three rounds.

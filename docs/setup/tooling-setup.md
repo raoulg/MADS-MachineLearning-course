@@ -218,7 +218,7 @@ Track these. Each is a section below.
 - [ ] **M5 — The course repository.** Cloned, own branch, `uv sync`, a notebook cell runs.
 - [ ] **M6 — Lefthook.** Hooks installed; each hook explained; one commit made through them; `param()` and cleared outputs explained back.
 - [ ] **M7 — Atlas.** Atlas Studio installed and current (Mac, Windows), or `atlas-code` (Linux); its MCP server registered.
-- [ ] **M8 — The coaches.** `vectormesh` and `codestyle` connected, and they know what a coach will and will not do.
+- [ ] **M8 — The coaches.** `vectormesh` and `codestyle` connected, and they know how their assistant coaches.
 - [ ] **M9 — The class runs repository.** Their own fork, cloned to `../mads-runs`, with `upstream` set.
 
 Tell the student that most of this is done once, ever.
@@ -1073,19 +1073,18 @@ For a no: an MCP server is a small program that gives an assistant tools it does
 have by itself. This repository registers two, written by the teacher:
 
 - **`vectormesh`** (*is my architecture any good?*) holds the course's design and search
-  method. `/vectormesh:design` walks the student through a design one stage at a time —
-  the problem and the acceptance bound, the tensor, pretrained models, context, the
-  architecture, the search space, search practice and the results — and code comes after
-  the last stage. `/vectormesh:search` coaches the setup of a Ray Tune search.
+  method: which components each lesson offers, and questions for every stage of a
+  design, from the problem and the tensor to the search space and the results.
 - **`codestyle`** (*is my code any good?*) holds the course's code guidelines and
   review rubric.
 
-Both are coaches, not oracles: they ask questions, wait for the student's own words, and
-only then write code. `CLAUDE.md` and `AGENTS.md` in the repository root spell out that
-contract.
+Both are sources for the assistant, which coaches: it helps the student run experiments
+and reads the results with them. `CLAUDE.md` and `AGENTS.md` in the repository root say
+how.
 
-The effect they will notice: their assistant will sometimes decline to just write the
-model or the search space, and ask them a question instead. That is the tool working.
+The effect they will notice: their assistant builds with them, asks a question now and
+then, and after every run asks what they see in the result. How much it builds and how
+much it asks changes as they learn.
 
 ### How it works
 
@@ -1160,18 +1159,18 @@ exist yet, uv downloads GitHub's 404 page and runs it as Python. The symptom is 
 
 ### Then ask
 
-*"What will the coach do when you ask your assistant to write the model for you?"*
+*"What do you and your assistant do once an experiment has run?"*
 
-Accept: *ask me questions first / make me say what the model should do and why.* If
-they say "write the model", point at `CLAUDE.md` and try again.
+Accept: *read the result together / I say what I see in it.* If they say "go on to the
+next model", point at `CLAUDE.md` and try again.
 
 **Remember** (memory file):
 
-- `vectormesh` and `codestyle` from `.mcp.json` are the course coaches. Use
-  `/vectormesh:design` for a new architecture and `/vectormesh:search` for a Ray Tune
-  search, `codestyle` for code questions. They ask first, and the student answers in
-  their own words.
-- The student designs the search space and states the hypothesis; the assistant coaches.
+- `vectormesh` and `codestyle` from `.mcp.json` are the course coaches: `vectormesh` for
+  the components of a lesson and questions about a design, `codestyle` for code
+  questions.
+- The assistant coaches as `CLAUDE.md` and `AGENTS.md` say: it keeps `ToM.md`, matches
+  its help to the student, and reads every result with them.
 
 **CHECKPOINT.** M8 is done when both servers are connected and the student answered the
 question. Tick the box.

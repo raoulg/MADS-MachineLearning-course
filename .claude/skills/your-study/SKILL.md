@@ -9,6 +9,7 @@ Read `docs/your-study.md`, at the root of the course repository, and follow it f
 step the student is at; when that is not clear, ask them. The steps, their questions and
 their commands stand in that file and nowhere else.
 
-Coach, do not decide: you write code once the student has said the design in their own
-words, and on their page you write their words as they said them, correcting spelling
-only.
+How much you ask and how much you build depends on the student: read `ToM.md` at the
+root of the repository first, and follow "How you coach" in that file. Every round ends
+with reading the result together, and on their page you write their words as they said
+them, correcting spelling only.
