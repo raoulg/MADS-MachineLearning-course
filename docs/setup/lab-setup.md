@@ -970,7 +970,7 @@ than as a list to memorise.
 | `tmux ls` says `no server running` | No session exists: it ended, or the VM restarted since |
 | optuna-dashboard page does not open on the laptop | The port forward on 5050 is closed, or `optuna-dashboard` is not running on the VM. A `403` from `Server: AirTunes` means port 5000 on a Mac: use 5050 |
 | `nvidia-smi: command not found` | Normal on a CPU-only VM; the course does not need a GPU |
-| `No space left on device` during `uv sync` | The lock file pulls the CUDA builds of torch on Linux, which are large. Tell the teacher; do not delete things on the VM to make room |
+| `No space left on device` during `uv sync` | Tell the teacher; do not delete things on the VM to make room |
 | `Address already in use` when starting `optuna-dashboard` | The dashboard is already running on the VM: `tmux attach -t optuna` |
 | Ran out of hours | Ask the teacher; it can be extended. Do it well before a deadline |
 

@@ -65,6 +65,8 @@ packages = ["src/hpo"]
 graphs = ["torch-geometric>=2.6.1"]
 
 [dependency-groups]
+cpu = ["torch>=2.6.0", "torchvision>=0.21.0"]
+cuda = ["torch>=2.6.0", "torchvision>=0.21.0"]
 dev = [
     "isort>=5.13.2",
     "mypy>=1.14.1",
@@ -75,7 +77,35 @@ dev = [
     "ty>=0.0.65",
 ]
 
+# torch comes in two builds on Windows and Linux. The default group `cpu` takes it from
+# PyTorch's CPU index (PyPI's Linux torch would bring several GB of CUDA libraries along).
+# A machine with an NVIDIA GPU swaps it for the CUDA build:
+#     uv sync --no-group cpu --group cuda
+# A Mac always takes PyPI's torch, which runs on MPS.
+[tool.uv]
+default-groups = ["dev", "cpu"]
+conflicts = [[{ group = "cpu" }, { group = "cuda" }]]
+
 [tool.uv.sources]
+torch = [
+    { index = "pytorch-cu132", group = "cuda", marker = "sys_platform != 'darwin'" },
+    { index = "pytorch-cpu", group = "cpu", marker = "sys_platform != 'darwin'" },
+]
+torchvision = [
+    { index = "pytorch-cu132", group = "cuda", marker = "sys_platform != 'darwin'" },
+    { index = "pytorch-cpu", group = "cpu", marker = "sys_platform != 'darwin'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+# CUDA 13.2: the driver must support it, `nvidia-smi` shows its CUDA version top right.
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 # The suite lives in tests/; a rehearsal's sandbox under artefacts/ holds whole clones
 # of the course, tests included.
