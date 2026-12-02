@@ -324,6 +324,21 @@ def test_no_runs_stop_the_script_before_page_toml_is_made(tmp_path, folder):
     assert not (folder / "page.toml").exists()
 
 
+def test_runs_that_all_fail_the_format_stop_the_script_saying_so(
+    store, folder, monkeypatch
+):
+    import submit_runs  # ty: ignore[import-not-found]
+
+    def refuse(*args, **kwargs):
+        raise ValueError("attr 'confusion' is too large")
+
+    monkeypatch.setattr(submit_runs, "to_submission", refuse)
+    with pytest.raises(SystemExit, match="runs of lesson 1 .* are left out") as stop:
+        page(store, folder)
+    assert "make study" not in str(stop.value)
+    assert not (folder / "page.toml").exists()
+
+
 def test_submitted_runs_read_no_local_page_toml(store, folder, monkeypatch):
     subs, _, _ = study_page.read_store(store, 1)
     monkeypatch.setattr(

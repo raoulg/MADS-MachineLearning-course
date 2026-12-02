@@ -202,12 +202,8 @@ publish-heartbeats: check-hf-auth
 	done
 
 # ECG windows of 10 s from the MIT-BIH records, split by patient, with the annotated beats
-# and rhythms inside each window (scripts/build_ecg_window_cache.py).
-MITDB_SOURCE = artefacts/sources/mitdb
-
-$(MITDB_SOURCE):
-	uv run --with wfdb python -c "import wfdb; wfdb.dl_database('mitdb', '$(MITDB_SOURCE)')"
-
+# and rhythms inside each window (scripts/build_ecg_window_cache.py). The records come
+# from $(MITDB_SOURCE), fetched by the heartbeat rule above.
 build-ecg-windows: | $(MITDB_SOURCE)
 	uv run --with wfdb python scripts/build_ecg_window_cache.py
 
