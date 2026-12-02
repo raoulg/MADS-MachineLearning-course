@@ -1136,6 +1136,8 @@ def far_apart():
 
 def far_apart_curves():
     ks, at, maj = DATA["kernels"], DATA["attention"], DATA["majority"]
+    fl, kw = DATA["flops"], DATA["kernel_width"]
+    hit = next(i for i, a in enumerate(at) if a >= 0.9)
     x0, w, y0, hg = 150, 1200, 500, 430
     X = lambda e: x0 + w * (e - 1) / 29
     Y = lambda a: y0 - hg * (a - 0.4) / 0.6
@@ -1153,20 +1155,39 @@ def far_apart_curves():
     g += line(x0, Y(maj), x0 + w, Y(maj), MUT, 2.5, dash="3 7")
     g += txt(x0 + w + 20, Y(maj) - 6, "always “equal”: 0.56", 24, MUT)
     g += poly([(X(i + 1), Y(a)) for i, a in enumerate(ks)], P, 5)
-    g += txt(x0 + w + 20, Y(ks[-1]) + 30, "two kernels", 28, P, weight=600)
+    g += txt(x0 + w + 20, Y(ks[-1]) + 34, "two kernels of 3", 28, P, weight=600)
+    g += txt(
+        x0 + w + 20,
+        Y(ks[-1]) + 66,
+        f"{kw} channels · {fl['kernels'] / 1e3:.0f}k FLOPs per row",
+        22,
+        P,
+    )
     g += build(
         poly([(X(i + 1), Y(a)) for i, a in enumerate(at)], V, 5)
+        + circ(X(hit + 1), Y(at[hit]), 9, V)
+        + txt(X(hit + 1) + 22, Y(at[hit]) + 30, f"0.9 at epoch {hit + 1}", 24, V)
         + txt(x0 + w + 20, Y(at[-1]) + 10, "one attention block", 28, V, weight=600)
+        + txt(
+            x0 + w + 20,
+            Y(at[-1]) + 42,
+            f"{fl['attention'] / 1e3:.0f}k FLOPs per row",
+            22,
+            V,
+        )
     )
     return slide(
         "far-apart-curves",
         1,
         ["4.3"],
-        'We rebuilt the task: <span class="v">validation accuracy</span> per epoch',
+        '<span class="v">Showcase</span>: let’s test how this works',
         g,
-        "The two kernels stay at what always saying “equal” scores. "
-        "One attention block passes 0.9 at epoch 14 and ends at 0.999.",
-        "One seed, 4,000 training rows and 1,000 validation rows (notebook 4.2.1).",
+        "We created a dataset of 4,000 examples of this pattern, where t = 2 decides what "
+        "happens at t = 45. Two kernel layers of size 3 (a field of 5), widened to the same "
+        "FLOPs per row, do not learn it in 30 epochs. "
+        f"One attention block passes 0.9 after {hit + 1} epochs and reaches {at[-1]:.3f}.",
+        "One seed, 1,000 validation rows; FLOPs of one forward pass per row, as in lesson 3 "
+        "(notebook 4.2.1).",
         h=590,
     )
 
