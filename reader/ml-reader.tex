@@ -51,6 +51,13 @@
 % The recap that closes each part of a lesson.
 \newcommand{\inshort}{\paragraph{In short.}}
 
+% The learning goals in pictures, one page per lesson: \goal{3}{2} links goal 3.2.
+\newcommand{\goalsurl}{https://raoulg.github.io/MADS-MachineLearning-course/leerdoelen/}
+\newcommand{\goal}[2]{\href{\goalsurl les#1.html\#g#1-#2}{#1.#2}}
+
+% The line under a slide title: its learning goals and its notebook, as on the slide.
+\newcommand{\kicker}[1]{{\small\textit{#1}}\par}
+
 % ─────────────────────────────────────────────
 % Document metadata
 % ─────────────────────────────────────────────
@@ -71,7 +78,7 @@ This reader accompanies the course Machine Learning. The slides of each lesson a
 
 The course is not about memorising architectures. Deep learning hands you a tool that is almost too powerful: a network can fit nearly anything, including the accidents in your training data. What I want you to learn is which knobs there are, what each knob assumes about your data, and how to read the curves that tell you whether a choice helped. If you understand that, you can steer a search instead of hoping it finds something.
 
-Each lesson gets its own section, and the sections follow the deck of that lesson: a subsection per part of the deck, and a subsubsection per slide, under the title of that slide. You can read the two side by side. The figures are taken from the decks and from the class page of the lesson. Each lesson starts with what the class found in the lesson before, because that is how the lessons start in the room. The sections are written in the order the lessons are given, so not every lesson is in here yet.
+Each lesson gets its own section, and the sections follow the deck of that lesson: a subsection per part of the deck, and a subsubsection per slide, under the title of that slide. You can read the two side by side. Under a slide title, a small line names the learning goals of that slide and its notebook, as the slide itself does; a goal number links to the page with the learning goals of that lesson in pictures. The figures are taken from the decks and from the class page of the lesson. Each lesson starts with what the class found in the lesson before, because that is how the lessons start in the room. The sections are written in the order the lessons are given, so not every lesson is in here yet.
 
 The symbols and formulas in this reader ($\R$, $\circ$, $\partial$, $\eta$, $\Gamma$, $\otimes$, the shapes of tensors) follow the course's \notationpage, \url{\notationurl}. It gathers the symbols and formulas of the lessons in one place, in Dutch: keep it open beside the reader when a formula stops you.
 \newpage
@@ -711,5 +718,542 @@ The learning goals of the first half, in one line each. The skip is a route arou
 
 \subsubsection{Your task}
 The task is the same as last time. There are notebooks: 2.1 explains kernels, 2.2 state and gates, 2.3 is the optional one on decomposition and N-BEATS, and 2.4 is the exercise. Invent something for the heartbeats: make a baseline, and start experimenting. Extend what we did with width, depth and FLOPs with all kinds of parallel options; at the very least, try a skip. And then there is the problem of the heartbeat itself: if you take the dataset as it is, you cut yourself in the fingers. You will see in the notebooks that the model tries everything, and S stays at 2\%. So you will have to think about what you feed it.
+\newpage
+
+% ─────────────────────────────────────────────
+\section{Lesson 2, looking back: what the class found}
+\label{sec:lesson2-review}
+Lesson 3 started with the question how everyone was getting on, and the answer of some of you was: I change things and the model trains, but why? That is a fair question after two lessons. So first the thread of the first two lessons in a few lines, and then what the class found with the heartbeats; we went through the class page together just before dinner.
+
+Lesson 1 gave us a universal function approximator: stack linear and nonlinear layers, and you have a mechanism that can approximate any function there is. The problem is not that it fails to find a function, but that it is too good: turn up the weights and it fits the accidents of the training data as well. Lesson 2 gave us ways to aim that power. A kernel assumes that neighbours belong together; a state assumes a course through time that you carry along; parallel routes and gates make a deep model trainable. That leaves you turning knobs, and the question which knob is the biggest. That is where lesson 3 starts: with the scaling laws, which are about the relation between the number of weights and the data you have.
+
+% ─────────────────────────────────────────────
+\subsection{The heartbeats: asking the right question}
+\label{sec:l2-question}
+
+\subsubsection{N and V are found, S is the problem}
+The normal beats were found by nearly everyone: the recall on N is close to 1. V, the wide abnormal beat, was found well too. S stayed hard. Still, the class moved the handed-out baseline up by 35 points, which is serious progress; but nobody got S much above 40\%.
+
+If you ask yourself the wrong question, you cannot get an answer, and that happens more often than you would think. Cut the recordings into single beats, give the model three classes, and ask why it finds only 2\% of the S beats: the answer is that most S beats cannot be told apart from a normal beat on their own (section~\ref{sec:domain}). Taking ten seconds instead of one beat does not settle it either. An S beat comes too early now and then, not every ten seconds. A window of ten seconds from a patient with S may hold no early beat at all, and if that window carries the label S, the label is wrong for what is in it. The model is told ``this is S'' about ten seconds of normal rhythm. It goes looking for something that is not there, and starts making mistakes elsewhere: one of you saw the recall on N go down as S went up, and V can go the same way.
+
+There are three things you can do about it. Clean the data: give a window the label S only when an S beat is in it. The recordings are annotated beat by beat (\texttt{pttrn-io/ecg-mitbih-10s-raw}), so you can check. Give S more attention: show the S examples more often, or give the model a larger penalty in the loss when it misses an S; one of you weighted S more heavily in the loss. And look for more data: there may well be other heartbeat datasets online with S beats in them.
+
+\subsubsection{Too little data is a limit no architecture removes}
+We have 16 patients in the training split. You may say: but I have a hundred thousand beats. You learned in the data course to ask what a row is: for S there are 16 patients and a few hundred S beats. That puts us at the top left of the scaling curves of this lesson (figure~\ref{fig:law-curves}): a model on that little data trains, and then stops learning.
+
+Noise is a way to make more data. Every S beat gets a little noise in every round, so the model sees a slightly different beat each time; not so much that it becomes unrecognisable, but enough that the model cannot memorise the exact points and has to focus on what matters, the moment the beat arrives. A photo you can flip, rotate or crop; a heartbeat you cannot rotate, but you can let every point vary a little around where it was. That is artificial data, and it has a limit too: at some point you get no further until you get more data. Some of you may have designed architectures that would have done much better with more data.
+
+So don't sink into ``my recall is only 50\%, that is bad''. That is not what this lesson is about. When you turn knobs and nothing happens, you may be missing a knob, and the knob may not be in the model at all: how do we define the disease, and how much data do we have? Those are then the most important questions.
+
+% ─────────────────────────────────────────────
+\subsection{What the class found}
+\label{sec:l2-class}
+The figures in this subsection come from the class page of lesson 2 (\texttt{make dashboard LESSON=2}). Eight of you handed in 40 ideas and ran 1,203 trials. The score is the macro recall, the mean of the recall on N, S and V; the handed-out baseline scores $0.337$, and moves about $0.6$ points when it is run again.
+
+\subsubsection{The cheapest way to each score}
+Figure~\ref{fig:l2-class-cost} puts every trial of the class against the FLOPs of one forward pass through the model, on a logarithmic axis. The line connects the cheapest way the class found to each score: the Pareto front of lesson 3 (section~\ref{sec:pareto}). The best model of the class scores $0.689 \pm 0.024$ over three seeds, 35 points above the baseline, with 36 thousand parameters and 6.4 million FLOPs; one trial of that study reached $0.713$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson2/class_cost.png}
+\caption{Macro recall against the FLOPs of one forward pass; the line is the cheapest way the class found to each score.}
+\label{fig:l2-class-cost}
+\end{figure}
+
+Look at the columns of points. One of you spent many trials at the expensive end, at ten times the FLOPs of models that score the same: little gain for a lot of compute. Someone else ran nearly every trial at about the same cost and found architectures that push the score up at that cost; that is a good use of a budget, and the next question would be what the same idea does a size larger. Everything under the line is less accurate, and everything to the right of it uses more compute for the same score. Would there be models above the line? Probably, but they need more data: this is likely as far as our data goes.
+
+The best model got its last few points from the learning rate. At the end, its author started playing with it, and everything went up a few points. That is the order of work you will meet in lesson 3: first rough out the shape of the model, then let a learning rate scheduler start coarse and finish fine (section~\ref{sec:hpo}). Its curves also suggest something: with 8 epochs the test loss struggles to stay stable. Train longer, say 30 epochs, with a learning rate that goes down, and you work out the small details.
+
+\subsubsection{Depth and width: an optimum for this much data}
+The heatmaps cross two choices of the handed-out search (figure~\ref{fig:l2-depth-width}). A cell is the median of its trials in points above the baseline, and $n$ is the number of trials in it. The score rises with depth, and levels off from four layers on; it rises with width up to 21 to 70 units, with the best cell at four layers of 21 to 42 units: $+23.5$. The widest heads score lower again, at every depth from two layers up. Why? Wider means more parameters, and with this much data that is too many: those models overfit. The remedy is not a cleverer architecture but more data; that is the scaling law of lesson 3. And the $+23.0$ and $+23.2$ beside the best cell differ from it by less than a rerun moves, so don't read a ranking into the top three.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\textwidth]{lesson2/class_depth_width.png}
+\caption{Median points above the baseline per depth and width; $n$ is the number of trials in a cell.}
+\label{fig:l2-depth-width}
+\end{figure}
+
+\subsubsection{A larger kernel and more depth: the receptive field}
+Figure~\ref{fig:l2-kernel-depth} is the one I want to dwell on, because it is about theory. In general a larger kernel does better, with a dip here and there, and so does more depth; the best cell sits in the corner: a kernel of 9, five layers deep. When the best cell of your search is in a corner, the score was still rising where your search stopped. So you search further: larger kernels, deeper models.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\textwidth]{lesson2/class_kernel_depth.png}
+\caption{Median points above the baseline per kernel size and depth.}
+\label{fig:l2-kernel-depth}
+\end{figure}
+
+Why would that help? The term is the \emph{receptive field} (figures~\ref{fig:field} and~\ref{fig:fieldpool}). A kernel of 3 looks at three samples; a kernel of 9 at nine; and every layer on top looks through the layer below at a longer stretch of the input. A larger kernel and more depth both make one position see more of the heartbeat. Now think about how a person sees S: you need at least two beats, preferably three, to see that one comes too early. At 125 samples per second and about $0.64$ seconds between beats, three beats are about 250 samples. A kernel of 9, five layers deep, without a stride, sees $1 + 5 \times 8 = 41$ samples: half a beat. So the receptive field is still far from three beats, and that is what the corner of the heatmap is telling you. A stride or a pool between the layers makes the field grow much faster; a kernel of 15 would help too; and to stay within budget, make the model deeper but narrower.
+
+Nobody in the class tried that, and I think I know why: your agent offered kernels of 3, 5 and 9, and one of you said so. For images, a kernel of 3 is the industry standard, and that is fine there: an image network is twenty layers deep, so its field covers the whole picture anyway. The agent has read a great many papers about kernels on images, and steps into that habit. But we are not looking at images; we are looking at heartbeats. That is where you need the insight of what you are doing, and the nerve to go against your agent.
+
+\subsubsection{The skip pays at depth}
+Figure~\ref{fig:l2-skip-depth} compares the trials with and without a skip. At one layer the skip adds $0.3$ points; at four layers it adds $1.7$. That fits the theory of lesson 2: the skip carries the gradient back to the first layers and keeps the data from being destroyed on the way, so the deeper the model, the more it needs one (section~\ref{sec:gates}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\textwidth]{lesson2/class_skip_depth.png}
+\caption{Median points above the baseline with and without a skip, per depth.}
+\label{fig:l2-skip-depth}
+\end{figure}
+
+\subsubsection{The next experiment}
+Put together, the class page suggests what to do next. A larger kernel, or a stride, so that the receptive field spans two or three beats. Deeper, but at about the same 6.4 million FLOPs: so deeper and narrower, with skips. Noise, because it gives us more data. Clean the labels, so that a window called S has an S beat in it. And then, if you can find it, more data. I dare say that with enough data and labels that are right, a model can do this nearly perfectly: the early beat is a clear pattern.
+
+This is also what I want you to do at the exam. The biggest problem there is blind panic: it does not work, so you try more and more things. What helps is to stop and think. What do I see happening? What do I know about a kernel and depth? The lesson says: kernel size times depth is the receptive field. How would a person recognise this disease? From one beat they cannot; they need three beats at once. So my model needs a receptive field of three beats. It is that mix of theory and what you see in your results. And notice that the heatmap already told you where to go, even without the theory: towards the corner.
+\newpage
+
+% ─────────────────────────────────────────────
+\section{Lesson 3: Scaling and search}
+\label{sec:lesson3}
+What all the subjects of today have in common is that we run into the limits of our compute. Some of you met that limit dramatically. I had tested a notebook on my laptop: twelve minutes. On the laptop of one of you it took six hours, and that fits: that laptop is about thirty times slower, and thirty times twelve minutes is six hours.
+
+The temptation is to think: I need more compute. But look at what is happening with the large language models: whole clusters, a hundred or a thousand GPUs, training for nine months. You can always turn compute up, and it is never endless, because it costs hundreds of thousands or millions of euros. So when someone asks you after this course whether you can train a model for them, your first question is: what compute do I have, and for how long? One GPU, two? A day, a week, three months? Within those limits you have to work. So today we do not strive for the highest accuracy. That is easy: give me a hundred million data points and a hundred thousand euros of compute, and I'll give you the best results. In practice that is never possible. You always weigh what can be done within your budget, and today is about getting a grip on that budget. In principle everyone, whatever their laptop, should be able to do research within their own budget.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/map.png}
+\caption{Four parts: scaling laws, mixture of experts, hyperparameter optimization, Pareto fronts.}
+\label{fig:l3-map}
+\end{figure}
+
+The four parts (figure~\ref{fig:l3-map}). The \emph{scaling laws} say what more parameters and more data buy you, which knobs to turn, and when turning them makes no sense. A \emph{mixture of experts} is a parallel architecture, like the ones of lesson 2, that stores many parameters and uses few. \emph{Hyperparameter optimization} is about letting an algorithm choose the next trial, so that a limited budget goes where it matters. And a \emph{Pareto front} is how you choose between models when you want two things at once, such as a high score and few FLOPs.
+
+% ─────────────────────────────────────────────
+\subsection{Scaling laws}
+\label{sec:scaling}
+The scaling laws are about three things. FLOPs: the number of floating point operations, calculations with decimal numbers. Data: how much you put in. And parameters, which is what you have been playing with: how wide and how deep you make your model, how many learnable weights it has. The three hang together and have to grow together. And they decide how you compare architectures: if you compare two architectures without thinking about FLOPs, data and parameters, you can never make a fair comparison.
+
+\subsubsection{Increase the data and FLOPs}
+\kicker{Goals \goal{3}{2}, \goal{3}{10} \textperiodcentered{} notebook 3.1}
+Figure~\ref{fig:law-curves} comes from notebook 3.1. I took a new dataset, Food-101, photos of food: 70 thousand images, which is a lot. One model, a linear head on a frozen encoder, trained on five amounts of data: about a thousand images, three thousand, seven thousand, twenty thousand and seventy thousand. The horizontal axis is the number of steps the optimizer takes, on a logarithmic axis, and the vertical axis the test loss.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/law-curves.png}
+\caption{One model, five amounts of data: every run ends below the one before it.}
+\label{fig:law-curves}
+\end{figure}
+
+What do you notice? More images, more steps. And the loss: with a thousand images the model trains quickly, and then it is done. It could keep training, but it does not learn any more. Three times as much data, and the model keeps training, learns more, gets better, and stops again. The same at seven, twenty and seventy thousand. These models do not overfit: if they did, the loss would turn up again. They simply stop learning. To get a better loss, I need more and more data. That is a scaling law, and it is a very simple answer: how do you get the loss down? More data.
+
+\subsubsection{Increase the parameters}
+\kicker{Goal \goal{3}{2} \textperiodcentered{} notebook 3.1}
+You can also turn up the parameters (figure~\ref{fig:law-price}). Go from 1 to 10 million parameters, so 9 million extra, and the loss goes down by a factor of about $0.84$. To get that factor once more, you go from 10 to 100 million; and once more, from 100 million to a billion. The gain is the same factor every time; the investment grows by a factor of ten.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson3/law-price.png}
+\caption{The gain is the same factor every time. The price is ten times the previous one.}
+\label{fig:law-price}
+\end{figure}
+
+That is why GPUs are so expensive at the moment, and why a new PlayStation can cost more now than when it came out: everyone wants compute to keep the language models running, those models keep getting more parameters, and every step costs ten times the last. There is simply too little compute.
+
+\subsubsection{Parameters and data grow together}
+\kicker{Goal \goal{3}{3} \textperiodcentered{} notebook 3.1}
+The two have to go together (figure~\ref{fig:grow-together}). With few parameters and little data, you train, and then the training stops. Turn up the parameters without the data, and the model overfits: the validation loss turns up. Turn up the data without the parameters, and that does not work either: the model sits at a certain limit of what it can learn, and stops improving. The only thing that works is to turn up data and parameters together, and then every step ends lower.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/grow-together.png}
+\caption{More parameters on the same data overfit; more data for the same model stops paying. Grown together, every step ends lower.}
+\label{fig:grow-together}
+\end{figure}
+
+\subsubsection{The scaling laws}
+\kicker{Goal \goal{3}{2} \textperiodcentered{} notebook 3.1}
+This regularity was described by Kaplan and colleagues in 2020, in \emph{Scaling Laws for Neural Language Models} (figure~\ref{fig:scaling-laws}). Throw more compute at it, and the test loss goes down; more data, the test loss goes down; more parameters, the test loss goes down, each as long as the other two are not the bottleneck. On logarithmic axes every one of these is a straight line, and its slope says what ten times more buys you: ten times the compute lowers the loss by a factor of about $0.89$, ten times the data by $0.80$, ten times the parameters by $0.84$. That holds within the range they measured.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/scaling-laws.png}
+\caption{Kaplan et al.\ (2020), figure 1: the test loss against compute, dataset size and parameters.}
+\label{fig:scaling-laws}
+\end{figure}
+
+These lines were measured on language models. The same kind of relation has been measured for image models and for sequence models such as speech and video, but the slope differs per domain. So for your own problem you measure it yourself, as notebook 3.1 does on Food-101. Notebook 3.1 explains the laws in more detail than I did in class; you don't need to know them that technically, but it is good background. What I want you to understand is that the three go together.
+
+A word on FLOPs. They count the calculations, and those depend on how long you do them. A model with many parameters that you train briefly does few FLOPs; train it longer, and it does more. Roughly: the weights times the data times the number of epochs. My laptop does more FLOPs in twelve minutes than a slow laptop does, but in energy the two may not differ that much: a GPU has thousands of small cores that all do the same simple sum, and spreads the data over them, so it does more calculations in less time.
+
+\subsubsection{To avoid overfitting, increase in a 5:8 ratio}
+\kicker{Goal \goal{3}{3} \textperiodcentered{} notebook 3.1}
+How much data do you need for more parameters? Not 20\% more data for 20\% more parameters. According to Kaplan, if you multiply the parameters by 8, you multiply the data by about 5 (figure~\ref{fig:data-for-parameters}). That is a rule of thumb, and it is a lower bound: with less data than that, a larger model overfits. With enough regularisation it need not overfit, but then you mostly pay in compute.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson3/data-for-parameters.png}
+\caption{Eight times the parameters asks for about five times the data.}
+\label{fig:data-for-parameters}
+\end{figure}
+
+\subsubsection{More model parameters on 300B tokens}
+\kicker{Goal \goal{3}{3} \textperiodcentered{} notebook 3.1}
+DeepMind trained one model in several sizes, all on the same 300 billion tokens, and gave each a multiple-choice knowledge test with four options, so guessing scores 25\% (figure~\ref{fig:gopher}). 417 million parameters: 26\%, one point above guessing. 1.4 billion: 27\%, quite disappointing. 7.1 billion: 30\%. And at 280 billion parameters it suddenly works: 60\%. That largest model is Gopher. With that many tokens, you have to turn the model up before it does anything: the amount of data and the parameters belong together.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson3/gopher.png}
+\caption{One model in four sizes on the same 300B tokens (Rae et al., 2021).}
+\label{fig:gopher}
+\end{figure}
+
+\subsubsection{Both models used $5.76 \times 10^{23}$ FLOPs}
+\kicker{Goal \goal{3}{3} \textperiodcentered{} notebook 3.1}
+But that is not the only way to spend the same compute. Draw the parameters on one axis and the training tokens on the other, and the area of the rectangle is the compute: the number of calculations (figure~\ref{fig:compute-area}). Gopher is a long, flat rectangle: 280 billion parameters on 300 billion tokens. Chinchilla, trained later, is a tall, narrow one: 70 billion parameters on 1.4 trillion tokens. A smaller model on more data has to train longer, so the calculations go up again, and the two end up with roughly the same area.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{lesson3/compute-area.png}
+\caption{Parameters times tokens: the same compute, spent in two shapes.}
+\label{fig:compute-area}
+\end{figure}
+
+\subsubsection{Gopher (280B) vs Chinchilla (70B)}
+\kicker{Goal \goal{3}{3} \textperiodcentered{} notebook 3.1}
+And Chinchilla, four times smaller, on 4.7 times more data, scored higher: 68\% against 60\% (figure~\ref{fig:chinchilla}). So the ratio of 5 to 8 is a lower bound: below it you overfit, but this study turned up the data much harder than that, and did a little better on the same budget.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/chinchilla.png}
+\caption{Chinchilla used the compute budget of Gopher for a model 4$\times$ smaller, trained on 4.7$\times$ more data (Hoffmann et al., 2022).}
+\label{fig:chinchilla}
+\end{figure}
+
+The two studies answer the question how to divide one compute budget differently: Kaplan says spend it mostly on the model, Hoffmann says grow the data as hard as the model. A ratio belongs to the study that measured it. What both agree on: there are regularities, parameters and data have to rise together, and there is room to play within the same number of FLOPs.
+
+Back to the heartbeats. You can turn up the parameters, but with this data you overfit at once, and there is nothing you can do about that except make data, artificially, as with noise; and that has a limit too.
+
+\subsubsection{Change one thing to see the impact}
+\kicker{Goal \goal{3}{1} \textperiodcentered{} notebook 3.1}
+When you test something, change one thing at a time (figure~\ref{fig:claim-or-size}). Say your baseline has 75 thousand parameters, and you want to test a gate; but the model with the gate has 120 thousand parameters. Now it is unclear what you are testing: the gate, or 45 thousand extra parameters? To see what the gate does, test it at the same number of parameters as the model without it: that model is the \emph{control}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson3/claim-or-size.png}
+\caption{With the baseline's parameters, the gate is the one thing that changed.}
+\label{fig:claim-or-size}
+\end{figure}
+
+One of you asked about interaction effects: what if the gate only makes sense in a deeper model? That certainly happens. We saw it on the class page: a skip pays most in a deep model (figure~\ref{fig:l2-skip-depth}). But making a model deeper also adds parameters. So if you really want to know what the gate does, you make the model deeper twice, once without the gate and once with it, at the same number of parameters. Only then do you see the effect of the gate.
+
+\subsubsection{Compare architectures with equal parameters and data}
+\kicker{Goals \goal{3}{1}, \goal{3}{11} \textperiodcentered{} notebook 3.1}
+That is the general idea (figure~\ref{fig:bet-or-scale}). Compare architecture A and B at the same number of parameters and the same data, at several sizes. Then you can tell whether what you see is your architecture or the scaling law. If B has the lower loss at every size, you can say clearly: B is better.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{lesson3/bet-or-scale.png}
+\caption{Two architectures compared at equal parameters: the difference between the lines is the architecture.}
+\label{fig:bet-or-scale}
+\end{figure}
+
+\inshort The loss falls as a power of what you spend: compute, data and parameters. Each step costs ten times the last. Data and parameters have to grow together: more parameters on the same data overfit, more data for the same model stops paying. And to see what a change in architecture does, compare at equal parameters and data, with a control.
+
+% ─────────────────────────────────────────────
+\subsection{Mixture of experts}
+\label{sec:moe}
+A mixture of experts is a smart way to deal with the limits of your compute. We look at how it handles the number of parameters it stores against the number it actually uses, and at a problem it brings, router collapse.
+
+\subsubsection{Parallel architectures}
+\kicker{Goals \goal{2}{13}, \goal{3}{4} \textperiodcentered{} notebook 3.2}
+Lesson 2 ended on this picture (figure~\ref{fig:routes-family}): the skip, the highway, the GRU and squeeze-excite. Today the highway again, and the mixture of experts: a parallel architecture, but on steroids.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/routes-family.png}
+\caption{The parallel architectures of lesson 2, in one shape.}
+\label{fig:routes-family}
+\end{figure}
+
+\subsubsection{The highway architecture}
+\kicker{Goal \goal{3}{4} \textperiodcentered{} notebook 3.2}
+The highway takes the input $x$, a tensor, and sends it through a block: a linear layer, a ReLU and a linear layer, or a kernel; it does not matter what happens in it. The block's output goes through a gate. Here the gate stands at $0.8$, so the block's output passes at 80\% (figure~\ref{fig:highway-g}). The input itself, untouched, goes through the other gate, $1 - g = 0.2$: it passes at 20\%. Then the two are added. For another input, the gate may stand at $0.2$, and the routes swap.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/highway-g.png}
+\caption{The gate scales the block's output by $g$ and the skip by $1 - g$, and the two are added.}
+\label{fig:highway-g}
+\end{figure}
+
+Someone asked whether $0.8$ means that 80\% of the data goes through. No: all the data goes through, but every value is multiplied by $0.8$. Think of two audio signals, the radio and a phone call. Put the radio at 80\% and the phone at 20\%, and you mostly hear the radio, with a murmur of the call underneath. Turn it around, and the radio is still all there, but at a fifth of the volume. A gate is a volume knob: it makes the signal stronger or weaker, and at 0 you hear nothing. In an image, one route may have detected an ear, and the gate decides whether that signal stays strong or is turned down: there is something that looks like an ear, but we do not take it seriously. That is the girl with cat ears of lesson 2. In a heartbeat: I saw a little bump, but it does not matter for this disease, so turn it down; or I saw a peak that does matter, so turn it up.
+
+\subsubsection{The MoE architecture}
+\kicker{Goals \goal{3}{4}, \goal{3}{5} \textperiodcentered{} notebook 3.2}
+A mixture of experts is the same idea with more routes (figure~\ref{fig:highway-to-moe}). There is an input, and there are, say, four expert models, each a linear, ReLU, linear, each specialised in its own thing: recognising cats, finding eyes, galaxies. A \emph{router} reads $x$ and gives every route a weight, and the weights add up to 1. On the left, the data goes through every expert, and their outputs are weighed: every expert has a say. On the right is the \emph{sparse} form: the router really chooses one, and the other experts get no data at all. Why expert 2? Because expert 2 is specialised in the kind of data that comes in.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/highway-to-moe.png}
+\caption{Left: every expert, weighed. Right: sparse, top-1, only the highest weight runs.}
+\label{fig:highway-to-moe}
+\end{figure}
+
+The router is a gate on steroids. The highway had two choices, the block or the input; a mixture of experts can have four, six, or 256. The router is a small model of its own with weights, and it is trained along with the experts: in the first round it routes at random, and it learns as training goes on. A highway is in fact a stripped-down mixture of experts: one expert, and a second route that does nothing. Notebook 3.2 uses the sparse form: 8 experts, of which one runs per image.
+
+\subsubsection{Not all experts are used}
+\kicker{Goal \goal{3}{5} \textperiodcentered{} notebook 3.2}
+What is the advantage of the sparse form? On the left, every expert runs, and every expert's weights cost FLOPs, memory and time. On the right, only one expert runs; the others see no data and do no calculations. Figure~\ref{fig:moe-parameters} makes that concrete. A dense network of 10,000 parameters uses all of them for every image. A mixture of six experts stores 55,000 parameters, all of them trained, but for one image it uses the router and one expert: 10,000 parameters.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/moe-parameters.png}
+\caption{All parameters are trained; only a selection is used for one image.}
+\label{fig:moe-parameters}
+\end{figure}
+
+That also means something for the data. With 100,000 images and six experts, each expert sees roughly a sixth of the data. So you need more data to train the experts, and in return the model is cheaper in use.
+
+\subsubsection{At scale, a MoE computes with its used parameters}
+\kicker{Goal \goal{3}{5} \textperiodcentered{} notebook 3.2}
+Why is this useful? Look at language models (figure~\ref{fig:moe-at-scale}). Mixtral 8x7B has eight experts, and two of them run for every token. It stores 47 billion parameters, which asks for a hefty GPU, but it uses 13 billion per token, so it is much faster and uses much less power. Why 47 and not $8 \times 7 = 56$? The experts are copies of only part of each block, the feed-forward layers; the attention and the embeddings are shared by all of them.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/moe-at-scale.png}
+\caption{Compute per token follows the used parameters; all stored parameters still have to fit in memory.}
+\label{fig:moe-at-scale}
+\end{figure}
+
+Qwen is another open language model. On Ollama you find a version called 35B-A3B: 35 billion parameters in total, and A3B means 3 billion active. Where a model often has 8 experts, this one has 256, and for every token 8 of them run, plus one shared: 3 billion parameters per token. That makes it very fast. It is a trick because we do not have endless compute. You train all of it, but one answer asks for mathematics experts, another for English or Dutch, poetry, or tool use; every expert can specialise, and that gives much better results than one dense model of 3 or 13 billion parameters.
+
+\subsubsection{The router learns to split the data}
+\kicker{Goal \goal{3}{5} \textperiodcentered{} notebook 3.2}
+As a class we do not have the compute to test this at the scale of language models: that would mean datasets of millions of photos and a week of training on your VMs. So I found another way to reach the limits. I made a very diverse dataset from seven datasets: dishes, traffic signs, satellite tiles, galaxies, blood cells, flowers and the textures of lesson 1, 321 classes in all (section~\ref{sec:mix7}). Diverse data asks for a lot of compute, and we keep the units small, as if the model had to run on a phone. Then we get near the limits where a mixture of experts becomes interesting.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/moe-split.png}
+\caption{The share of each domain's test images per expert, before and after training (notebook 3.2.5).}
+\label{fig:moe-split}
+\end{figure}
+
+On that mix, notebook 3.2 trains a model with 8 experts, and you see the experts learn to specialise (figure~\ref{fig:moe-split}). Before training, every kind of image is spread over the experts. After training, expert 1 has become the galaxy expert, expert 5 takes the blood cells, expert 6 the flowers, and expert 2 most of the dishes. Textures and satellite tiles share experts 0 and 7, and that is funny, because they do look alike. Nobody told the router which dataset an image came from. It is a very small model, and it simply learns: this kind of photo goes to one expert, that kind to another. I made the data diverse on purpose, and the router picks up that diversity.
+
+\subsubsection{Router collapse}
+\kicker{Goal \goal{3}{5} \textperiodcentered{} notebook 3.2}
+Something can go wrong (figure~\ref{fig:moe-collapse}). The router chooses the expert that seems best for this input. The expert that happens to start a little better gets more data, so it grows more, so it seems better still, and in the end everything goes to that one expert. The rest never see data, so they never get better. That is \emph{router collapse}. To prevent it, you add a balancing loss that rewards the model for spreading the data over the experts. The expert that starts better is then still a bit better, but it does not take over.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/moe-collapse.png}
+\caption{Without a balancing loss, one expert takes all the data; with one, the data stays spread.}
+\label{fig:moe-collapse}
+\end{figure}
+
+So this is a smart approach when you have a diverse dataset and you are at the limits of your compute. The price is more data, because every expert has to be trained. The result is one model that can do everything, with parts that have specialised in their kind of data, and if you have enough data you gain on the compute the final model needs, because only the expert that is needed runs. And if a new category comes along? Then you have to train further, but that holds for every model.
+
+\inshort A mixture of experts is a highway with more routes: a router gives every expert a weight, and in the sparse form only the chosen experts run. It trains every parameter but computes with the ones it uses, so it is cheap in use and hungry for data. Without a balancing loss, the router collapses onto one expert.
+
+% ─────────────────────────────────────────────
+\subsection{Hyperparameter optimization}
+\label{sec:hpo}
+You have been doing hyperparameter optimization since lesson 1; today we look at how a search chooses its next trial, and how it spends a budget.
+
+\subsubsection{Grid and random: where do 16 trials go?}
+\kicker{Goal \goal{3}{6} \textperiodcentered{} notebook 3.3}
+Grid search and random search are not really algorithms: they know nothing about the trials before. A grid of 16 trials over two hyperparameters tries four values of each (figure~\ref{fig:grid-random}). Random search draws its 16 trials instead of listing them, so every trial tries a new value on both axes: sixteen values of each. When only one of the two hyperparameters matters, and the good region is small, random search has a much better chance of landing in it.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/grid-random.png}
+\caption{Sixteen trials as a grid and drawn at random (after Bergstra and Bengio, 2012).}
+\label{fig:grid-random}
+\end{figure}
+
+\subsubsection{TPE: the next trial goes where earlier trials did well}
+\kicker{Goal \goal{3}{6} \textperiodcentered{} notebook 3.3}
+TPE does learn from the trials so far (figure~\ref{fig:tpe}). It splits them into the good ones and the rest, and draws the next trial where the good ones lie. The first trials are spread out; the later ones gather in the good region. Random search never looks back.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson3/tpe.png}
+\caption{TPE draws the next trial where the good trials so far lie.}
+\label{fig:tpe}
+\end{figure}
+
+\subsubsection{Evolutionary search: keep the best, breed from them}
+\kicker{Goal \goal{3}{6} \textperiodcentered{} notebook 3.3}
+An evolutionary search, also called population search or a genetic algorithm, holds on to good candidates (figure~\ref{fig:population}). From each generation it keeps the best trials and breeds the next generation from them, with small changes, so the population moves towards the good region. In Optuna this is the \texttt{NSGAIISampler}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson3/population.png}
+\caption{Three generations: each one is bred from the best of the one before.}
+\label{fig:population}
+\end{figure}
+
+\subsubsection{Every additional hyperparameter multiplies the search space}
+\kicker{Goal \goal{3}{7} \textperiodcentered{} notebook 3.3}
+With three values per hyperparameter, every new hyperparameter triples the number of combinations (figure~\ref{fig:space-grows}). With a budget of 27 trials, you can try every combination of three hyperparameters; with six there are 729, and you try one in 27. The space grows exponentially, and your budget stays where it was.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson3/space-grows.png}
+\caption{With three values each, every new hyperparameter triples the combinations; the budget stays at 27 trials.}
+\label{fig:space-grows}
+\end{figure}
+
+You cannot beat this with a search algorithm alone. With TPE or an evolutionary search you can improve something, but with 27 trials in a space that size the chance is still large that you miss the best spot. The only way to deal with it is a mix of thinking hard and combining things, and that is why I put so much weight on insight in this course. You cannot test every kernel; understand what a kernel does. Understand what a state is, what a router is. Then you can reason about which routes are probably promising, and from that insight make combinations. Often you start with a grid: a wide sweep over the space with few epochs, to see roughly what seems to work and in which region of FLOPs, how many parameters you should be thinking of. Then you zoom in on the promising corner with TPE or another algorithm. If you see the models overfit, you know from the scaling laws that you may need more data. Scaling laws, insight, search algorithms and thinking about your budget, together: that gives you a reasonable chance of finding something. Even so, you would rather not have too many hyperparameters, because it gets out of hand fast.
+
+There is a whole field about this, the design of experiments: first a broad estimate, then continue with what looks promising. You always run the risk of shooting down a good design by accident; that is why insight and intuition matter. Sometimes you are sure something must work, and then you have to dig into why it does not. Too little data, perhaps? There are strategies we know work fairly well, and that helps. And it is important to know which knob you are turning: overfitting means too little data or too many parameters.
+
+\subsubsection{Successive halving}
+\kicker{Goal \goal{3}{7} \textperiodcentered{} notebook 3.3}
+Another way to spend a budget is successive halving (figure~\ref{fig:halving}). Say your budget is 63 epochs: you have an hour, or two, or a day, and in that time you can run 63 epochs. You can spread them over 7 experiments of 9 epochs each, but then you test only 7 things. Successive halving starts many trials, and stops the ones that do not look promising early. Here 27 trials start and run one epoch; the best 9 go on to epoch 3; the best 3 go on to epoch 9. That is still 63 epochs in total, but you have explored the space far more widely. Combine it with a search algorithm such as TPE, and you make even better use of the limited budget you have.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/halving.png}
+\caption{27 trials start and 3 reach epoch 9, for the same 63 epochs as 7 trials of 9.}
+\label{fig:halving}
+\end{figure}
+
+\subsubsection{The pitfall: a slow starter is stopped}
+\kicker{Goal \goal{3}{7} \textperiodcentered{} notebook 3.3}
+It has a drawback (figure~\ref{fig:slow-starter}). What if one trial starts slowly and would have ended highest? It is stopped at epoch 3. You never know for sure; it is always a risk. But you can reason about it, especially with large models. If my model has ten times as many weights, I expect it to need longer before it shows what it can do. If you do not understand that, you may shoot down every large model early, while it just needed more training time. So it is smarter to first reason about what you see: what is my scaling law, how much data can I get, can I get more? Sometimes data is not the problem at all: an energy company with a million customers, each measured a hundred times a second, has as much data as you want. Then you can work out the ratio between data and parameters, and predict, for example, that doubling the data asks for ten times the training but gives better results without overfitting. And if your data is limited and you are already overfitting, you know there is no point in training larger models, because they will overfit even more, unless you get more data.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson3/slow-starter.png}
+\caption{A trial that starts slowly is stopped at epoch 3, however high it would have ended.}
+\label{fig:slow-starter}
+\end{figure}
+
+That is what makes machine learning hard: you have to combine all of these to make a decision. The data, your budget in compute, the architectures, all the choices you have, how you weigh them, and how you research them.
+
+\subsubsection{Gradually decrease the learning rate}
+\kicker{Goal \goal{3}{8} \textperiodcentered{} notebook 3.3}
+The last thing to play with is the learning rate (figure~\ref{fig:lr-valley}). With a high learning rate the model changes its parameters in such coarse steps that it never reaches the bottom of the valley: it jumps over it. With a learning rate that starts coarse and gets smaller and smaller, the search gets finer as it goes, and it can find the best parameters in the end. Start coarse, so you are fast at the beginning; at some point make it smaller, to fine-tune the weights.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/lr-valley.png}
+\caption{Left: the same learning rate every step bounces across the valley. Right: a learning rate that shrinks reaches the bottom.}
+\label{fig:lr-valley}
+\end{figure}
+
+There are many versions of this, and a constant learning rate is seldom a good idea. You can set steps by hand: the first 10 epochs $0.1$, then a hundredth, then a thousandth. You can let it fall by a formula, such as exponential or cosine. And you can automate it with a scheduler that watches the loss: if the loss has not gone down for 10 epochs, divide the learning rate by 2. Then the model trains, gets a bit stuck, the learning rate drops, it searches deeper, gets stuck again. That is useful when training takes long and you don't want to sit next to it.
+
+\subsubsection{Don't confuse the two schedulers}
+\kicker{Goal \goal{3}{8} \textperiodcentered{} notebook 3.3}
+Both are called a scheduler, and they are very different things (figure~\ref{fig:schedule-or-race}). A learning rate scheduler works inside one training: it lowers the learning rate from epoch to epoch. A trial scheduler such as ASHA, which Optuna calls a pruner, works across trials: it compares them, tests some briefly and others long, and stops whole trials.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/schedule-or-race.png}
+\caption{A learning rate scheduler lowers the learning rate inside one training; a trial scheduler stops whole trials.}
+\label{fig:schedule-or-race}
+\end{figure}
+
+\inshort Grid search knows nothing, random search draws instead of listing, TPE learns from earlier trials, and a population holds on to good candidates. The search space grows exponentially with every hyperparameter while the budget stays the same, so no algorithm saves you from thinking: a coarse scan first, then zoom in. Successive halving gives many trials a short run and only the best a long one, at the risk of stopping a slow starter. A learning rate scheduler starts coarse and ends fine, within one training.
+
+% ─────────────────────────────────────────────
+\subsection{Pareto fronts}
+\label{sec:pareto}
+
+\subsubsection{We want our models to be fast ánd accurate}
+\kicker{Goal \goal{3}{9} \textperiodcentered{} exercise 3.5}
+You often want two things at once. What you have probably focused on so far, because everyone does, is the highest accuracy. But you also want, for example, as few calculations per image as possible: one as high as possible, the other as low as possible. You can turn up the accuracy, but then you need ten times the data and ten times the compute, the model computes for a week, and more data is hard to get. Or you say: I want a fast model. Look at the model in figure~\ref{fig:pareto-beaten}. Whatever your preference, more accurate or less compute, there is a model that is better on both: cheaper and higher. So it is always silly to choose this model.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson3/pareto-beaten.png}
+\caption{Every model in the shaded box is cheaper and more accurate than this one.}
+\label{fig:pareto-beaten}
+\end{figure}
+
+\subsubsection{The Pareto front}
+\kicker{Goals \goal{3}{9}, \goal{3}{10} \textperiodcentered{} exercise 3.5}
+For some models there is no better one (figure~\ref{fig:pareto-front}). No model is faster at the same accuracy, and no model is more accurate at the same compute. Those models you cannot improve on, and together they are the \emph{Pareto front}: a model is on it when no other model is at least as good on both and better on one. Everything under the front is suboptimal: you could have chosen a more accurate model, or a faster one, or both. Along the front you have to choose. The term comes from economics, after Vilfredo Pareto.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{lesson3/pareto-front.png}
+\caption{Nothing beats a model on the front on both measures; along the front you choose.}
+\label{fig:pareto-front}
+\end{figure}
+
+People often say about a model on the left of the front: but it is worse. Yes, but hold on: it is a very fast model. Language models are the same. A small, cheap model is very good at some tasks; it does not score highest on every benchmark, but for some things it is excellent. Going up to the larger models of the same family, you gain accuracy, but you pay for the compute, and the compute goes up by orders of magnitude. So you choose a point along the front, and that always comes up: when you choose a model in your organisation, you can always say ``give me more budget, more GPUs and more data, and I will make a better model''. That does not stop, unless the accuracy is already where it needs to be. Or unless it is not in the data, like the S heartbeat: then it does not matter how good your model gets. And once you know where on the front you want to be, you also know roughly how many FLOPs it takes to get that accuracy.
+
+\inshort A model is on the Pareto front when no other model is at least as good on every measure and better on one. Asking for ``the best trial'' without a second measure is an incomplete question: the front shows what every step in accuracy costs, and where you choose along it depends on what you need.
+
+% ─────────────────────────────────────────────
+\subsection{Your study: the image mix}
+\label{sec:l3-study}
+
+\subsubsection{A diverse dataset}
+\label{sec:mix7}
+\kicker{Goal \goal{3}{12} \textperiodcentered{} exercise 3.5}
+The exercise of this week works with the dataset of figure~\ref{fig:mix7}, published on Hugging Face as \texttt{pttrn-io/mix7-dinov2-base} and \texttt{pttrn-io/mix7-dinov2-small}: 164 thousand images in 321 classes. They are only vectors, but 164 thousand of them. Every image went once through a DINOv2 encoder, and the cache keeps two of its vectors: the CLS vector, the encoder's own summary that you used in lesson 1, and the mean of the vectors of its patches, a second summary. With the small encoder an image is $(2, 384)$, with the base encoder $(2, 768)$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/mix7.png}
+\caption{Seven datasets, 321 classes, 164 thousand training images; a subset caps the images per class.}
+\label{fig:mix7}
+\end{figure}
+
+For some of you this dataset will simply be too big to train on, and that is allowed: you may choose how much data you use. You can say: at most 250 images per class. Then the data shrinks and you have a much smaller dataset. But you understand what that costs, from the scaling laws: with less data, the accuracy goes down. That trade-off is what you investigate.
+
+\subsubsection{Using your compute budget}
+\kicker{Goal \goal{3}{13} \textperiodcentered{} exercise 3.5}
+Your hardware, whatever it is, and the time you want to invest, until next week, give you a budget in FLOPs (figure~\ref{fig:your-budget}). How do you divide it? You can spread it over many runs, and use search algorithms and successive halving smartly. You can spend it on parameters, or on data; turning the data down lowers your FLOPs too, but you pay for that somewhere. Remember Gopher and Chinchilla: many parameters on some data, or fewer parameters on more data, trained longer. You can scale the data down to 100 images per class, then 150, then 250, and see what more data does; at some point you will see the gain weaken, and then you need more parameters as well. Or you spend an hour on a search, choose one model, and train it longer. You can play with these three things.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/your-budget.png}
+\caption{The square is your budget: hardware $\times$ time $=$ FLOPs $=$ runs $\times$ parameters $\times$ data.}
+\label{fig:your-budget}
+\end{figure}
+
+You may also use the VM. It is not better hardware than most laptops: four cores, and for many of you your own machine is ten times faster. But you can easily let it train for ten hours. You log in to it over SSH from your laptop, start your experiments, disconnect, close your laptop on the train, and when you get home you log in again to see how far it got; \texttt{docs/setup/train-over-ssh.md} sets it up. Everyone has a budget of 150 compute hours, and the clock runs as long as the machine is on, whether it computes or not. What often goes wrong is that someone turns it on and forgets to turn it off: five days of that and the hours are gone. Only Stop on the website stops the clock; shutting it down from inside does not. It also switches itself off at nine in the evening, so if you want it to train through the night, start it after nine.
+
+\subsubsection{Find your own Pareto front}
+\kicker{Goals \goal{3}{9}, \goal{3}{11}, \goal{3}{12} \textperiodcentered{} exercise 3.5}
+So the assignment is explicitly not: get the highest accuracy (figure~\ref{fig:your-front}). That is easy: maximise the weights, maximise the data. I made the dataset challenging on purpose, so that there is enough data and you can scale it down however you want. The assignment is that you map your own Pareto front: which models are not worth it, and which train smarter? What is the lowest number of FLOPs that still gets a high accuracy? You give up a little accuracy, and you find an optimum.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson3/your-front.png}
+\caption{Your research covers a range of cost; your front is the best of it.}
+\label{fig:your-front}
+\end{figure}
+
+One model is not a front; you need at least three, at different FLOPs. You never know for sure whether another architecture would have done better, so it is an attempt to find a front, and that is fine. Everything we have covered so far is fair game. Notebook 3.2 has a router as an example: a router needs more data, but it is efficient in parameters. You can use kernels on this data. Maybe a linear model works best here; maybe a small head, maybe a deep model. Build on each other: that went well last time, and you may absolutely be inspired by each other's ideas, as long as you name your source. Look at a classmate's architecture and ask: can I do the same with fewer FLOPs? Does it get better with more data, or is it already at its limit? Does it need skip layers, more regularisation, a squeeze-excite?
+
+Why does this matter? At the province of Utrecht we built a self-supervised model, trained on a million aerial photos of the Netherlands; we meet that kind of model in lesson 5. People at the province label data, parking spaces, solar panels, trees, and we fine-tune the model on it. But nobody likes labelling: pointing out each of the 18 trees in an aerial photo by hand. So the question is: with 100 labelled photos, what accuracy do you get? About 80\%. Is that enough? For some things, such as estimating heat stress, it may be. We want 90\%: then you need about 500. And 95\%: then about 5,000. That is the kind of curve you want to map, so that someone can decide where on it to be.
+
+\subsubsection{After dinner: how I start on a problem}
+One of you asked after dinner how I go about it when I get a question. I am a data scientist, a client says: you know machine learning, I want machine learning. I do not start with a laptop. I spend the first hours of a problem talking to the client, and the first thing I want to understand is how a person would do it. Are there experts? If it is an X-ray, how does an expert see that you have a collapsed lung? An eye disease: how does the ophthalmologist see it? In your factory: what does the engineer look at? If the engineer says ``I read this dial, and if it is under the line it is broken'', it is super simple. If the engineer says ``I hear it in the vibration'', then I know I need sensors that measure vibration, and probably a few seconds of data is enough. From that understanding come assumptions about the structure of the data, and they give a direction: kernels, a recurrent model, a simple model, extra features.
+
+For the heartbeats: I need at least two or three beats, and my model needs an overview of them, otherwise it cannot find the early beat. Then I already know that a recurrent model will struggle with ten seconds: at 125 samples per second that is over a thousand steps, and a state that has to be dragged along for a thousand steps runs into the vanishing gradient, which starts somewhere around 100 to 200 steps. So I would treat it as an image, or as a series under kernels.
+
+Only after that do I think about size, and the first question is depth times width. A narrow, deep model, ten layers of 128 units, costs about $10 \times 128 \times 128 \approx 164$ thousand weights; two wide layers of 1024 cost about $2 \times 1024 \times 1024 \approx 2.1$ million: more than ten times as much (section~\ref{sec:l1-class}). What I want is a ballpark: how much model can I throw at this data before it overfits? So I make a search space that I am sure contains it: width from 16 to 512 units, depth from 1 to 10 layers. One layer of 16 units is certainly too little; ten layers of a thousand units, ten million parameters, would need millions of data points, so that is certainly too much. I would rather take the range a little too large than too small. I scan it roughly, sometimes with only 3 epochs: too short to finish, but enough to see that this corner is bad, that corner is bad, and here it is a little better. Then I zoom in with TPE. Once I know the ballpark for this data, I can scale: more parameters, then more data, or I overfit. Then I add the tricks: going deep means a skip, that one is mandatory. Only then do the details come, the learning rate, the activation, the optimizer, a kernel of 3 or 5: first the rough size, then the refinements.
+
+\subsubsection{A first design for the image mix}
+Now our situation. The input is a batch of $(2, 768)$ with the base encoder: 1,536 numbers per image. The output has to be 321 scores, so the model ends with a linear layer to 321, and you cannot do anything about that. That last layer is expensive: from 768 numbers it has $768 \times 321 \approx 247$ thousand weights. So the question is how to reduce the 1,536 numbers cheaply before the last layer. Four ideas came up.
+
+\begin{enumerate}
+\item \textbf{Take an average.} Average the two vectors into one of 768, and put one linear layer on it to 321. That is the simplest model there is, and it is a blunt way to lose half your numbers; it is a first point for your front, not the last one.
+\item \textbf{PCA.} From the data course: PCA reduces high-dimensional data to any number of dimensions you want, say 64. Notebook 3.2 does exactly that, and prints how much of the variance the 64 directions keep. On 64 numbers, depth is cheap: a block of two linear layers of $64 \times 64$ costs about 8 thousand weights, five of them about 41 thousand, and the last layer from 64 to 321 about 21 thousand.
+\item \textbf{Fold it and use a kernel.} From lesson 2: you can give any tensor another shape, for free. 1,536 numbers do not quite fill a square, so add zeros to 1,600 and fold them into a picture of $40 \times 40$, one channel. A $3 \times 3$ kernel with stride 2 turns it into $20 \times 20$, a second one into $10 \times 10$; a mean over each channel then leaves one number per channel, and a few linear layers with skips go on from there.
+\item \textbf{A router.} We have plenty of data, 164 thousand images from seven kinds of dataset, which is what a mixture of experts needs. Put a router in front of eight small experts: the model stores eight times the parameters but runs one expert per image, and the experts can specialise, one for the galaxies, one for the dishes.
+\end{enumerate}
+
+You can combine them: PCA, then a kernel, then a few linear layers for depth, with a router somewhere. There are too many concepts here for one week, so choose a few; or invent something else.
+
+The fold needs two remarks. The first is about cost. A kernel is cheap in parameters, but not in FLOPs: it reuses its weights at every position, so it does its multiplications at every position. The first kernel, from one channel to 100 channels, has $9 \times 100 = 900$ weights and computes them at $20 \times 20$ positions: about $0.7$ million FLOPs. The second kernel reads all 100 channels, so it has $9 \times 100 \times 100 = 90$ thousand weights, at $10 \times 10$ positions: about 18 million FLOPs. Together that is far more than the single linear layer of the first idea, which does about half a million. The FLOPs of a kernel are its weights times its positions, so on this budget the channels and the strides decide the cost: with 16 and then 32 channels the same two kernels cost about one million FLOPs. The second remark is about the bet. A kernel bets that neighbours belong together (section~\ref{sec:domain}). Folding adds neighbours and takes nothing away: every number is still there. But in an encoder's vector, number 17 has no more to do with number 18 than with number 500, so whether that bet pays here is a real question. The fold is cheap enough to test it.
+
+What would not make sense here is a state: 768 steps is long for a recurrent model, and there is no reason for an order in the numbers of a vector.
+
+So, once more: if you ask me how to get 98\% accuracy, throw a lot of weights at it, two or three wide linear layers, fine. But that is not the question. What I see many people do is test only at the expensive end, around a million or ten million parameters, and push one model there a little higher. That does not give you a front, and all those expensive models are of no use to you. The question is: can I build the same model with half the parameters? What do I get if I go a step up? This exercise simulates what happens when your boss says: we are not going to spend ten thousand euros on your model, can't you make a cheaper one? Then you do research, and you can say: I found tricks that save cost and energy, and it costs this much accuracy. And your boss can say: 90\% is fine; 99\% at ten times the money, we don't want that.
+
+\subsubsection{The learning goals}
+At the end of the lesson we went through the goals. Testing at equal parameters, with a control (\goal{3}{1}). The scaling laws: compute, data and parameters interact; there is room between them, as Gopher and Chinchilla show, but also a lower bound below which you overfit, so they grow together (\goal{3}{2}, \goal{3}{3}). What a highway and a mixture of experts are, that a sparse mixture uses only part of its parameters, which is why it is smart, and that you have to watch for router collapse (\goal{3}{4}, \goal{3}{5}). The four ways to search; I often use a grid first for a very coarse scan with few epochs, and then zoom in on the interesting corner with TPE (\goal{3}{6}). Successive halving, to spend the budget better (\goal{3}{7}). Learning rate schedulers, which matter most when you train longer, and so far we have mostly trained briefly (\goal{3}{8}). And the Pareto front, which is also the assignment of this week: not only the highest score, but your compute budget, used with the scaling laws in the back of your mind, comparing architectures at the same number of FLOPs (\goal{3}{9} to \goal{3}{13}).
+
+The notebooks: 3.1 is the scaling curves on Food-101, where the curves of figure~\ref{fig:law-curves} come from; 3.2 is the mixture of experts on the image mix, with the router of figure~\ref{fig:moe-split}; 3.3 is search on a budget, with TPE and successive halving; and 3.5 is the exercise, your own Pareto front within your budget.
 
 \end{document}
