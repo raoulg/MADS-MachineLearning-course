@@ -96,14 +96,14 @@ h3{font-size:21px;font-weight:500;line-height:1.2;margin:0}p{margin:0}
   <section id="tekst"><h2>Van tekst naar getallen</h2><div class="grid">
     <article class="card"><h3>1. Een alfabet en alle teksten</h3>
       <div class="formula large"><math aria-label="Sigma ster"><msup><mi>Σ</mi><mo>*</mo></msup></math></div>
-      <dl class="symbols"><dt>Σ</dt><dd>Een alfabet: de tekens die mogen voorkomen, zoals letters, cijfers, spaties en leestekens.</dd><dt>Σ*</dt><dd>Alle rijen van tekens uit Σ, van elke lengte, de lege rij ook: elke tekst die je kunt schrijven.</dd></dl>
+      <dl class="symbols"><dt>Σ</dt><dd>Een alfabet: de tekens die mogen voorkomen, zoals letters, cijfers, spaties en leestekens. Klein voorbeeld: Σ = {a, b}. Groter: Σ = {a, b, …, z, A, …, Z, 0, …, 9, spatie, punt, komma, …}.</dd><dt>Σ*</dt><dd>Alle rijen van tekens uit Σ, van elke lengte, de lege rij ook: elke tekst die je kunt schrijven. Met Σ = {a, b}: “”, a, b, aa, ab, ba, bb, aaa, … Met alle letters: aaaa, aaaab, aaaac, zzzzz, hallo, “We granted certiorari”. De meeste rijen zijn geen woord, maar ze horen er allemaal bij.</dd></dl>
     </article>
     <article class="card"><h3>2. Een rij van L tokens</h3>
       <div class="formula large"><math aria-label="V tot de macht L"><msup><mi>V</mi><mi>L</mi></msup></math></div>
       <dl class="symbols"><dt>V</dt><dd>De vocabulary van een tokenizer: een vaste lijst tokens (bge: 30.522 subtokens).</dd><dt>V<sup>L</sup></dt><dd>Een rij van <i>L</i> tokens uit die lijst.</dd></dl>
     </article>
     <article class="card wide"><h3>3. Van tekst naar tensor</h3>
-      <div class="formula large"><math aria-label="Sigma ster gaat via f naar V tot de macht L, via g naar N tot de macht L, via h nul naar R tot de macht L maal D"><msup><mi>Σ</mi><mo>*</mo></msup><mover><mo>→</mo><mi>f</mi></mover><msup><mi>V</mi><mi>L</mi></msup><mover><mo>→</mo><mi>g</mi></mover><msup><mi>ℕ</mi><mi>L</mi></msup><mover><mo>→</mo><msub><mi>h</mi><mn>0</mn></msub></mover><msup><mi>ℝ</mi><mrow><mi>L</mi><mo>×</mo><mi>D</mi></mrow></msup></math></div>
+      <div class="formula"><math aria-label="f van Sigma ster naar V tot de macht L"><mi>f</mi><mo>:</mo><msup><mi>Σ</mi><mo>*</mo></msup><mo>→</mo><msup><mi>V</mi><mi>L</mi></msup></math></div><div class="formula"><math aria-label="g van V tot de macht L naar N tot de macht L"><mi>g</mi><mo>:</mo><msup><mi>V</mi><mi>L</mi></msup><mo>→</mo><msup><mi>ℕ</mi><mi>L</mi></msup></math></div><div class="formula"><math aria-label="h nul van N tot de macht L naar R tot de macht L maal D"><msub><mi>h</mi><mn>0</mn></msub><mo>:</mo><msup><mi>ℕ</mi><mi>L</mi></msup><mo>→</mo><msup><mi>ℝ</mi><mrow><mi>L</mi><mo>×</mo><mi>D</mi></mrow></msup></math></div>
       <p><i>f</i> knipt een tekst in tokens, <i>g</i> geeft elk token zijn id (een getal uit ℕ), en <i>h</i><sub>0</sub> zoekt bij elk id een rij van <i>D</i> getallen op in de embedding-tabel.</p>
       <p class="reference">Zie <a href="leerdoelen/les4.html#g4-1">leerdoel 4.1 · tokens en het context window</a>.</p>
     </article>
