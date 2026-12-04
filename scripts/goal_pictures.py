@@ -1142,7 +1142,7 @@ PICTURES["4.1"] = g
 
 # 4.7 retrieve with vectors and the cosine, then rerank the top with both texts in one window
 g = t(14, 30, "1 · retrieve", "l")
-for y, name in ((40, "39.056 chunks"), (70, "vraag")):
+for y, name in ((40, "chunks"), (70, "vraag")):
     g += box(14, y, 84, 22, name, "g", BG, "c") + arrow(100, y + 11, 114, y + 11)
     g += box(118, y, 66, 22, "encoder", "p", PT, "c") + arrow(186, y + 11, 200, y + 11)
 g += "".join(
