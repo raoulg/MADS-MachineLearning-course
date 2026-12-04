@@ -28,12 +28,13 @@
     ...(page === 'recap' ? [['goals', 'index.html#lessons', 'Leerdoelen']] : []),
     ['exercise', 'huiswerk/your-study.html', 'Methodology'],
     ['example', 'huiswerk/lesson1-class-rehearsal.html', 'Class example'],
+    ['reading', 'leeswijzer.html', 'Leeswijzer'],
     ['notation', 'notatie.html', 'Notatie'],
     ['recap', 'dav-recap.html', 'DAV-recap'],
   ];
   const current = id => id === page && id !== 'goals' && id !== 'slides' ? ' aria-current="page"' : '';
   const cross = crossLinks.map(([id, href, label]) => `<a href="${base}${href}"${current(id)}>${label}</a>`).join('');
-  const brandLabel = { recap: 'DAV-recap', notation: 'notatie', start: 'start', exercise: 'methodology', goals: `les ${lesson}`, slides: `slides les ${lesson}` }[page] || '';
+  const brandLabel = { recap: 'DAV-recap', notation: 'notatie', reading: 'leeswijzer', start: 'start', exercise: 'methodology', goals: `les ${lesson}`, slides: `slides les ${lesson}` }[page] || '';
   mount.outerHTML = `<header class="course-bar"><a class="skip" href="#top">Sla navigatie over</a><div class="inner">
     <div class="row"><span class="tools"><a class="repo" href="https://github.com/raoulg/MADS-MachineLearning-course" aria-label="MADS-ML repository op GitHub">${github}</a>
     <button class="theme-toggle" type="button" aria-label="Zet donker thema aan" data-mode="light">${sun}${moon}<span>Donker</span></button></span>

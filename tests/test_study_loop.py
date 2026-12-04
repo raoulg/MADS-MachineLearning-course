@@ -1,5 +1,5 @@
 """The loop figure of the page students read draws the nine steps in both layouts, and a
-notebook draws it from that page, whichever of its addresses the notebook names. Each
+notebook draws it from that page. Each
 lesson's block on that page opens with "Your research" and three prompts of its own lesson."""
 
 import importlib.util
@@ -20,17 +20,8 @@ def plotting():
     return module
 
 
-@pytest.mark.parametrize(
-    "page",
-    [
-        "huiswerk/your-study.html",
-        "your-study.html",
-        "lesson1-your-study.html",
-        "lesson2-your-study.html",
-    ],
-)
-def test_every_address_of_the_page_draws_the_nine_steps(plotting, page: str) -> None:
-    figure = plotting.study_loop(page).data
+def test_the_page_draws_the_nine_steps(plotting) -> None:
+    figure = plotting.study_loop().data
     for step in range(1, 10):
         assert (
             f'href="{plotting.PAGES_URL}huiswerk/your-study.html#step-{step}"' in figure

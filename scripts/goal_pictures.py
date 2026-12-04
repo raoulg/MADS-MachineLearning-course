@@ -1,15 +1,16 @@
-"""The learning goals of a lesson as a page with one picture per goal.
+"""Draws the picture of a learning goal into its card on the goals page.
 
-Reads the goals from pages/leerdoelen/les<N>.md and writes
-pages/leerdoelen/les<N>.html, which GitHub Pages publishes. Each goal is a card
-with its code, a short title, one inline SVG and the goal text, and has the anchor
-#g<N>-<k> so a slide or notebook can link to one picture.
+The page pages/leerdoelen/les<N>.html holds each goal as a card with the anchor
+#g<N>-<k>: its code, its title, one inline SVG and the goal text. Title and text are
+written in the page itself. This script draws the SVG, so every picture follows the same
+visual grammar, and puts it into the card of its goal; the rest of the page stays as it is.
 
-    uv run scripts/goal_pictures.py --lesson 2
+    uv run scripts/goal_pictures.py 4.7 4.8      # these goals
+    uv run scripts/goal_pictures.py --lesson 4   # every goal of lesson 4
 
 The visual grammar: an axis is a row of cells; petrol is the data (a tensor and its axes),
 vermilion is the operation acting on it. PICTURES holds the drawing of each goal, in a
-400 x 230 viewBox; a lesson is added by adding its goals there.
+400 x 230 viewBox. A new goal gets its card in the page first, then its drawing here.
 """
 
 import argparse
@@ -96,11 +97,10 @@ def box(
     )
 
 
-PICTURES: dict[str, tuple[str, str]] = {}
+PICTURES: dict[str, str] = {}
 
 # 2.1 skip
 PICTURES["2.1"] = (
-    "Skip: de route eromheen",
     t(20, 118, "(B, D)", "m")
     + arrow(72, 114, 128, 114)
     + box(132, 92, 110, 44, "blok", "p")
@@ -111,7 +111,7 @@ PICTURES["2.1"] = (
     + t(356, 118, "(B, D)", "m")
     + path("M 100 114 C 100 40, 308 40, 308 96", "v", 2.5)
     + t(204, 48, "skip", "l v", "middle")
-    + t(204, 178, "optellen: de shape blijft gelijk", "c", "middle"),
+    + t(204, 178, "optellen: de shape blijft gelijk", "c", "middle")
 )
 
 # 2.2 kernel
@@ -137,7 +137,7 @@ g += f'<rect x="{gx + s - 3}" y="{gy + s - 3}" width="{3 * s + 6}" height="{3 * 
 g += t(gx, gy - 12, "beeld  (B, C, H, W)", "m") + t(
     200, 208, "lokaal scannen: één operatie, twee ranks", "c", "middle"
 )
-PICTURES["2.2"] = ("Kernel: lokaal scannen", g)
+PICTURES["2.2"] = g
 
 # 2.3 downsampling
 s = 20
@@ -157,7 +157,7 @@ for i, (a, b, n, c) in enumerate(rows):
         g += f'<rect x="{x0 + k * w}" y="{y}" width="{w}" height="{s}" fill="{VT if c == "v" else PT}" stroke="{col}" stroke-width="1.5"/>'
     g += t(x0 + 8 * s + 14, y + 14, f"{n} posities" if n > 1 else "1 vector", "m")
 g += arrow(x0 + 4 * s, 54, x0 + 4 * s, 78)
-PICTURES["2.3"] = ("Downsampling: minder posities", g)
+PICTURES["2.3"] = g
 
 # 2.4 receptive field
 s = 22
@@ -174,7 +174,7 @@ g += (
     + t(330, 110, "ziet 3", "l v")
     + t(200, 205, "dieper = groter receptive field", "c", "middle")
 )
-PICTURES["2.4"] = ("Receptive field groeit", g)
+PICTURES["2.4"] = g
 
 # 2.5 state
 g = ""
@@ -196,7 +196,7 @@ for i in range(5):
 g += t(20, 180, "wat er nog over is van x1", "c") + t(
     200, 208, "context loopt mee, stap voor stap", "c", "middle"
 )
-PICTURES["2.5"] = ("State: context meedragen", g)
+PICTURES["2.5"] = g
 
 # 2.6 gate
 g = ""
@@ -217,7 +217,7 @@ g += (
     + t(190, 24, "gate", "l v", "middle")
     + t(200, 208, "een geleerde vermenigvuldiger tussen 0 en 1", "c", "middle")
 )
-PICTURES["2.6"] = ("Gate: wat gaat door", g)
+PICTURES["2.6"] = g
 
 # 2.7 inductive bias
 g = ""
@@ -241,7 +241,7 @@ g += f'<path d="M 292 96 q 11 -30 22 0 t 22 0 t 22 0 t 22 0" fill="none" stroke=
 g += t(200, 190, "elke bouwsteen is een weddenschap over de data", "c", "middle") + t(
     200, 208, "hij wint alleen als de data zo in elkaar zit", "c", "middle"
 )
-PICTURES["2.7"] = ("Inductive bias: een weddenschap", g)
+PICTURES["2.7"] = g
 
 # 2.8 1D vs 2D
 s = 20
@@ -269,7 +269,7 @@ g += (
     + f'<rect x="382" y="{gy + 36}" width="12" height="12" fill="{PT}" stroke="{P}"/>'
 )
 g += t(200, 208, "zelfde data, andere buren voor de kernel", "c", "middle")
-PICTURES["2.8"] = ("1D of 2D: een keuze", g)
+PICTURES["2.8"] = g
 
 # 2.9 encoder or train it yourself
 g = (
@@ -301,7 +301,7 @@ g += (
     f'<rect x="20" y="200" width="12" height="12" fill="{PT}" stroke="{P}" stroke-width="2"/>'
     + t(38, 211, "iemand anders trainde dit", "c")
 )
-PICTURES["2.9"] = ("Encoder gebruiken of zelf trainen", g)
+PICTURES["2.9"] = g
 
 # 2.10 design script -> atlas
 code = [
@@ -334,7 +334,7 @@ g += (
     + t(392, 150, "(B,2C)", "n v", "end")
 )
 g += t(200, 226, "één getypeerde stap per blok; atlas tekent de flow", "c", "middle")
-PICTURES["2.10"] = ("Design script, gelezen in atlas", g)
+PICTURES["2.10"] = g
 
 # 2.11 design and defend
 nodes = [
@@ -359,7 +359,7 @@ g += (
 g += f'<rect x="220" y="206" width="12" height="12" fill="{BG}" stroke="{RULE}"/>' + t(
     238, 217, "samen met de agent", "c"
 )
-PICTURES["2.11"] = ("Ontwerpen en verdedigen", g)
+PICTURES["2.11"] = g
 
 # 2.12 class
 g = ""
@@ -382,7 +382,12 @@ g += path("M 323 140 C 323 200, 110 200, 50 164", "v", 2.5) + t(
 g += t(20, 22, "13 studenten", "c") + t(
     200, 222, "publiceren → bekijken → voortbouwen", "c", "middle"
 )
-PICTURES["2.12"] = ("Werken als klas", g)
+PICTURES["2.12"] = g
+
+# 2.13 parallel routes, merged with or without a gate
+PICTURES["2.13"] = (
+    """<text x="18" y="118" class="m" text-anchor="start">x</text><path d="M34 114 H56 V66 H92" fill="none" stroke="#1d5a73" stroke-width="3" marker-end="url(#ag)"/><rect x="96" y="48" width="104" height="36" fill="#f3cdbf" stroke="#c43a14" stroke-width="2"/><text x="148" y="71" class="l" text-anchor="middle">blok</text><line x1="200" y1="66" x2="246" y2="66" stroke="#1d5a73" stroke-width="3"/><path d="M56 114 V162 H246" fill="none" stroke="#1d5a73" stroke-width="3" stroke-dasharray="6 4"/><circle cx="254" cy="66" r="7" fill="#c43a14"/><text x="254" y="52" class="m v" text-anchor="middle">Γ</text><circle cx="254" cy="162" r="7" fill="#c43a14"/><text x="254" y="184" class="m v" text-anchor="middle">1 − Γ</text><line x1="261" y1="70" x2="306" y2="104" stroke="#1d5a73" stroke-width="3" marker-end="url(#ag)"/><line x1="261" y1="158" x2="306" y2="124" stroke="#1d5a73" stroke-width="3" marker-end="url(#ag)"/><circle cx="318" cy="114" r="13" fill="#f4f1ec" stroke="#1d5a73" stroke-width="2"/><text x="318" y="119" class="l" text-anchor="middle">+</text><line x1="331" y1="114" x2="372" y2="114" stroke="#1d5a73" stroke-width="3" marker-end="url(#ag)"/><text x="380" y="118" class="m" text-anchor="start">y</text><text x="200" y="216" class="c" text-anchor="middle">skip: Γ vast op 1 · highway, GRU: Γ geleerd</text>"""
+)
 
 
 def dot(x: float, y: float, r: float = 5, fill: str = PT, stroke: str = P) -> str:
@@ -429,142 +434,72 @@ g += (
 g += t(200, 200, "een as van lengte 1 kost niets:", "c", "middle") + t(
     200, 218, "(H, W) = (1, H, W)", "m v", "middle"
 )
-PICTURES["1.1"] = ("Vector, matrix, tensor", g)
+PICTURES["1.1"] = g
 
 # 1.2 shape and meaning
-g = ""
-for gx, label, sub in (
-    (30, "(3, 1, 4)", "3 items, elk 1 vector"),
-    (230, "(1, 3, 4)", "1 item in 3 chunks"),
-):
-    for r in range(3):
-        g += row(gx, 60 + r * 26, 4, 26)
-    g += t(gx, 46, label, "m") + t(gx + 52, 162, sub, "l v", "middle")
-for r in range(3):
-    g += f'<rect x="26" y="{57 + r * 26}" width="112" height="24" rx="3" fill="none" stroke="{V}" stroke-width="2"/>'
-g += f'<rect x="225" y="55" width="114" height="88" rx="3" fill="none" stroke="{V}" stroke-width="2"/>'
-g += t(
-    200,
-    205,
-    "zelfde getallen: de plek van de 1 zegt wat het is",
-    "c",
-    "middle",
+PICTURES["1.2"] = (
+    """<rect x="30" y="60" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="56" y="60" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="82" y="60" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="108" y="60" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="30" y="86" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="56" y="86" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="82" y="86" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="108" y="86" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="30" y="112" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="56" y="112" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="82" y="112" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="108" y="112" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><text x="30" y="46" class="m" text-anchor="start">(3, 1, 4)</text><text x="82" y="162" class="l v" text-anchor="middle">3 items, elk 1 vector</text><rect x="230" y="60" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="256" y="60" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="282" y="60" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="308" y="60" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="230" y="86" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="256" y="86" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="282" y="86" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="308" y="86" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="230" y="112" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="256" y="112" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="282" y="112" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="308" y="112" width="26" height="26" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><text x="230" y="46" class="m" text-anchor="start">(1, 3, 4)</text><text x="282" y="162" class="l v" text-anchor="middle">1 item</text><rect x="26" y="57" width="112" height="24" rx="3" fill="none" stroke="#c43a14" stroke-width="2"/><rect x="26" y="83" width="112" height="24" rx="3" fill="none" stroke="#c43a14" stroke-width="2"/><rect x="26" y="109" width="112" height="24" rx="3" fill="none" stroke="#c43a14" stroke-width="2"/><rect x="225" y="55" width="114" height="88" rx="3" fill="none" stroke="#c43a14" stroke-width="2"/><text x="200" y="205" class="c" text-anchor="middle">zelfde getallen, andere betekenis van de assen</text>"""
 )
-PICTURES["1.2"] = ("Shape is niet betekenis", g)
 
 # 1.3 the encoder has ordered the space
-g = ""
-for x, y in ((70, 70), (95, 55), (100, 90), (125, 72), (82, 100)):
-    g += dot(x, y)
-for x, y in ((270, 130), (300, 115), (305, 150), (330, 135), (285, 158)):
-    g += f'<rect x="{x - 5}" y="{y - 5}" width="10" height="10" fill="{BG}" stroke="{P}" stroke-width="1.5"/>'
-g += dot(150, 100, 7, VT, V) + t(150, 126, "nieuw", "l v", "middle")
-g += (
-    line("M 144 96 L 130 76", V, 2)
-    + t(96, 34, "klasse A", "m", "middle")
-    + t(304, 96, "klasse B", "m", "middle")
+PICTURES["1.3"] = (
+    """<circle cx="70" cy="70" r="5" fill="#c9dde4" stroke="#1d5a73" stroke-width="1.5"/><circle cx="95" cy="55" r="5" fill="#c9dde4" stroke="#1d5a73" stroke-width="1.5"/><circle cx="100" cy="90" r="5" fill="#c9dde4" stroke="#1d5a73" stroke-width="1.5"/><circle cx="125" cy="72" r="5" fill="#c9dde4" stroke="#1d5a73" stroke-width="1.5"/><circle cx="82" cy="100" r="5" fill="#c9dde4" stroke="#1d5a73" stroke-width="1.5"/><rect x="265" y="125" width="10" height="10" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="295" y="110" width="10" height="10" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="300" y="145" width="10" height="10" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="325" y="130" width="10" height="10" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><rect x="280" y="153" width="10" height="10" fill="#f4f1ec" stroke="#1d5a73" stroke-width="1.5"/><circle cx="150" cy="100" r="7" fill="#f3cdbf" stroke="#c43a14" stroke-width="1.5"/><text x="150" y="126" class="l v" text-anchor="middle">nieuw</text><text x="96" y="34" class="m" text-anchor="middle">klasse A</text><text x="304" y="96" class="m" text-anchor="middle">klasse B</text><text x="200" y="205" class="c" text-anchor="middle">de dichtste buur geeft het label, zonder training</text>"""
 )
-g += t(200, 205, "de dichtste buur geeft het label, zonder training", "c", "middle")
-PICTURES["1.3"] = ("De ruimte is al geordend", g)
 
 # 1.4 embed once, train many heads
-g = box(20, 60, 120, 70, "encoder", "p", PT) + t(80, 150, "1× duur", "l p", "middle")
-g += (
-    arrow(142, 95, 176, 95)
-    + box(180, 72, 70, 46, "cache", "p")
-    + arrow(252, 95, 286, 95)
+PICTURES["1.4"] = (
+    """<rect x="20" y="60" width="120" height="70" fill="#c9dde4" stroke="#1d5a73" stroke-width="2"/><text x="80.0" y="99.5" class="l" text-anchor="middle">encoder</text><text x="80" y="150" class="l p" text-anchor="middle">1× veel FLOPs</text><line x1="142" y1="95" x2="176" y2="95" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/><rect x="180" y="72" width="70" height="46" fill="#f4f1ec" stroke="#1d5a73" stroke-width="2"/><text x="215.0" y="99.5" class="l" text-anchor="middle">cache</text><line x1="252" y1="95" x2="286" y2="95" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/><rect x="292" y="64" width="62" height="30" fill="#f3cdbf" stroke="#c43a14" stroke-width="2"/><rect x="300" y="72" width="62" height="30" fill="#f3cdbf" stroke="#c43a14" stroke-width="2"/><rect x="308" y="80" width="62" height="30" fill="#f3cdbf" stroke="#c43a14" stroke-width="2"/><rect x="316" y="88" width="62" height="30" fill="#f3cdbf" stroke="#c43a14" stroke-width="2"/><rect x="324" y="96" width="62" height="30" fill="#f3cdbf" stroke="#c43a14" stroke-width="2"/><text x="355" y="118" class="l" text-anchor="middle">head</text><text x="325" y="150" class="l v" text-anchor="middle">100× weinig FLOPs</text><text x="200" y="205" class="c" text-anchor="middle">een search vermenigvuldigt alleen de head</text>"""
 )
-for i in range(5):
-    g += f'<rect x="{292 + i * 8}" y="{64 + i * 8}" width="62" height="30" fill="{VT}" stroke="{V}" stroke-width="2"/>'
-g += t(355, 118, "head", "l", "middle") + t(338, 150, "100× goedkoop", "l v", "middle")
-g += t(200, 205, "een search vermenigvuldigt alleen de head", "c", "middle")
-PICTURES["1.4"] = ("Eén keer duur, daarna goedkoop", g)
 
 # 1.5 the encoder moves the score, the head barely
-g = (
-    t(20, 72, "andere encoder", "l p")
-    + f'<rect x="150" y="56" width="170" height="24" fill="{PT}" stroke="{P}" stroke-width="1.5"/>'
+PICTURES["1.5"] = (
+    """<text x="20" y="72" class="l p" text-anchor="start">andere encoder</text><rect x="150" y="56" width="170" height="24" fill="#c9dde4" stroke="#1d5a73" stroke-width="1.5"/><text x="20" y="122" class="l v" text-anchor="start">andere head</text><rect x="150" y="106" width="16" height="24" fill="#f3cdbf" stroke="#c43a14" stroke-width="1.5"/><text x="200" y="162" class="c" text-anchor="middle">verschil in impact</text><text x="200" y="205" class="c" text-anchor="middle">besteed je tijd waar de score beweegt</text>"""
 )
-g += t(328, 73, "tot 14", "m")
-g += (
-    t(20, 122, "andere head", "l v")
-    + f'<rect x="150" y="106" width="16" height="24" fill="{VT}" stroke="{V}" stroke-width="1.5"/>'
-)
-g += t(174, 123, "zelden meer dan 1", "m")
-g += line("M 150 44 L 150 142", MUT, 1) + t(
-    150, 162, "verschil in accuracy op DTD, in punten", "c"
-)
-g += t(200, 205, "besteed je tijd waar de score beweegt", "c", "middle")
-PICTURES["1.5"] = ("De encoder beslist", g)
 
 # 1.6 linear collapse and the nonlinearity
-g = t(20, 40, "zonder activatie", "l p")
-for i in range(3):
-    g += box(20 + i * 62, 52, 54, 28, "W", "p")
-    if i < 2:
-        g += arrow(75 + i * 62, 66, 81 + i * 62, 66)
-g += (
-    t(214, 71, "=", "big", "middle")
-    + box(232, 52, 54, 28, "W", "p")
-    + line("M 310 82 L 380 50")
+PICTURES["1.6"] = (
+    """<text x="20" y="38" class="l p">zonder nonlineariteit</text><text x="20" y="84" class="big">f₁ ∘ f₂ ∘ f₃ = f₄</text><path d="M 210 84 L 300 50" fill="none" stroke="#1d5a73" stroke-width="2"/><text x="20" y="128" class="l v">met nonlineariteit</text><text x="20" y="168" class="big">f₁ ∘ σ ∘ f₂</text><path d="M 210 176 L 232 152 L 254 169 L 276 140 L 298 158" fill="none" stroke="#c43a14" stroke-width="2"/><text x="145" y="200" class="l p">f</text><text x="168" y="200" class="c">lineair</text><text x="145" y="220" class="l v">σ</text><text x="168" y="220" class="c">nonlineair</text>"""
 )
-g += t(20, 124, "met activatie", "l v")
-for i in range(3):
-    g += box(20 + i * 62, 136, 54, 28, "σ(W)", "v")
-    if i < 2:
-        g += arrow(75 + i * 62, 150, 81 + i * 62, 150)
-g += arrow(200, 150, 300, 150) + line(
-    "M 310 164 L 328 140 L 346 158 L 362 132 L 380 150", V
-)
-g += t(
-    200, 205, "elke unit voegt een knik toe: meer units, meer capaciteit", "c", "middle"
-)
-PICTURES["1.6"] = ("Zonder nonlinearity geen diepte", g)
 
 # 1.7 one training step
-nodes = [
-    (200, 36, "batch", "p"),
-    (330, 104, "voorspel", "p"),
-    (200, 172, "loss", "p"),
-    (76, 104, "gradient descent", "v"),
-]
-g = "".join(
-    box(x - 60, y - 16, 120, 32, lab, c, VT if c == "v" else BG)
-    for x, y, lab, c in nodes
+PICTURES["1.7"] = (
+    """<rect x="16" y="16" width="86" height="32" fill="#f4f1ec" stroke="#1d5a73" stroke-width="2"/><text x="59" y="36.5" class="l" text-anchor="middle">data</text><line x1="104" y1="30" x2="136" y2="30" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/><rect x="140" y="20" width="120" height="32" fill="#f4f1ec" stroke="#1d5a73" stroke-width="2"/><text x="200.0" y="40.5" class="l" text-anchor="middle">batch</text><rect x="270" y="88" width="120" height="32" fill="#f4f1ec" stroke="#1d5a73" stroke-width="2"/><text x="330.0" y="108.5" class="l" text-anchor="middle">predict</text><rect x="140" y="156" width="120" height="32" fill="#f4f1ec" stroke="#1d5a73" stroke-width="2"/><text x="200.0" y="176.5" class="l" text-anchor="middle">loss</text><rect x="16" y="88" width="120" height="32" fill="#f3cdbf" stroke="#c43a14" stroke-width="2"/><text x="76.0" y="108.5" class="l" text-anchor="middle">gradient descent</text><path d="M 262 42 Q 322 52 330 86" fill="none" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/><path d="M 330 122 Q 322 162 262 170" fill="none" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/><path d="M 138 170 Q 84 160 76 122" fill="none" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/><path d="M 76 86 Q 84 50 138 46" fill="none" stroke="#c43a14" stroke-width="2.5" marker-end="url(#av)"/><text x="204" y="100" class="c" text-anchor="middle">gradient: richting</text><text x="204" y="118" class="c" text-anchor="middle">optimizer: hoe ver</text><text x="200" y="216" class="c" text-anchor="middle">elke stap haalt een nieuwe batch op</text>"""
 )
-g += (
-    path("M 262 42 Q 322 52 330 86")
-    + path("M 330 122 Q 322 162 262 170")
-    + path("M 138 170 Q 84 160 76 122")
-)
-g += path("M 76 86 Q 84 48 138 40", "v", 2.5)
-g += t(204, 100, "gradient: richting", "c", "middle") + t(
-    204, 118, "optimizer: hoe ver", "c", "middle"
-)
-g += t(200, 216, "de hele lus is één stap, steeds opnieuw", "c", "middle")
-PICTURES["1.7"] = ("Eén trainingsstap: de hele lus", g)
 
 # 1.8 loss and metric
-g = (
-    box(20, 40, 80, 36, "loss", "v", VT)
-    + arrow(102, 58, 150, 58)
-    + line("M 160 44 C 190 100, 220 20, 250 70", V)
-)
-g += arrow(262, 58, 296, 58) + t(302, 62, "optimizer", "l")
-g += t(160, 96, "glad: differentieerbaar", "c")
-g += box(20, 124, 80, 36, "metric", "p", PT) + arrow(102, 142, 150, 142)
-g += (
-    dot(166, 142)
-    + dot(244, 142, 5, BG, P)
-    + line("M 174 142 L 236 142", P, 2, "4 3")
-    + t(166, 126, "echt", "c", "middle")
-    + t(244, 126, "voorspeld", "c", "middle")
-    + arrow(262, 142, 296, 142)
-    + t(302, 146, "jij", "l")
-)
-g += t(160, 180, "een afstand die je kunt lezen: MAPE 4 %", "c")
-g += t(200, 216, "twee getallen, twee lezers", "c", "middle")
-PICTURES["1.8"] = ("Loss is geen metric", g)
+PICTURES["1.8"] = """
+  <rect x="20" y="40" width="80" height="36" fill="#f3cdbf" stroke="#c43a14" stroke-width="2"/>
+  <text x="60" y="62.5" font-size="14" font-weight="500" text-anchor="middle">loss</text>
+  <line x1="102" y1="58" x2="150" y2="58" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/>
+  <path d="M 160 44 C 190 100, 220 20, 250 70" fill="none" stroke="#c43a14" stroke-width="2"/>
+  <line x1="262" y1="58" x2="296" y2="58" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/>
+  <text x="302" y="62" font-size="14" font-weight="500">optimizer</text>
+  <text x="160" y="96" font-size="14" fill="#5a544d">glad: differentieerbaar</text>
+  <rect x="20" y="132" width="80" height="36" fill="#c9dde4" stroke="#1d5a73" stroke-width="2"/>
+  <text x="60" y="154.5" font-size="14" font-weight="500" text-anchor="middle">metric</text>
+  <line x1="102" y1="150" x2="146" y2="150" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/>
+  <defs><clipPath id="metric-map-clip"><rect x="151" y="112" width="135" height="76"/></clipPath></defs>
+  <rect x="151" y="112" width="135" height="76" fill="#edf0ea" stroke="#cfc7bb"/>
+  <g clip-path="url(#metric-map-clip)">
+    <g transform="translate(146 91) scale(.36 .48)" fill="none" stroke="#aabbb5" stroke-width="2.2">
+            <path d="M 13 108 C 24 66 75 40 122 50 C 163 57 176 84 201 83 C 225 82 235 53 286 48 C 337 42 375 66 389 105 C 405 149 367 187 324 194 C 272 202 242 179 200 178 C 157 177 136 201 88 192 C 39 183 0 151 13 108 Z"/>
+            <path d="M 39 110 C 48 79 84 63 121 69 C 155 75 168 105 198 105 C 228 104 240 70 285 68 C 323 64 352 82 363 108 C 375 140 345 169 313 174 C 271 181 243 155 201 156 C 157 157 139 180 97 173 C 59 167 29 144 39 110 Z"/>
+            <path d="M 64 111 C 73 87 101 79 127 86 C 153 93 168 118 156 142 C 145 166 113 168 89 154 C 69 144 56 130 64 111 Z"/>
+            <path d="M 86 112 C 94 97 111 94 127 99 C 143 105 149 122 140 138 C 132 151 111 153 97 143 C 83 134 80 125 86 112 Z"/>
+            <path d="M 253 103 C 263 82 289 79 313 85 C 341 92 350 112 339 137 C 329 159 297 164 273 152 C 249 140 242 122 253 103 Z"/>
+            <path d="M 274 105 C 283 92 301 92 316 98 C 333 105 337 119 327 135 C 318 149 298 150 284 141 C 269 132 266 117 274 105 Z"/>
+          </g>
+  </g>
+  <path d="M 182 167 L 252 135" fill="none" stroke="#edf0ea" stroke-width="5"/>
+  <path d="M 182 167 L 252 135" fill="none" stroke="#1d5a73" stroke-width="2" stroke-dasharray="4 3"/>
+  <circle cx="182" cy="167" r="4.5" fill="#1d5a73" stroke="#edf0ea" stroke-width="1.5"/>
+  <circle cx="252" cy="135" r="4.5" fill="#edf0ea" stroke="#1d5a73" stroke-width="2"/>
+  <text x="170" y="183" font-size="11" fill="#1d5a73">echt</text>
+  <text x="252" y="124" font-size="11" fill="#1d5a73" text-anchor="middle">voorspeld</text>
+  <line x1="291" y1="150" x2="309" y2="150" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/>
+  <text x="316" y="154" font-size="14" font-weight="500">jij</text>
+  <text x="200" y="216" font-size="14" fill="#5a544d" text-anchor="middle">human readable: MAPE 4%</text>
+"""
 
 # 1.9 overfitting
 g = line("M 50 30 L 50 160 L 370 160", MUT, 1) + t(210, 180, "epochs", "c", "middle")
@@ -576,7 +511,7 @@ g += line("M 205 30 L 205 160", MUT, 1, "4 4") + t(
     205, 24, "vanaf hier overfit", "c", "middle"
 )
 g += t(200, 212, "regularisatie helpt alleen als de head het plafond is", "c", "middle")
-PICTURES["1.9"] = ("Waar train en valid uiteengaan", g)
+PICTURES["1.9"] = g
 
 
 # 1.10 when a difference is a result
@@ -603,7 +538,7 @@ g += line("M 200 24 L 200 172", RULE, 1)
 g += t(
     200, 205, "de marge moet groter zijn dan de spreiding tussen runs", "c", "middle"
 )
-PICTURES["1.10"] = ("Ruis of resultaat", g)
+PICTURES["1.10"] = g
 
 # 1.11 kinds of learning problems
 g = ""
@@ -637,36 +572,32 @@ g += "".join(
     for x, y in ((250, 142), (262, 152), (246, 156), (320, 140), (334, 150), (322, 158))
 )
 g += t(200, 222, "wat je data je geeft, bepaalt het soort probleem", "c", "middle")
-PICTURES["1.11"] = ("Vier soorten leerproblemen", g)
+PICTURES["1.11"] = g
 
 # 1.12 an architecture as a chain of shapes
-g = (
-    t(14, 68, "(B, 384)", "n v")
-    + arrow(66, 64, 86, 64)
-    + box(90, 50, 70, 28, "tak A", "p")
-)
-g += (
-    t(14, 138, "(B, 512)", "n v")
-    + arrow(66, 134, 86, 134)
-    + box(90, 120, 70, 28, "tak B", "p")
-)
-g += (
-    path("M 162 64 L 204 92")
-    + path("M 162 134 L 204 106")
-    + box(208, 84, 64, 30, "concat", "p")
-)
-g += (
-    arrow(274, 99, 308, 99)
-    + box(312, 84, 50, 30, "head", "v", VT)
-    + t(337, 136, "(B, K)", "n v", "middle")
-)
-g += (
-    t(184, 58, "(B, H)", "n v", "middle")
-    + t(184, 150, "(B, H)", "n v", "middle")
-    + t(291, 76, "(B, 2H)", "n v", "middle")
-)
-g += t(200, 205, "op elke pijl de shape, vóórdat er code draait", "c", "middle")
-PICTURES["1.12"] = ("Compositie lezen", g)
+PICTURES["1.12"] = """
+  <text x="20" y="25" class="m">losse functies</text>
+  <text x="300" y="25" class="m" text-anchor="middle">compositie</text>
+  <path d="M 218 18 L 218 200" fill="none" stroke="#cfc7bb"/>
+  <text x="20" y="72" font-family="JetBrains Mono,monospace" font-size="13" fill="#1d5a73">f₁: ℝ<tspan baseline-shift="super" font-size="9">B×S×D</tspan> → ℝ<tspan baseline-shift="super" font-size="9">B×D</tspan></text>
+  <text x="20" y="128" font-family="JetBrains Mono,monospace" font-size="13" fill="#1d5a73">f₂: ℝ<tspan baseline-shift="super" font-size="9">B×D</tspan> → ℝ<tspan baseline-shift="super" font-size="9">B×D</tspan></text>
+  <text x="20" y="184" font-family="JetBrains Mono,monospace" font-size="13" fill="#1d5a73">f₃: ℝ<tspan baseline-shift="super" font-size="9">B×D</tspan> → ℝ<tspan baseline-shift="super" font-size="9">B×2</tspan></text>
+  <text x="330" y="48" class="m v">(B, S, D)</text>
+  <line x1="300" y1="45" x2="300" y2="51" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/>
+  <rect x="240" y="55" width="120" height="27" fill="#f3cdbf" stroke="#c43a14" stroke-width="2"/>
+  <text x="300" y="73" class="l" text-anchor="middle">f₁: aggregate</text>
+  <line x1="300" y1="84" x2="300" y2="96" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/>
+  <text x="330" y="97" class="m v">(B, D)</text>
+  <rect x="240" y="110" width="120" height="27" fill="#f3cdbf" stroke="#c43a14" stroke-width="2"/>
+  <text x="300" y="128" class="l" text-anchor="middle">f₂: transform</text>
+  <line x1="300" y1="139" x2="300" y2="151" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/>
+  <text x="330" y="152" class="m v">(B, D)</text>
+  <rect x="240" y="165" width="120" height="27" fill="#f3cdbf" stroke="#c43a14" stroke-width="2"/>
+  <text x="300" y="183" class="l" text-anchor="middle">f₃: classify</text>
+  <line x1="300" y1="194" x2="300" y2="204" stroke="#5a544d" stroke-width="1.5" marker-end="url(#ag)"/>
+  <text x="330" y="208" class="m v">(B, 2)</text>
+  <text x="20" y="219" class="l v">f₃ ∘ f₂ ∘ f₁</text>
+"""
 
 # 1.13 the baseline comes first
 g = line("M 30 110 L 370 110", MUT, 1) + t(30, 130, "score", "c")
@@ -679,7 +610,7 @@ g += t(190, 140, "± tussen runs", "m", "middle")
 g += f'<rect x="236" y="94" width="120" height="32" fill="none" stroke="{V}" stroke-width="2" stroke-dasharray="5 4"/>'
 g += t(296, 84, "je search", "l v", "middle") + t(296, 146, "pas daarna", "m", "middle")
 g += t(200, 205, "zonder vergelijkingspunt zegt een score niets", "c", "middle")
-PICTURES["1.13"] = ("Eerst de baseline", g)
+PICTURES["1.13"] = g
 
 # 1.14 draw the search space: every axis with its options, one trial picks one of each
 g = ""
@@ -717,9 +648,9 @@ g += t(
     "c",
     "middle",
 )
-PICTURES["1.14"] = ("De zoekruimte tekenen", g)
+PICTURES["1.14"] = g
 
-PICTURES["1.15"] = ("Publiceren en voortbouwen", PICTURES["2.12"][1])
+PICTURES["1.15"] = PICTURES["2.12"]
 
 
 # 3.1 a model with a gate beside a smaller baseline, then beside a control with as many weights
@@ -740,7 +671,7 @@ g += line("M 20 112 L 380 112", RULE, 1)
 g += t(20, 134, "met control", "l p")
 g += l3_bar(144, 120, True, "met gate") + l3_bar(170, 120, False, "control")
 g += t(380, 204, "verschil: alleen de gate", "c v", "end")
-PICTURES["3.1"] = ("Testen bij gelijke parameters", g)
+PICTURES["3.1"] = g
 
 
 # 3.2 three scaling laws: straight lines on log-log axes, the slope read as "10x more gives"
@@ -765,7 +696,7 @@ g = t(18, 28, "test loss (log)", "n")
 g += l3_law(30, "compute", "PF-days", "10× → loss ×0.89", True)
 g += l3_law(160, "dataset size", "tokens", "10× → loss ×0.80", False)
 g += l3_law(290, "parameters", "non-embedding", "10× → loss ×0.84", False)
-PICTURES["3.2"] = ("Scaling laws", g)
+PICTURES["3.2"] = g
 
 # 3.3 data needed against weights on log axes: 8x the weights asks about 5x the data
 g = line("M 60 26 L 60 170 L 370 170", MUT, 1)
@@ -778,7 +709,7 @@ g += dot(110, 135, 6, BG, P) + dot(210, 61, 6, VT, V)
 g += arrow(116, 135, 204, 135, "v", 2) + t(172, 152, "8× parameters", "n v", "middle")
 g += arrow(210, 135, 210, 69, "v", 2) + t(218, 104, "~5× data", "n v")
 g += t(200, 212, "groter model: meer data, maar minder dan evenredig", "c", "middle")
-PICTURES["3.3"] = ("Parameters en data groeien samen", g)
+PICTURES["3.3"] = g
 
 
 # 3.4 a highway and a mixture of experts: the gate weighs routes that are added again
@@ -816,7 +747,7 @@ g += path("M 84 182 L 84 212 L 116 212") + box(120, 203, 56, 18, "router", "v", 
 g += path("M 178 212 L 208 212 L 208 200", "v", 1.5) + t(214, 214, "(B, 3)", "n v")
 g += t(276, 214, "g1 + g2 + g3 = 1", "n v")
 g += l3_plus(262, 154) + arrow(273, 154, 318, 154) + t(322, 158, "(B, D)", "n")
-PICTURES["3.4"] = ("Een gate in highway en MoE", g)
+PICTURES["3.4"] = g
 
 # 3.5 four experts with weights, one used per input, and the load per expert
 g = t(37, 80, "input", "m", "middle") + cell(26, 89, 22, VT, V)
@@ -842,7 +773,7 @@ for x0, hs, lab, cls in (
         g += f'<rect x="{x0 + i * 18}" y="{150 - h}" width="12" height="{h}" fill="{VT if hot else PT}" stroke="{V if hot else P}" stroke-width="1.5"/>'
     for k, word in enumerate(lab.split()):
         g += t(x0 + 33, 168 + k * 16, word, cls, "middle")
-PICTURES["3.5"] = ("MoE gebruikt maar een deel van de parameters", g)
+PICTURES["3.5"] = g
 
 # 3.6 where grid, random, TPE and a population put their trials
 L3_RANDOM = [
@@ -896,7 +827,7 @@ for k, (name, sub) in enumerate(
     )
 g += arrow(30, 182, 370, 182)
 g += t(200, 205, "elke stap onthoudt meer van eerdere trials", "c", "middle")
-PICTURES["3.6"] = ("Verschillende zoekalgoritmes", g)
+PICTURES["3.6"] = g
 
 # 3.7 a race over epochs: trials stop at rungs, and combinations per axis against a budget
 g = t(110, 32, "afvalrace", "l v", "middle")
@@ -918,7 +849,7 @@ for x, n, lab in ((240, 5, "1 as"), (290, 25, "2 assen"), (340, 125, "3 assen"))
     g += t(x + 15, 162, str(n), "n", "middle") + t(x + 15, 178, lab, "c", "middle")
 g += line("M 232 111 L 382 111", MUT, 1.5, "5 4") + t(232, 105, "budget", "c")
 g += t(200, 205, "veel trials kort, alleen de besten lang", "c", "middle")
-PICTURES["3.7"] = ("Gebruik competitie om je budget beter te benutten", g)
+PICTURES["3.7"] = g
 
 
 # 3.8 the learning rate per epoch within one training, and the steps it makes in a valley
@@ -953,7 +884,7 @@ for (x1, y1), (x2, y2) in itertools.pairwise(hops):
         1.5,
     )
 g += t(200, 205, "binnen één training; een afvalrace stopt hele trials", "c", "middle")
-PICTURES["3.8"] = ("Learning rate schedulers", g)
+PICTURES["3.8"] = g
 
 # 3.9 trials by FLOPs per image and score, the Pareto front, and the region one front point beats
 g = line("M 50 30 L 50 170 L 370 170", MUT, 1) + t(46, 22, "score", "c")
@@ -979,7 +910,7 @@ g += t(150, 62, "Pareto front", "l v", "end") + t(
 )
 g += t(210, 188, "FLOPs per image", "c", "middle")
 g += t(200, 210, "elk punt op het front is een afweging", "c", "middle")
-PICTURES["3.9"] = ("Tradeoffs afwegen", g)
+PICTURES["3.9"] = g
 
 # 3.10 loss against weights with run-to-run spread: the smaller model is nearly as good
 g = line("M 50 30 L 50 160 L 370 160", MUT, 1) + t(56, 38, "loss", "c")
@@ -995,7 +926,7 @@ g += t(210, 146, "4× sneller", "n v", "middle") + t(
     330, 146, "laagste loss", "n", "middle"
 )
 g += t(200, 200, "binnen de spreiding even goed: kies het kleine model", "c", "middle")
-PICTURES["3.10"] = ("Meer dan de hoogste score", g)
+PICTURES["3.10"] = g
 
 # 3.11 loss against weights for an architecture and its control: two effects apart
 g = line("M 50 30 L 50 160 L 370 160", MUT, 1) + t(56, 38, "loss", "c")
@@ -1011,7 +942,7 @@ g += arrow(240, 98, 310, 113, "p", 2) + t(250, 90, "schaal", "n p")
 g += t(
     200, 205, "zoek over parameters, vergelijk bij gelijke parameters", "c", "middle"
 )
-PICTURES["3.11"] = ("Scaling in je zoekruimte", g)
+PICTURES["3.11"] = g
 
 # 3.12 a study of one's own and its control of equal compute, published to the runs-repo,
 # read and built on by the class
@@ -1030,7 +961,7 @@ for i, h in enumerate((22, 34, 16, 40, 28)):
 g += path("M 338 124 L 338 160 L 70 160 L 70 124", "v", 2.5)
 g += t(204, 182, "bouw voort, noem je bron", "l v", "middle")
 g += t(200, 212, "wat leverde het op, bij evenveel FLOPs?", "c", "middle")
-PICTURES["3.12"] = ("Je eigen studie naar scaling, als klas", g)
+PICTURES["3.12"] = g
 
 # 3.13 one budget of FLOPs as a square, spent three ways: a run is parameters wide and data
 # high, so small runs and one wide run, small runs and one tall run, or small runs only
@@ -1067,7 +998,7 @@ for xc, lines in (
         size, fill = (12, INK) if k == 0 else (11, MUT)
         g += f'<text x="{xc}" y="{168 + k * 14}" font-size="{size}" fill="{fill}" text-anchor="middle">{s}</text>'
 g += t(200, 222, "hetzelfde budget, anders besteed", "c", "middle")
-PICTURES["3.13"] = ("Je compute budget gebruiken", g)
+PICTURES["3.13"] = g
 
 # 4.2 attention: one output position as a weighted sum of all input positions
 s = 22
@@ -1083,7 +1014,7 @@ g += (
     + t(272, 166, "(B, L, D)", "m")
     + t(200, 212, "gewicht naar relevantie, niet naar afstand", "c", "middle")
 )
-PICTURES["4.2"] = ("Attention: een gewogen som van alle posities", g)
+PICTURES["4.2"] = g
 
 # 4.3 kernel, state and attention on the same axis; attention needs positions
 s = 22
@@ -1113,7 +1044,7 @@ g += t(304, 168, "+ positional", "c") + t(304, 184, "encoding", "c")
 g += t(
     200, 212, "zonder positional encoding kent attention geen volgorde", "c", "middle"
 )
-PICTURES["4.3"] = ("Kernel, state en attention op één as", g)
+PICTURES["4.3"] = g
 
 # 4.4 one step across any distance, and an L x L matrix of attention weights as the price
 g = t(94, 34, "winst", "l", "middle") + t(298, 34, "kosten", "l", "middle")
@@ -1129,7 +1060,7 @@ for gx, gy, n in ((222, 90, 4), (290, 50, 8)):
 g += t(242, 150, "L = 4", "m", "middle") + t(330, 150, "L = 8", "m", "middle")
 g += t(242, 168, "16", "m v", "middle") + t(330, 168, "64", "m v", "middle")
 g += t(200, 212, "dubbele lengte, vier keer zoveel rekenwerk", "c", "middle")
-PICTURES["4.4"] = ("Eén stap naar elke positie, kwadratisch rekenwerk", g)
+PICTURES["4.4"] = g
 
 # 4.5 one row of attention weights over five tokens and three padding positions at zero
 s = 26
@@ -1178,7 +1109,7 @@ g += "".join(t(240 + c * 22 + 11, 172, str(c + 1), "n", "middle") for c in range
 g += t(95, 192, "encoder: leest alles", "c", "middle")
 g += t(295, 192, "decoder: alleen wat ervoor kwam", "c", "middle")
 g += t(200, 216, "gemaskeerde posities krijgen gewicht nul", "c", "middle")
-PICTURES["4.5"] = ("Mask: padding en causal", g)
+PICTURES["4.5"] = g
 
 # 4.6 three heads weigh the same five tokens differently
 g = l4_tokens
@@ -1187,7 +1118,7 @@ for k, ws in enumerate(l4_heads):
     g += t(14, y + 17, f"head {k + 1}", "m") + l4_weights(y, ws)
 g += t(260, 105, "elke head", "c") + t(260, 123, "eigen parameters", "c")
 g += t(200, 210, "dezelfde tokens, drie keer anders gewogen", "c", "middle")
-PICTURES["4.6"] = ("Multi-head: meerdere gewogen sommen", g)
+PICTURES["4.6"] = g
 
 # 4.1 the same sentence as letter, subword and word tokens in a context window of 4 tokens
 l4_text = "de rechter verwierp het"
@@ -1207,18 +1138,23 @@ for y, name, toks in (
     g += t(14, y + 15.5, name, "l") + t(x0, y + 15.5, l4_text, "m")
     g += t(286, y + 15.5, f"{len(toks)} tokens", "m")
 g += t(200, 205, "hoeveel tekst past, hangt af van de tokenizer", "c", "middle")
-PICTURES["4.1"] = ("Tokens en het context window", g)
+PICTURES["4.1"] = g
 
 # 4.7 retrieve with vectors and the cosine, then rerank the top with both texts in one window
 g = t(14, 30, "1 · retrieve", "l")
-for y, name in ((40, "alle teksten"), (70, "vraag")):
+for y, name in ((40, "39.056 chunks"), (70, "vraag")):
     g += box(14, y, 84, 22, name, "g", BG, "c") + arrow(100, y + 11, 114, y + 11)
     g += box(118, y, 66, 22, "encoder", "p", PT, "c") + arrow(186, y + 11, 200, y + 11)
-    g += row(204, y + 4, 4, 12, {i: PT for i in range(4)})
+g += "".join(
+    f'<rect x="{204 + i * 12}" y="{36 + k * 6}" width="12" height="6" fill="{PT}" stroke="{P}" stroke-width="1"/>'
+    for k in range(5)
+    for i in range(4)
+)
+g += row(204, 74, 4, 12, {i: PT for i in range(4)})
 g += arrow(256, 51, 280, 60, "v") + arrow(256, 81, 280, 72, "v")
 g += box(284, 52, 44, 26, "cos", "v", VT, "c") + arrow(330, 65, 346, 65)
 g += t(350, 69, "top-k", "c")
-g += t(14, 114, "elke tekst één pass, in een cache; de cosine kiest uit duizenden", "c")
+g += t(14, 114, "de cache: (39.056, 1024), één pass per chunk, één keer", "c")
 g += line("M 14 126 L 386 126", RULE, 1)
 g += t(14, 148, "2 · rerank", "l v")
 g += box(14, 158, 150, 22, "vraag | tekst uit de top", "g", BG, "c")
@@ -1227,7 +1163,7 @@ g += box(188, 158, 76, 22, "reranker", "p", PT, "c") + arrow(266, 169, 284, 169)
 g += box(288, 158, 76, 22, "volgorde", "v", VT, "c")
 g += t(14, 200, "attention over beide teksten, één pass per paar", "c")
 g += t(200, 222, "alleen de top krijgt de dure pass", "c", "middle")
-PICTURES["4.7"] = ("Retrieve and rerank", g)
+PICTURES["4.7"] = g
 
 # 4.8 a long document cut into overlapping chunks becomes a (chunks, dim) matrix
 l4_starts = [14, 85, 156, 227, 298]
@@ -1249,7 +1185,7 @@ g += grid(240, 128, 5, 8, 9) + t(320, 155, "(5, dim)", "m")
 g += t(
     200, 205, "meer overlap: meer tokens; kleinere chunks: meer vectoren", "c", "middle"
 )
-PICTURES["4.8"] = ("Een lang document wordt (chunks, dim)", g)
+PICTURES["4.8"] = g
 
 # 4.9 padding rows at zero pull a plain mean towards the origin; a masked mean does not
 g = t(24, 40, "kort document", "c")
@@ -1269,7 +1205,7 @@ g += dot(290, 60) + t(299, 57, "1", "n") + dot(350, 110) + t(359, 107, "2", "n")
 g += dot(254, 140.8, 6, BG, V) + t(264, 146, "gewoon gemiddelde", "c")
 g += dot(320, 85, 6, VT, V) + t(330, 92, "masked", "l v")
 g += t(200, 212, "padding trekt het gemiddelde naar de oorsprong", "c", "middle")
-PICTURES["4.9"] = ("Padding verstoort een gewoon gemiddelde", g)
+PICTURES["4.9"] = g
 
 
 # 4.10 the pipeline from document to one vector, with the shape after every step
@@ -1288,7 +1224,7 @@ for k, (name, c, shape) in enumerate(l4_steps):
     if k < 4:
         g += arrow(94, y + 23, 94, y + 37)
 g += t(200, 214, "de shape na elke stap", "c", "middle")
-PICTURES["4.10"] = ("Van document naar één vector", g)
+PICTURES["4.10"] = g
 
 # 4.11 the same model three times: with both streams, and without each one
 g = t(130, 40, "embedding", "c", "middle") + t(190, 40, "feature", "c", "middle")
@@ -1316,7 +1252,7 @@ for k, (name, on, sc) in enumerate(
     ) + dot(sc, y, 5, VT if k == 0 else PT, V if k == 0 else P)
 g += t(310, 182, "spreiding tussen runs", "c", "middle")
 g += t(200, 208, "hetzelfde model, steeds zonder één stroom", "c", "middle")
-PICTURES["4.11"] = ("Wat draagt elke stroom bij?", g)
+PICTURES["4.11"] = g
 
 # 4.12 the class design puts attention over chunks; below it, few examples for most classes
 g = t(14, 32, "ontwerp", "c")
@@ -1331,7 +1267,7 @@ for i, h in enumerate((62, 50, 38, 24, 16, 11, 8, 6, 5, 4, 3, 3, 2)):
 g += line("M 14 186 L 300 186", MUT, 1)
 g += t(386, 150, "13 klassen,", "c", "end") + t(386, 168, "de meeste klein", "c", "end")
 g += t(200, 212, "lange documenten, weinig voorbeelden per klasse", "c", "middle")
-PICTURES["4.12"] = ("Een ontwerp voor de SCOTUS-uitspraken", g)
+PICTURES["4.12"] = g
 
 
 def l5_square(x: float, y: float, fill: str = PT, stroke: str = P, r: float = 6) -> str:
@@ -1354,7 +1290,7 @@ g += row(24, 140, 8, 22, {5: VT, 6: VT}) + t(24, 182, "dezelfde data, compleet",
 g += path("M 156 140 C 156 105, 364 120, 364 76", "v", 2.5)
 g += t(276, 134, "het doel", "l v")
 g += t(200, 210, "geen labels nodig: het doel komt uit de data", "c", "middle")
-PICTURES["5.1"] = ("Pretext task: het doel komt uit de data", g)
+PICTURES["5.1"] = g
 
 # 5.2 a funnel from input to a narrow latent and back, the loss closing on the input
 g = "".join(cell(80, 40 + i * 16, 16, PT) for i in range(8))
@@ -1368,7 +1304,7 @@ g += t(206, 80, "latent", "c", "middle")
 g += path("M 324 172 C 324 202, 88 202, 88 174", "v", 2.5)
 g += t(206, 188, "loss", "l v", "middle")
 g += t(200, 216, "de loss vergelijkt de uitvoer met de invoer", "c", "middle")
-PICTURES["5.2"] = ("Autoencoder: de invoer is het doel", g)
+PICTURES["5.2"] = g
 
 
 def raw(x: float, y: float, s: str, cls: str = "l", anchor: str = "start") -> str:
@@ -1409,7 +1345,7 @@ g += t(185, 76, "augmentatie", "c", "middle") + t(185, 172, "encoder", "c", "mid
 g += t(185, 108, "loss: komen beide routes", "c v", "middle")
 g += t(185, 124, "op dezelfde vector uit?", "c v", "middle")
 g += t(200, 212, "de vector van de ene view is het doel voor de andere", "c", "middle")
-PICTURES["5.3"] = ("Twee views van hetzelfde item", g)
+PICTURES["5.3"] = g
 
 # 5.4 one dataset, one augmentation that removes a property, and the space the encoder then learns
 l5_items = (
@@ -1457,7 +1393,7 @@ g += t(330, 166, "gegroepeerd op", "l v", "middle")
 g += t(330, 182, "wat overblijft", "l v", "middle")
 g += raw(140, 180, "g(\u03c6(x)) \u2248 g(x)", "big", "middle")
 g += t(200, 216, "wat \u03c6 weghaalt, staat niet meer in de vector", "c", "middle")
-PICTURES["5.4"] = ("Wat \u03c6 weghaalt, negeert de encoder", g)
+PICTURES["5.4"] = g
 
 # 5.5 the same square with a one-point space in the corner: every route agrees, nothing is learned
 ONE = ""
@@ -1471,7 +1407,7 @@ g += t(346, 148, "één", "c v") + t(346, 164, "punt", "c v")
 g += t(185, 108, "g geeft elk item dezelfde vector:", "c v", "middle")
 g += t(185, 124, "beide routes zijn altijd gelijk", "c v", "middle")
 g += t(200, 212, "loss laag, spreiding nul, niets geleerd", "c", "middle")
-PICTURES["5.5"] = ("Collapse: elk item dezelfde vector", g)
+PICTURES["5.5"] = g
 
 # 5.6 JEPA as the same square: mask instead of augmentation, a predictor, a target encoder
 g = node(60, 52, "x", "p", 56) + node(186, 52, "zichtbaar", "p", 92, "l")
@@ -1482,7 +1418,7 @@ g += arrow(234, 52, 296, 52) + t(265, 42, "g", "big", "middle")
 g += arrow(60, 72, 60, 130)
 g += arrow(330, 72, 330, 130) + t(342, 106, "h", "big")
 g += arrow(108, 152, 296, 152) + t(202, 142, "g′", "big", "middle")
-PICTURES["5.6"] = ("JEPA: voorspel de vector van het verborgen deel", g)
+PICTURES["5.6"] = g
 
 # 5.7 one patch grid: pooled it keeps what, with the patch axis it also keeps where
 g = t(68, 56, "patch tokens", "c", "middle")
@@ -1494,7 +1430,7 @@ g += arrow(116, 140, 266, 140) + t(190, 132, "patch-as blijft", "c", "middle")
 g += "".join(row(274, 114 + r * 13, 4, 13, {3: P} if r == 0 else {}) for r in range(4))
 g += t(300, 108, "(B, P, D)", "n", "middle") + t(386, 184, "weet ook waar", "c", "end")
 g += t(200, 212, "pooling middelt de plaats weg", "c", "middle")
-PICTURES["5.7"] = ("Pooling gooit de plaats weg", g)
+PICTURES["5.7"] = g
 
 # 5.8 a production line: unlabelled data and a pretext task make the encoder lesson 1 caches
 g = t(108, 52, "deze les", "l v", "middle") + t(302, 52, "les 1", "l p", "middle")
@@ -1505,7 +1441,7 @@ g += arrow(202, 90, 222, 90) + box(226, 70, 74, 40, "encoder", "p", PT)
 g += arrow(302, 90, 318, 90) + box(322, 70, 60, 40, "cache", "p")
 g += t(263, 130, "bevroren", "l p", "middle")
 g += t(200, 205, "de encoder van les 1 komt uit zo'n training", "c", "middle")
-PICTURES["5.8"] = ("De encoder van les 1 is zo getraind", g)
+PICTURES["5.8"] = g
 
 # 5.9 one dataset through three encoders into the same probe, three scores out
 g = box(16, 95, 52, 34, "data", "g")
@@ -1520,7 +1456,7 @@ for y, lab, w in (
 g += box(232, 35, 64, 154, "", "v", VT)
 g += t(264, 108, "linear", "l", "middle") + t(264, 126, "probe", "l", "middle")
 g += t(200, 214, "drie encoders, één linear probe, drie scores", "c", "middle")
-PICTURES["5.9"] = ("Encoders vergelijken met een linear probe", g)
+PICTURES["5.9"] = g
 
 # 5.10 a table of trials: the lowest loss is the collapsed one, the probe picks another
 g = f'<rect x="18" y="84" width="284" height="20" fill="{VT}"/>'
@@ -1543,7 +1479,7 @@ for i, (lo, sp, pr) in enumerate(
     )
 g += t(312, 98, "collapse", "c v") + t(312, 124, "gekozen", "l p")
 g += t(200, 200, "de laagste loss is hier de collapse: kies op de probe", "c", "middle")
-PICTURES["5.10"] = ("Collapse zien, zoeken op de probe", g)
+PICTURES["5.10"] = g
 
 
 def l6_rect(
@@ -1588,7 +1524,7 @@ g += line("M 210 176 q 15 -28 30 0 t 30 0", V, 2, "5 3")
 g += path("M 166 156 Q 210 136 252 156", "v")
 g += t(296, 180, "3 baseline", "l")
 g += t(150, 206, "seasonal naive: herhaal de vorige dag", "c", "middle")
-PICTURES["6.1"] = ("Eerst splitsen, dan windowen", g)
+PICTURES["6.1"] = g
 
 # 6.2 point forecast against a fan that crosses a threshold
 hist = "q 10 -20 20 0 t 20 0 t 20 0 t 20 0"
@@ -1607,7 +1543,7 @@ g += t(105, 182, "zegt niets over de grens", "c", "middle") + t(
     295, 182, "kans boven de grens: 8 %", "c v", "middle"
 )
 g += t(200, 210, "een vraag over een grens vraagt om een verdeling", "c", "middle")
-PICTURES["6.2"] = ("Een verdeling geeft de kans boven een grens", g)
+PICTURES["6.2"] = g
 
 # 6.3 stacked uncertainty against data: the epistemic layer shrinks, the aleatoric floor stays
 g = line("M 50 30 L 50 160 L 370 160", MUT, 1) + t(56, 28, "onzekerheid", "c")
@@ -1620,7 +1556,7 @@ g += t(210, 178, "meer data →", "c", "middle")
 g += t(
     200, 208, "meer data verkleint alleen de epistemische onzekerheid", "c", "middle"
 )
-PICTURES["6.3"] = ("Twee soorten onzekerheid", g)
+PICTURES["6.3"] = g
 
 # 6.4 two forecasts with the same middle: equal MAE, different CRPS
 g = line("M 130 34 L 130 170", RULE, 1, "4 3") + t(130, 28, "midden", "n", "middle")
@@ -1636,7 +1572,7 @@ for base, sig, h, lab, crps in (
     g += t(30, base - 22, lab, "c")
     g += t(262, base - 18, "MAE  0.5", "m") + t(262, base, f"CRPS {crps}", "m v")
 g += t(200, 208, "zelfde midden, zelfde MAE; de CRPS verschilt", "c", "middle")
-PICTURES["6.4"] = ("CRPS scoort de hele verdeling", g)
+PICTURES["6.4"] = g
 
 # 6.5 a Gaussian head forces a bell on skewed data, a quantile head reads the quantiles
 bars = [6, 22, 34, 30, 22, 15, 10, 7, 4, 2]
@@ -1653,7 +1589,7 @@ for base in (104, 196):
 g += line(l6_bell(271, 104, 32, 48, 2.6), V, 2.5)
 for x, q in ((233, "q10"), (266, "q50"), (319, "q90")):
     g += line(f"M {x} 196 L {x} 140", V, 2.5) + t(x, 134, q, "n v", "middle")
-PICTURES["6.5"] = ("Gaussian head en quantile head", g)
+PICTURES["6.5"] = g
 
 # 6.6 asked against reached coverage at every level, and one level as an example
 g = line("M 44 36 L 44 166 L 174 166", MUT, 1) + line(
@@ -1686,7 +1622,7 @@ g += t(300, 168, "6 bevatten de waarheid", "c v", "middle")
 g += t(
     200, 218, "onder de diagonaal: het model belooft meer dan het haalt", "c", "middle"
 )
-PICTURES["6.6"] = ("Kalibratie van onzekerheid", g)
+PICTURES["6.6"] = g
 
 # 6.7 split conformal: a quantile of held-out scores sets a threshold, the set size varies
 scores = [
@@ -1727,7 +1663,7 @@ for y, lab, members, size in (
 g += t(
     200, 200, "haalt de gekozen dekking, zolang test lijkt op kalibratie", "c", "middle"
 )
-PICTURES["6.7"] = ("Conformal prediction: een set met een garantie", g)
+PICTURES["6.7"] = g
 
 # 6.8 expected cost against threshold: the minimum lies far from 0.5
 g = line("M 50 30 L 50 150 L 350 150", MUT, 1) + t(54, 28, "verwachte kosten", "c")
@@ -1739,7 +1675,7 @@ g += t(200, 164, "0.5", "n", "middle") + t(200, 182, "standaard", "c", "middle")
 g += t(101, 164, "0.17", "n v", "middle") + t(101, 182, "beste", "l v", "middle")
 g += t(350, 164, "drempel →", "c", "end")
 g += t(200, 210, "lager dan 0.5: meer recall, minder precision", "c", "middle")
-PICTURES["6.8"] = ("De drempel kiezen bij ongelijke kosten", g)
+PICTURES["6.8"] = g
 
 # 6.9 two thresholds make three outcomes: no, refer, yes
 ps = [0.05, 0.12, 0.2, 0.3, 0.45, 0.5, 0.58, 0.8, 0.9, 0.95]
@@ -1761,7 +1697,7 @@ g += (
 g += box(42, 140, 80, 32, "nee", "p") + box(140, 140, 120, 32, "doorverwijzen", "v", VT)
 g += box(278, 140, 80, 32, "ja", "p")
 g += t(200, 206, "tussen de twee drempels: doorverwijzen", "c", "middle")
-PICTURES["6.9"] = ("Doorverwijzen als derde uitkomst", g)
+PICTURES["6.9"] = g
 
 # 6.10 a search over trunk and head, every trial scored in CRPS, the naive model as a line
 g = t(100, 44, "de search kiest", "c", "middle")
@@ -1776,7 +1712,7 @@ for i, w in enumerate((96, 78, 66, 52, 40)):
     g += l6_rect(232, 58 + i * 22, w, 14, VT if best else PT, V if best else P)
 g += t(224, 157, "laagste", "n v", "end")
 g += line("M 316 52 L 316 176", MUT, 1, "4 3") + t(316, 192, "naïef", "n", "middle")
-PICTURES["6.10"] = ("Zoeken naar een architectuur op CRPS", g)
+PICTURES["6.10"] = g
 
 # 6.11 calibrate on a set held apart, measure coverage on test, before and after on one plot
 s = 18
@@ -1802,7 +1738,7 @@ for n, before, after in (
 g += dot(228, 140, 4) + t(240, 145, "voor kalibreren", "c")
 g += dot(228, 164, 4, VT, V) + t(240, 169, "na kalibreren", "c v")
 g += t(222, 196, "diagonaal: dekking gehaald", "n")
-PICTURES["6.11"] = ("Kalibreren en de dekking controleren", g)
+PICTURES["6.11"] = g
 
 # 6.12 a cost matrix with refer as third action sets two thresholds on p
 cols = ("alarm", "verwijs", "niets")
@@ -1837,7 +1773,7 @@ g += t(300, 128, "p(ziek)", "n", "middle")
 g += t(72, 172, "niets", "c", "middle") + t(168, 172, "verwijs", "c v", "middle")
 g += t(296, 172, "alarm", "c", "middle")
 g += t(200, 204, "de drempels volgen uit de kosten", "c", "middle")
-PICTURES["6.12"] = ("Twee drempels kiezen op de hartslagen", g)
+PICTURES["6.12"] = g
 
 
 def l7_rect(
@@ -1863,7 +1799,7 @@ g += (
     + line("M 212 46 L 228 62 M 228 46 L 212 62", MUT, 2.5)
 )
 g += t(200, 205, "je verandert wat je meegeeft, niet de parameters", "c", "middle")
-PICTURES["7.1"] = ("Een generalist: zero-shot, zonder training", g)
+PICTURES["7.1"] = g
 
 # 7.2 head and generalist as two points on a score-by-cost plane
 g = line("M 60 30 L 60 170 L 376 170", MUT, 1) + t(20, 40, "score", "c")
@@ -1877,7 +1813,7 @@ g += t(95, 188, "bijna gratis", "m", "middle") + t(
     320, 188, "duur per item", "m", "middle"
 )
 g += t(200, 212, "twee assen: score en kosten per item", "c", "middle")
-PICTURES["7.2"] = ("Vergelijk op score en op kosten", g)
+PICTURES["7.2"] = g
 
 # 7.3 three outputs and what each is compared with: the label, a count of unreadable ones, own labels
 g = ""
@@ -1894,7 +1830,7 @@ for y, left, cls, mid, right in rows73:
         + arrow(264, y + 14, 286, y + 14)
         + t(292, y + 19, right, "c")
     )
-PICTURES["7.3"] = ("De uitvoer van een LLM beoordelen", g)
+PICTURES["7.3"] = g
 
 # 7.4 recall per class against a threshold sends each class to head or generalist
 g = ""
@@ -1918,7 +1854,7 @@ for i, (name, rec) in enumerate(classes74):
 g += line(f"M {thr} 22 L {thr} 182", V, 2, "5 4")
 g += t(110, 196, "recall", "c") + t(thr, 196, "drempel", "m v", "middle")
 g += t(200, 216, "klassen onder de drempel zijn voor de generalist", "c", "middle")
-PICTURES["7.4"] = ("Recall per klasse: wat kan de head aan?", g)
+PICTURES["7.4"] = g
 
 # 7.5 cascade: head, router with a threshold knob, easy cases stay, hard ones go on
 g = (
@@ -1946,7 +1882,7 @@ g += (
     + t(230, 174, "drempel", "l v", "middle")
 )
 g += t(200, 210, "de drempel bepaalt hoeveel naar de generalist gaat", "c", "middle")
-PICTURES["7.5"] = ("Cascade: de head, of door naar de generalist", g)
+PICTURES["7.5"] = g
 
 # 7.6 nearest labelled neighbours in the cache go to the generalist or straight to recall@k
 g = t(20, 34, "cache uit les 1", "l p")
@@ -1972,7 +1908,7 @@ g += (
     + t(296, 188, "zonder aanroep", "m", "middle")
 )
 g += t(200, 212, "retrieval meet je zonder de generalist aan te roepen", "c", "middle")
-PICTURES["7.6"] = ("Retrieval: de cache als geheugen", g)
+PICTURES["7.6"] = g
 
 # 7.7 score against cost: the router curve above random forwarding, at the budget
 g = line("M 50 26 L 50 176 L 376 176", MUT, 1) + t(56, 34, "score", "c")
@@ -1988,7 +1924,7 @@ g += dot(360, 60, 5, BG, P) + t(376, 40, "alleen generalist", "m", "end")
 g += line("M 150 176 L 150 116", RULE, 1, "4 3") + line("M 150 116 L 150 84", V, 3)
 g += dot(150, 81, 5, VT, V) + t(150, 194, "budget → drempel", "m v", "middle")
 g += t(200, 214, "het verschil: welke documenten de router doorstuurt", "c", "middle")
-PICTURES["7.7"] = ("Een cascade bouwen en de drempel kiezen", g)
+PICTURES["7.7"] = g
 
 # 7.8 score per number of retrieved neighbours, k = 0 being zero-shot
 g = line("M 50 30 L 50 170 L 376 170", MUT, 1) + t(56, 34, "score", "c")
@@ -2000,7 +1936,7 @@ g += t(80, 112, "zero-shot", "l p", "middle")
 g += line("M 90 130 L 370 130", RULE, 1, "4 3") + arrow(360, 128, 360, 84, "v", 2)
 g += t(354, 112, "winst", "l v", "end")
 g += t(200, 210, "aantal meegegeven buren (k)", "c", "middle")
-PICTURES["7.8"] = ("Meten wat retrieval oplevert", g)
+PICTURES["7.8"] = g
 
 # 7.9 published class runs of three kinds flow into one run that names its sources
 g = l7_rect(14, 22, 372, 70, BG, RULE, 1) + t(24, 40, "klas-runs op SCOTUS", "c")
@@ -2015,155 +1951,47 @@ g += box(110, 136, 180, 32, "jouw cascade", "v", VT) + t(
     200, 186, "builds_on: 3 bronnen", "m", "middle"
 )
 g += t(200, 212, "één ontwerp uit drie soorten runs van de klas", "c", "middle")
-PICTURES["7.9"] = ("Head, generalist en retrieval combineren", g)
+PICTURES["7.9"] = g
 
 
-def goals(block: str, lesson: int) -> list[tuple[str, str]]:
-    out = []
-    for paragraph in block.strip().split("\n\n"):
-        m = re.match(rf"({lesson}\.\d+) (.*)", " ".join(paragraph.split()))
-        if m:
-            out.append((m.group(1), m.group(2)))
-    return out
+def page_of(code: str) -> Path:
+    return ROOT / f"pages/leerdoelen/les{code.split('.')[0]}.html"
 
 
-def inline(text: str) -> str:
-    """Code spans, *emphasis*, and bare addresses as links that open in a new tab."""
-    coded = re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(text))
-    linked = re.sub(
-        r"(https?://[^\s<()]+[^\s<().,;:])",
-        r'<a href="\1" target="_blank" rel="noopener">\1</a>',
-        coded,
+def place(code: str) -> None:
+    """Replaces the SVG in the card of `code` with its drawing."""
+    if code not in PICTURES:
+        raise SystemExit(f"no drawing for {code}: add it to PICTURES")
+    page = page_of(code)
+    text = page.read_text(encoding="utf-8")
+    card = re.compile(
+        rf'(<article class="goal" id="g{code.replace(".", "-")}">.*?'
+        r'<svg viewBox="0 0 400 230"[^>]*>).*?(</svg>)',
+        re.DOTALL,
     )
-    return re.sub(r"\*([^*]+)\*", r"<em>\1</em>", linked)
-
-
-# What a picture leaves out of its goal, shown under the picture.
-NOT_SHOWN: dict[str, str] = {
-    "1.11": "de geschiedenis van AI",
-    "2.4": "wat downsampling met het receptive field doet, en kernels van verschillende grootte naast elkaar",
-    "2.5": "wat stap voor stap rekenen kost",
-    "2.11": "de metric die bij het probleem past",
-}
-
-
-def card(code: str, text: str) -> str:
-    title, svg = PICTURES[code]
-    note = (
-        f'\n  <p class="note">Let op: dit beeld toont niet {NOT_SHOWN[code]}.</p>'
-        if code in NOT_SHOWN
-        else ""
+    new, n = card.subn(
+        lambda m: m.group(1) + PICTURES[code] + m.group(2), text, count=1
     )
-    return f"""<article class="goal" id="g{code.replace(".", "-")}">
-  <header><span class="code">{code}</span><h3>{html.escape(title)}</h3></header>
-  <svg viewBox="0 0 400 230" role="img" aria-label="{html.escape(title)}">{svg}</svg>{note}
-  <p>{inline(text)}</p>
-</article>"""
-
-
-def marker(c: str, col: str) -> str:
-    return (
-        f'<marker id="a{c}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
-        f'markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="{col}"/></marker>'
-    )
-
-
-def build(lesson: int) -> Path:
-    md = (ROOT / f"pages/leerdoelen/les{lesson}.md").read_text(encoding="utf-8")
-    heading = re.match(r"# Les \d+ — (.*)", md)
-    if heading is None:
-        raise SystemExit(
-            f"les{lesson}.md does not start with '# Les {lesson} — <title>'"
-        )
-    title = html.escape(heading.group(1))
-    body = md.split("## De student begrijpt")[1].split("## Materiaal")[0]
-    und, can = (goals(block, lesson) for block in body.split("## De student kan"))
-    missing = [code for code, _ in und + can if code not in PICTURES]
-    if missing:
-        raise SystemExit(f"no picture for {', '.join(missing)}: add them to PICTURES")
-    n = len(und) + len(can)
-    understands = "\n".join(card(code, text) for code, text in und)
-    able = "\n".join(card(code, text) for code, text in can)
-    markers = marker("g", MUT) + marker("v", V) + marker("p", P)
-    page = f"""<!DOCTYPE html>
-<html lang="nl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MADS-ML · Les {lesson} · Leerdoelen in beeld</title>
-<meta name="description" content="De leerdoelen van les {lesson} van MADS-ML, elk met één beeld.">
-<style>
-:root{{color-scheme:light}}
-*{{box-sizing:border-box}}
-html,body{{margin:0;background:{BG};color:{INK}}}
-body{{font-family:Outfit,Arial,sans-serif;font-size:17px;line-height:1.45}}
-main{{max-width:1240px;margin:0 auto;padding:40px 16px 64px}}
-.kick{{font-family:'JetBrains Mono',monospace;font-size:13px;letter-spacing:2.4px;text-transform:uppercase;color:{P};margin:0 0 14px}}
-h1{{font-size:clamp(34px,6vw,60px);font-weight:500;line-height:1.05;letter-spacing:-1.2px;margin:0 0 16px}}
-h1 span{{color:{V}}}
-.lead{{max-width:720px;color:{MUT};margin:0 0 20px}}
-.legend{{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:15px;color:{MUT};margin:0 0 8px}}
-.reference{{font-size:14px;margin:10px 0 0}}
-.reference a{{color:{P};text-underline-offset:2px}}
-.legend i{{display:inline-block;width:14px;height:14px;margin-right:7px;vertical-align:-2px;border:2px solid}}
-h2{{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:400;letter-spacing:2.4px;text-transform:uppercase;color:{MUT};margin:44px 0 16px;padding-top:16px;border-top:1px solid {RULE}}}
-.grid{{display:grid;gap:20px;grid-template-columns:1fr}}
-@media(min-width:760px){{.grid{{grid-template-columns:1fr 1fr}}}}
-@media(min-width:1160px){{.grid{{grid-template-columns:1fr 1fr 1fr}}}}
-.goal{{border:1px solid {RULE};padding:18px 18px 16px;display:flex;flex-direction:column;gap:10px;scroll-margin-top:16px}}
-.goal:target{{border:2px solid {V}}}
-.goal header{{display:flex;align-items:baseline;gap:12px}}
-.code{{font-family:'JetBrains Mono',monospace;font-size:14px;color:{P}}}
-h3{{font-size:21px;font-weight:500;line-height:1.2;margin:0}}
-.goal svg{{width:100%;height:auto;display:block}}
-.goal p{{margin:0;font-size:15.5px;color:{MUT}}}
-.goal p.note{{font-size:14px;color:{V};padding-left:10px;border-left:2px solid {V}}}
-code{{font-family:'JetBrains Mono',monospace;font-size:.88em;color:{P}}}
-svg text{{font-family:Outfit,Arial,sans-serif;fill:{INK}}}
-svg .l{{font-size:14px;font-weight:500}}
-svg .c{{font-size:14px;fill:{MUT}}}
-svg .m{{font-family:'JetBrains Mono',monospace;font-size:12.5px;fill:{MUT}}}
-svg .n{{font-family:'JetBrains Mono',monospace;font-size:10.5px;fill:{MUT}}}
-svg .big{{font-size:20px;font-weight:500}}
-svg .v{{fill:{V}}}
-svg .p{{fill:{P}}}
-svg .n.v{{fill:{V}}}
-</style>
-<link rel="stylesheet" href="../assets/course-ui.css">
-<link rel="stylesheet" href="../assets/course-bar.css">
-</head>
-<body>
-<div data-course-bar="goals" data-lesson="{lesson}" data-base="../"></div><script src="../assets/course-bar.js"></script>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>{markers}</defs></svg>
-<main id="top">
-<p class="kick">MADS-ML · Les {lesson}</p>
-<h1>{title}</h1>
-<p class="lead">{n} leerdoelen, elk met één beeld. Het beeld draagt het punt; de tekst eronder is het leerdoel zoals je het afvinkt.</p>
-<p class="legend"><span><i style="border-color:{P};background:{PT}"></i>de data: een tensor en zijn assen</span><span><i style="border-color:{V};background:{VT}"></i>de operatie: wat er nu iets doet</span></p>
-<p class="reference">Naslag: <a href="../notatie.html">notatie en formules</a></p>
-<h2>De student begrijpt</h2>
-<div class="grid">
-{understands}
-</div>
-<h2>De student kan</h2>
-<div class="grid">
-{able}
-</div>
-</main>
-</body>
-</html>
-"""
-    out = ROOT / f"pages/leerdoelen/les{lesson}.html"
-    out.write_text(page, encoding="utf-8")
-    return out
+    if n == 0:
+        raise SystemExit(f"{page.name} has no card for {code}: add its card first")
+    page.write_text(new, encoding="utf-8")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="One picture per learning goal of a lesson."
+        description="Draw the picture of a learning goal into its card."
     )
-    parser.add_argument("--lesson", type=int, required=True)
-    print(build(parser.parse_args().lesson))
+    parser.add_argument("goals", nargs="*", help="goal codes, such as 4.7")
+    parser.add_argument("--lesson", type=int, help="every goal of this lesson")
+    args = parser.parse_args()
+    codes = list(args.goals)
+    if args.lesson is not None:
+        codes += [c for c in PICTURES if c.split(".")[0] == str(args.lesson)]
+    if not codes:
+        parser.error("name a goal or a lesson")
+    for code in codes:
+        place(code)
+        print(f"{page_of(code).relative_to(ROOT)}#g{code.replace('.', '-')}")
 
 
 if __name__ == "__main__":

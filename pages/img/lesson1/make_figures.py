@@ -9,11 +9,11 @@
 #     "pillow",
 # ]
 # ///
-"""Figures for the lesson 1 slides (presentations/lesson1-tensors.html), in the pttrn Paper palette.
+"""Figures for the lesson 1 slides (pages/presentaties/les1.html), in the pttrn Paper palette.
 
 Run from the repository root:
 
-    uv run presentations/img/lesson1/make_figures.py
+    uv run pages/img/lesson1/make_figures.py
 
 Writes PNGs next to this file and prints the numbers the slides quote.
 

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MADS-ML · Leeswijzer</title>
+<meta name="description" content="Per les wat je leest, en per leerdoel de pagina's in het boek en het notebook waar je het leert.">
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:68px}body{margin:0;font-family:Outfit,Arial,sans-serif;font-size:17px;line-height:1.45}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+main{max-width:1040px;margin:auto;padding:40px 16px 80px}
+h1{font-size:clamp(36px,6vw,60px);font-weight:500;line-height:1.05;letter-spacing:-1.2px;margin:0 0 16px}
+h2{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:400;letter-spacing:2.4px;text-transform:uppercase;color:var(--course-muted);margin:44px 0 16px;padding-top:16px;border-top:1px solid var(--course-rule)}
+.kick{font-family:'JetBrains Mono',monospace;font-size:13px;letter-spacing:2.4px;text-transform:uppercase;color:var(--course-blue);margin:0 0 14px}
+.lead{max-width:740px;color:var(--course-muted);margin:0 0 20px}
+.contents{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 0}
+.contents a{font-family:'JetBrains Mono',monospace;font-size:12px;text-decoration:none;border:1px solid var(--course-rule);padding:5px 9px}
+.contents a:hover{background:var(--course-blue-wash)}
+section p{max-width:72ch;margin:0 0 12px}
+.read{font-size:19px;border-left:3px solid var(--course-orange);padding-left:12px}
+.note{font-size:15px;color:var(--course-muted)}
+.goto{font-size:14px}
+.table{overflow-x:auto;margin:18px 0 14px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{font:12px 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:1.2px;color:var(--course-muted);text-align:left;font-weight:400;padding:6px 10px;border-bottom:2px solid var(--course-rule)}
+td{padding:8px 10px;border-bottom:1px solid var(--course-rule);vertical-align:top}
+td:first-child{font-family:'JetBrains Mono',monospace;font-size:13px;white-space:nowrap}
+td:nth-child(2){font-weight:500;min-width:160px}
+td:nth-child(3){min-width:260px}
+.none{color:var(--course-muted)}
+code{font-family:'JetBrains Mono',monospace;font-size:.88em}
+a{color:var(--course-blue);text-underline-offset:2px}
+</style>
+<link rel="stylesheet" href="assets/course-ui.css">
+<link rel="stylesheet" href="assets/course-bar.css">
+</head>
+<body>
+<div data-course-bar="reading"></div><script src="assets/course-bar.js"></script>
+<main id="top">
+<p class="kick">MADS-ML · Leeswijzer</p>
+<h1>Wat je leest, per leerdoel</h1>
+<p class="lead">Per les het hoofdstuk uit het boek, en per leerdoel de pagina's in <em>Understanding Deep Learning</em> en het notebook waar je het leert. Staat er bij een leerdoel geen paragraaf, dan behandelt het boek het niet en leer je het uit de notebooks en de les. Notes zijn de aantekeningen aan het eind van een hoofdstuk. Sommige leerdoelen haal je beter uit een notebook, sommige uit de tekst, sommige uit de les. Maak je geen zorgen als je ze niet allemaal meteen hebt; daar is de les voor.</p>
+<p class="lead">Het boek is gratis te downloaden van <a href="https://udlbook.github.io/udlbook/">udlbook.github.io/udlbook</a>. De paginanummers zijn die van het boek zelf, niet van de pdf-viewer.</p>
+<nav class="contents" aria-label="Lessen"><a href="#les1">les 1</a><a href="#les2">les 2</a><a href="#les3">les 3</a><a href="#les4">les 4</a><a href="#les5">les 5</a><a href="#les6">les 6</a><a href="#les7">les 7</a></nav>
+<section id="les1">
+<h2>Les 1 · Representatie en head</h2>
+<p class="read">Lees uit <em>Understanding Deep Learning</em> hoofdstuk 2–4 (p. 17–55), en daarnaast uit hoofdstuk 5, 6, 8 en 9 de paragrafen over loss, trainen en overfitting die bij de leerdoelen hieronder staan.</p>
+<p>De les begint bij de cache: een bevroren, voorgetraind model heeft de vectorruimte al geordend, en jij traint alleen het goedkope stuk erbovenop. Alles daarna — tensors, lagen, trainen, zoeken — gebeurt op die vectoren. Kernels, state en gates zijn het onderwerp van les 2.</p>
+<div class="table"><table>
+<thead><tr><th>leerdoel</th><th></th><th>in het boek</th><th>notebook</th></tr></thead>
+<tbody>
+<tr><td><a href="leerdoelen/les1.html#g1-1">1.1</a></td><td>Vector, matrix, tensor</td><td>§ B.3 Vector, matrices, and tensors, p. 443–446<br>§ 3.3 Multivariate inputs and outputs, p. 30–33<br>§ 6.2.1 Batches and epochs, p. 85</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/01b_tensors.ipynb"><code>01b_tensors</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/01_the_cache.ipynb"><code>01_the_cache</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-2">1.2</a></td><td>Vorm ≠ semantiek</td><td>§ 6.2.1 Batches and epochs, p. 85<br>§ 10.2.5 Channels, p. 165–167</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/01b_tensors.ipynb"><code>01b_tensors</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/01_the_cache.ipynb"><code>01_the_cache</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-3">1.3</a></td><td>De ruimte is al geordend</td><td>§ 9.3.6 Transfer learning and multi-task learning, p. 151–152<br>§ 12.5.2 Embeddings, p. 218</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/01_the_cache.ipynb"><code>01_the_cache</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/04_search.ipynb"><code>04_search</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-4">1.4</a></td><td>Eén keer duur, daarna goedkoop</td><td>§ 9.3.6 Transfer learning and multi-task learning, p. 151–152</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/01_the_cache.ipynb"><code>01_the_cache</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/04_search.ipynb"><code>04_search</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-5">1.5</a></td><td>De encoder heeft vaak de meeste impact</td><td>§ 9.3.6 Transfer learning and multi-task learning, p. 151–152</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/01_the_cache.ipynb"><code>01_the_cache</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/04_search.ipynb"><code>04_search</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-6">1.6</a></td><td>Nonlinearity geeft Universal Function Approximators</td><td>§ 3.1 Neural network example, p. 25–29<br>§ 3.2 Universal approximation theorem, p. 29–30<br>§ 4.1 Composing neural networks, p. 41–43<br>§ 4.2 From composing networks to deep networks, p. 43–45</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/02_nonlinearity.ipynb"><code>02_nonlinearity</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-7">1.7</a></td><td>Eén trainingsstap: de hele lus</td><td>§ 2.2.3 Training, p. 22<br>§ 6.1 Gradient descent, p. 77–83<br>§ 6.2.1 Batches and epochs, p. 85<br>§ 7.4.1 Backpropagation algorithm summary, p. 106</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/03_training.ipynb"><code>03_training</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-8">1.8</a></td><td>Loss vs metric</td><td>§ 2.2.2 Loss, p. 19–22<br>§ 5.2 Recipe for constructing loss functions, p. 60–61<br>§ 8.1 Training a simple model, p. 118–120</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/03_training.ipynb"><code>03_training</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-9">1.9</a></td><td>Waar train en valid uiteengaan</td><td>§ 8.1 Training a simple model, p. 118–120<br>§ 8.3 Reducing error, p. 124–127<br>§ 8.5 Choosing hyperparameters, p. 132–133<br>§ 9.1.2 L2 regularization, p. 140–141<br>§ 9.3.1 Early stopping, p. 145<br>§ 9.3.3 Dropout, p. 147–149<br>§ 9.3.4 Applying noise, p. 149–150</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/03_training.ipynb"><code>03_training</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/05_exercises.ipynb"><code>05_exercises</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-10">1.10</a></td><td>Ruis of resultaat</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/04_search.ipynb"><code>04_search</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/05_exercises.ipynb"><code>05_exercises</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-11">1.11</a></td><td>Vier soorten leerproblemen</td><td>§ 1.1 Supervised learning, p. 1–7<br>§ 1.2 Unsupervised learning, p. 7–11<br>§ 1.3 Reinforcement learning, p. 11–12</td><td>presentatie les 1</td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-12">1.12</a></td><td>Compositieschema's tekenen</td><td>§ 4.1 Composing neural networks, p. 41–43<br>§ 4.4 Matrix notation, p. 48–49</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/04_search.ipynb"><code>04_search</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/05_exercises.ipynb"><code>05_exercises</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-13">1.13</a></td><td>Eerst de baseline</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/03_training.ipynb"><code>03_training</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/04_search.ipynb"><code>04_search</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/05_exercises.ipynb"><code>05_exercises</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-14">1.14</a></td><td>De zoekruimte tekenen</td><td>§ 8.5 Choosing hyperparameters, p. 132–133<br>Notes bij hfst. 8 (hyperparameter search), p. 135–136</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/04_search.ipynb"><code>04_search</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/05_exercises.ipynb"><code>05_exercises</code></a></td></tr>
+<tr><td><a href="leerdoelen/les1.html#g1-15">1.15</a></td><td>Publiceren en voortbouwen</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/05_exercises.ipynb"><code>05_exercises</code></a>, <a href="huiswerk/your-study.html#lesson-1">your study</a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/docs/submit-runs.md"><code>docs/submit-runs.md</code></a></td></tr>
+</tbody>
+</table></div>
+<p class="note">Optioneel: <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/1_representation_and_head/01c_build_your_own_cache.ipynb"><code>01c_build_your_own_cache</code></a> laat zien hoe een cache gemaakt wordt. Je hebt het niet nodig om de rest van de cursus te volgen — de caches staan klaar op de hub — maar als je zelf een dataset wilt toevoegen begint het daar.</p>
+<p class="goto"><a href="leerdoelen/les1.html">Leerdoelen les 1 in beeld</a></p>
+</section>
+<section id="les2">
+<h2>Les 2 · Kernels, state en gates</h2>
+<p class="read">Lees uit <em>Understanding Deep Learning</em> hoofdstuk 10 (convoluties, p. 161-174) en het begin van hoofdstuk 11 (residual connections, p. 186-191). Het boek behandelt geen recurrente netwerken; state en gates komen uit de les, de notebooks en de videos hieronder.</p>
+<p>In les 1 deed een bevroren encoder het zware werk. Deze les werkt op ruwe hartslagen, waar geen encoder voor klaarligt, en geeft je de blokken om zelf een flow te ontwerpen: een kernel die scant, een state die onthoudt, een gate die doorlaat, en een skip die eromheen loopt. Hoe die blokken er vanbinnen uitzien weet je agent; welke je kiest en waarom is aan jou.</p>
+<p>Vanaf deze les werk je als klas: je publiceert je runs, bekijkt die van anderen en bouwt daarop voort.</p>
+<div class="table"><table>
+<thead><tr><th>leerdoel</th><th></th><th>in het boek</th><th>notebook</th></tr></thead>
+<tbody>
+<tr><td><a href="leerdoelen/les2.html#g2-1">2.1</a></td><td>Skip: de route eromheen</td><td>§ 11.2 Residual connections and residual blocks, p. 189–192<br>§ 11.5.1 ResNet, p. 195<br>§ 11.6 Why do nets with residual connections perform so well?, p. 199</td><td>2.2 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/02_state_and_gates.ipynb"><code>02_state_and_gates</code></a>, presentatie les 2</td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-2">2.2</a></td><td>Kernel: lokaal scannen</td><td>§ 10.1 Invariance and equivariance, p. 161–163<br>§ 10.2.1 1D convolution operation, p. 163–164<br>§ 10.2.4 Convolutional layers, p. 165<br>§ 10.3 Convolutional networks for 2D inputs, p. 170–171</td><td>2.1 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/01_kernels.ipynb"><code>01_kernels</code></a></td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-3">2.3</a></td><td>Downsampling: minder posities</td><td>§ 10.2.3 Stride, kernel size, and dilation, p. 164–165<br>§ 10.4.1 Downsampling, p. 171–172</td><td>2.1 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/01_kernels.ipynb"><code>01_kernels</code></a></td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-4">2.4</a></td><td>Receptive field groeit</td><td>§ 10.2.6 Convolutional networks and receptive fields, p. 167<br>§ 10.4.1 Downsampling, p. 171–172</td><td>2.1 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/01_kernels.ipynb"><code>01_kernels</code></a></td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-5">2.5</a></td><td>State: context meedragen</td><td>§ 7.5 Parameter initialization, p. 107–111<br>Notes bij hfst. 12 (RNN, LSTM en GRU, alleen genoemd), p. 233</td><td>2.2 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/02_state_and_gates.ipynb"><code>02_state_and_gates</code></a></td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-6">2.6</a></td><td>Gate: wat gaat door</td><td>Notes bij hfst. 11 (highway networks en hun gate), p. 202<br>Notes bij hfst. 12 (LSTM en GRU), p. 233</td><td>2.2 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/02_state_and_gates.ipynb"><code>02_state_and_gates</code></a></td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-13">2.13</a></td><td>Parallelle routes</td><td>Notes bij hfst. 11 (highway networks), p. 202<br>Notes bij hfst. 10 (squeeze-and-excitation), p. 181</td><td>les</td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-7">2.7</a></td><td>Inductive bias: een weddenschap</td><td>§ 10.1 Invariance and equivariance, p. 161–163<br>§ 20.6.3 Inductive bias, p. 419</td><td>presentatie les 2, 2.1 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/01_kernels.ipynb"><code>01_kernels</code></a>, 2.2 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/02_state_and_gates.ipynb"><code>02_state_and_gates</code></a>, 2.3 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/03_decomposition_and_nbeats.ipynb"><code>03_decomposition_and_nbeats</code></a> (optioneel)</td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-8">2.8</a></td><td>1D of 2D: een keuze</td><td>§ 10.2 Convolutional networks for 1D inputs, p. 163–170<br>§ 10.3 Convolutional networks for 2D inputs, p. 170–171</td><td>2.1 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/01_kernels.ipynb"><code>01_kernels</code></a></td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-9">2.9</a></td><td>Encoder gebruiken of zelf trainen</td><td>§ 9.3.6 Transfer learning and multi-task learning, p. 151–152</td><td>2.1 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/01_kernels.ipynb"><code>01_kernels</code></a></td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-10">2.10</a></td><td>Design script, gelezen in atlas</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/exercises/designs.py"><code>exercises/designs.py</code></a>, de opdracht van les 1</td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-11">2.11</a></td><td>Ontwerpen en verdedigen</td><td><span class="none">niet in het boek</span></td><td>2.4 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/04_exercise.ipynb"><code>04_exercise</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/exercises"><code>exercises/</code></a>, <a href="huiswerk/your-study.html#lesson-2">your study</a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/docs/submit-runs.md"><code>docs/submit-runs.md</code></a></td></tr>
+<tr><td><a href="leerdoelen/les2.html#g2-12">2.12</a></td><td>Werken als klas</td><td><span class="none">niet in het boek</span></td><td>2.4 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/04_exercise.ipynb"><code>04_exercise</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/exercises"><code>exercises/</code></a>, <a href="huiswerk/your-study.html#lesson-2">your study</a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/docs/submit-runs.md"><code>docs/submit-runs.md</code></a></td></tr>
+</tbody>
+</table></div>
+<p class="note">Optioneel: 2.3 <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/2_kernels_state_and_gates/03_decomposition_and_nbeats.ipynb"><code>03_decomposition_and_nbeats</code></a> bouwt de decompositie uit MADS-DAV in een architectuur in — een route die trend en seizoen uitrekent, en een netwerk dat de rest fit.</p>
+<p class="goto"><a href="leerdoelen/les2.html">Leerdoelen les 2 in beeld</a></p>
+</section>
+<section id="les3">
+<h2>Les 3 · De impact van scaling laws</h2>
+<p class="read">Lees <em>Automated Machine Learning</em> hoofdstuk 1, en uit <em>Understanding Deep Learning</em> hoofdstuk 6, 8 en 9. Die hoofdstukken gaan over het trainingsproces in het algemeen en geven de theorie onder wat je in les 1 en 2 al deed.</p>
+<p>Een model wordt bijna altijd beter als je het meer parameters, meer data of meer compute geeft, en dat verband is gemeten: voor LLMs, image models en sequence models daalt de test loss als een rechte lijn op log-log-assen. Dat zijn de scaling laws. Ze maken van elke architectuurclaim een vraag: test je een beter idee, of gewoon 10× zoveel parameters? Deze les leert je die twee uit elkaar halen, met de gate uit les 2 als voorbeeld: in een highway en in een mixture of experts kiest een gate tussen parallelle routes.</p>
+<div class="table"><table>
+<thead><tr><th>leerdoel</th><th></th><th>in het boek</th><th>notebook</th></tr></thead>
+<tbody>
+<tr><td><a href="leerdoelen/les3.html#g3-1">3.1</a></td><td>Testen bij gelijke parameters</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/02_mixture_of_experts.ipynb"><code>02_mixture_of_experts</code></a></td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-2">3.2</a></td><td>Scaling laws</td><td>§ 20.2.4 Overparameterization, p. 405–406</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/01_scaling_curves.ipynb"><code>01_scaling_curves</code></a></td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-3">3.3</a></td><td>Parameters en data groeien samen</td><td>§ 8.4 Double descent, p. 127–132<br>§ 20.4.5 Overparameterization, p. 413–414</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/01_scaling_curves.ipynb"><code>01_scaling_curves</code></a></td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-4">3.4</a></td><td>Een gate in highway en MoE</td><td>Notes bij hfst. 11 (highway networks), p. 202</td><td>les</td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-5">3.5</a></td><td>MoE gebruikt maar een deel van de parameters</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/02_mixture_of_experts.ipynb"><code>02_mixture_of_experts</code></a></td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-6">3.6</a></td><td>Verschillende zoekalgoritmes</td><td>Notes bij hfst. 8 (random search, Bayesian optimization, Tree-Parzen estimators), p. 135–136</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/03_search_on_a_budget.ipynb"><code>03_search_on_a_budget</code></a></td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-7">3.7</a></td><td>Gebruik competitie om je budget beter te benutten</td><td>Notes bij hfst. 8 (Hyperband), p. 136</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/03_search_on_a_budget.ipynb"><code>03_search_on_a_budget</code></a></td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-8">3.8</a></td><td>Learning rate schedulers</td><td>§ 6.2.2 Properties of stochastic gradient descent, p. 85–86<br>§ 6.5 Training algorithm hyperparameters, p. 91<br>Notes bij hfst. 6 (learning rate warm-up), p. 93</td><td>slides</td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-9">3.9</a></td><td>Tradeoffs afwegen</td><td><span class="none">niet in het boek</span></td><td>slides</td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-10">3.10</a></td><td>Meer dan de hoogste score</td><td>§ 8.4 Double descent, p. 127–132</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/01_scaling_curves.ipynb"><code>01_scaling_curves</code></a></td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-11">3.11</a></td><td>Scaling in je zoekruimte</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/05_exercise.ipynb"><code>05_exercise</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/exercises"><code>exercises/</code></a></td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-12">3.12</a></td><td>Je eigen studie naar scaling, als klas</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/05_exercise.ipynb"><code>05_exercise</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/exercises"><code>exercises/</code></a></td></tr>
+<tr><td><a href="leerdoelen/les3.html#g3-13">3.13</a></td><td>Je compute budget gebruiken</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/05_exercise.ipynb"><code>05_exercise</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/3_scaling_and_search/exercises"><code>exercises/</code></a></td></tr>
+</tbody>
+</table></div>
+<p class="note">Train, validatie en test (1.9) en de spreiding tussen runs (1.10) zijn voorkennis uit les 1: elke vergelijking in deze les kiest op validatie en rapporteert op test.</p>
+<p class="goto"><a href="leerdoelen/les3.html">Leerdoelen les 3 in beeld</a></p>
+</section>
+<section id="les4">
+<h2>Les 4 · Taal en attention</h2>
+<p class="read">Lees uit <em>Understanding Deep Learning</em> hoofdstuk 12, Transformers.</p>
+<p>Een kernel ziet buren, een state loopt een as af. Attention is de derde manier om met een as om te gaan: elke positie kijkt naar alle andere tegelijk. Attention zit in de meeste architecturen van nu, ook buiten taal, en daarom staat het hier.</p>
+<p>Taal brengt een eigen probleem mee. In les 1 gaf een afbeelding één vector per item. Een lang document past niet in een context window en wordt een matrix <code>(chunks, dim)</code>. Hoe je chunkt, hoe je aanvult met padding en hoe je de chunks weer samenvoegt zijn dan ontwerpkeuzes.</p>
+<div class="table"><table>
+<thead><tr><th>leerdoel</th><th></th><th>in het boek</th><th>notebook</th></tr></thead>
+<tbody>
+<tr><td><a href="leerdoelen/les4.html#g4-1">4.1</a></td><td>Tokens en het context window</td><td>§ 12.1 Processing text data, p. 207–208<br>§ 12.5.1 Tokenization, p. 218<br>§ 12.5.2 Embeddings, p. 218</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/4_language/01_tokenization.ipynb"><code>01_tokenization</code></a></td></tr>
+<tr><td><a href="leerdoelen/les4.html#g4-2">4.2</a></td><td>Attention: een gewogen som van alle posities</td><td>§ 12.2 Dot-product self-attention, p. 208–213</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/4_language/02_attention.ipynb"><code>02_attention</code></a></td></tr>
+<tr><td><a href="leerdoelen/les4.html#g4-3">4.3</a></td><td>Kernel, state en attention op één as</td><td>§ 12.1 Processing text data, p. 207–208<br>§ 12.3.1 Positional encoding, p. 213–214</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/4_language/02_attention.ipynb"><code>02_attention</code></a></td></tr>
+<tr><td><a href="leerdoelen/les4.html#g4-4">4.4</a></td><td>Eén stap naar elke positie, kwadratisch rekenwerk</td><td>§ 12.2.3 Self-attention summary, p. 211–212<br>§ 12.9 Transformers for long sequences, p. 227–228</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/4_language/02_attention.ipynb"><code>02_attention</code></a></td></tr>
+<tr><td><a href="leerdoelen/les4.html#g4-5">4.5</a></td><td>Mask: padding en causal</td><td>§ 12.6 Encoder model example: BERT, p. 219–222<br>§ 12.7.2 Masked self-attention, p. 223</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/4_language/02_attention.ipynb"><code>02_attention</code></a></td></tr>
+<tr><td><a href="leerdoelen/les4.html#g4-6">4.6</a></td><td>Multi-head: meerdere gewogen sommen</td><td>§ 12.3.3 Multiple heads, p. 214–215</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/4_language/02_attention.ipynb"><code>02_attention</code></a></td></tr>
+<tr><td><a href="leerdoelen/les4.html#g4-7">4.7</a></td><td>Retrieve and rerank</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/4_language/04_retrieval.ipynb"><code>04_retrieval</code></a></td></tr>
+<tr><td><a href="leerdoelen/les4.html#g4-8">4.8</a></td><td>Een lang document wordt (chunks, dim)</td><td>§ 12.9 Transformers for long sequences, p. 227–228</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/4_language/03_long_documents.ipynb"><code>03_long_documents</code></a></td></tr>
+<tr><td><a href="leerdoelen/les4.html#g4-9">4.9</a></td><td>Padding verstoort een gewoon gemiddelde</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/4_language/03_long_documents.ipynb"><code>03_long_documents</code></a></td></tr>
+<tr><td><a href="leerdoelen/les4.html#g4-10">4.10</a></td><td>Van document naar één vector</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/4_language/03_long_documents.ipynb"><code>03_long_documents</code></a></td></tr>
+<tr><td><a href="leerdoelen/les4.html#g4-11">4.11</a></td><td>Wat draagt elke stroom bij?</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/4_language/05_composition.ipynb"><code>05_composition</code></a></td></tr>
+<tr><td><a href="leerdoelen/les4.html#g4-12">4.12</a></td><td>Een ontwerp voor de SCOTUS-uitspraken</td><td><span class="none">niet in het boek</span></td><td>les</td></tr>
+</tbody>
+</table></div>
+<p class="note">Publiceren naar de klas en voortbouwen op het werk van anderen (1.15, 2.12) geldt in elke les en staat hier niet opnieuw.</p>
+<p class="note">Generatieve modellen zitten niet in deze les. Les 4 gaat over de representatie van taal; een generalist gebruiken in plaats van zelf trainen is les 7.</p>
+<p class="goto"><a href="leerdoelen/les4.html">Leerdoelen les 4 in beeld</a></p>
+</section>
+<section id="les5">
+<h2>Les 5 · Self-supervised: trainen zonder labels</h2>
+<p class="read">Lees uit <em>Understanding Deep Learning</em> § 9.3.6 tot en met 9.3.8 (p. 151–154: transfer learning, self-supervised learning en augmentatie), § 12.6.1 (p. 220–221: hoe BERT zonder labels leert door woorden te maskeren) en § 12.10.2 (p. 229–230: een afbeelding als reeks patches). Het boek behandelt collapse, JEPA en de linear probe niet; lees voor JEPA de blog over I-JEPA: <a href="https://ai.meta.com/blog/yann-lecun-ai-model-i-jepa/">https://ai.meta.com/blog/yann-lecun-ai-model-i-jepa/</a></p>
+<p>In les 1 kreeg je een bevroren encoder en trainde je er een kleine head op. Deze les gaat over de vraag waar zo'n encoder vandaan komt, en hoe je er zelf een traint voor een domein dat er geen heeft.</p>
+<p>De notatie is die van les 1: <code>x</code> is een item, <code>φ</code> een augmentatie, <code>g</code> de encoder en <code>g(x)</code> de vector in <code>ℝᵈ</code>.</p>
+<div class="table"><table>
+<thead><tr><th>leerdoel</th><th></th><th>in het boek</th><th>notebook</th></tr></thead>
+<tbody>
+<tr><td><a href="leerdoelen/les5.html#g5-1">5.1</a></td><td>Pretext task: het doel komt uit de data</td><td>§ 9.3.7 Self-supervised learning, p. 152<br>§ 12.6.1 Pre-training, p. 220–221</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/5_unsupervised/01_why_pretext_tasks_work.ipynb"><code>01_why_pretext_tasks_work</code></a></td></tr>
+<tr><td><a href="leerdoelen/les5.html#g5-2">5.2</a></td><td>Autoencoder: de invoer is het doel</td><td>§ 17.4.2 ELBO as reconstruction loss minus KL distance to prior, p. 335–336<br>Notes bij hfst. 17 (de gewone autoencoder), p. 345</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/5_unsupervised/01_why_pretext_tasks_work.ipynb"><code>01_why_pretext_tasks_work</code></a></td></tr>
+<tr><td><a href="leerdoelen/les5.html#g5-3">5.3</a></td><td>Twee views van hetzelfde item</td><td>§ 9.3.7 Self-supervised learning, p. 152<br>Notes bij hfst. 9 (self-supervised learning), p. 159</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/5_unsupervised/02_selfsupervised.ipynb"><code>02_selfsupervised</code></a></td></tr>
+<tr><td><a href="leerdoelen/les5.html#g5-4">5.4</a></td><td>Wat φ weghaalt, negeert de encoder</td><td>§ 9.3.8 Augmentation, p. 152–154</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/5_unsupervised/02_selfsupervised.ipynb"><code>02_selfsupervised</code></a></td></tr>
+<tr><td><a href="leerdoelen/les5.html#g5-5">5.5</a></td><td>Collapse: elk item dezelfde vector</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/5_unsupervised/02_selfsupervised.ipynb"><code>02_selfsupervised</code></a></td></tr>
+<tr><td><a href="leerdoelen/les5.html#g5-6">5.6</a></td><td>JEPA: voorspel de vector van het verborgen deel</td><td>§ 9.3.7 Self-supervised learning, p. 152<br>§ 12.6.1 Pre-training, p. 220–221</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/5_unsupervised/04_ijepa.ipynb"><code>04_ijepa</code></a></td></tr>
+<tr><td><a href="leerdoelen/les5.html#g5-7">5.7</a></td><td>Pooling gooit de plaats weg</td><td>§ 10.4.1 Downsampling, p. 171–172<br>§ 12.10.2 Vision Transformer (ViT), p. 229–230</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/5_unsupervised/03_patch_tokens.ipynb"><code>03_patch_tokens</code></a></td></tr>
+<tr><td><a href="leerdoelen/les5.html#g5-8">5.8</a></td><td>De encoder van les 1 is zo getraind</td><td>§ 9.3.6 Transfer learning and multi-task learning, p. 151–152<br>§ 9.3.7 Self-supervised learning, p. 152</td><td>les</td></tr>
+<tr><td><a href="leerdoelen/les5.html#g5-9">5.9</a></td><td>Encoders vergelijken met een linear probe</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/5_unsupervised/01_why_pretext_tasks_work.ipynb"><code>01_why_pretext_tasks_work</code></a></td></tr>
+<tr><td><a href="leerdoelen/les5.html#g5-10">5.10</a></td><td>Collapse zien, zoeken op de probe</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/5_unsupervised/02_selfsupervised.ipynb"><code>02_selfsupervised</code></a></td></tr>
+</tbody>
+</table></div>
+
+<p class="goto"><a href="leerdoelen/les5.html">Leerdoelen les 5 in beeld</a></p>
+</section>
+<section id="les6">
+<h2>Les 6 · Onzekerheid: van verdeling naar beslissing</h2>
+<p class="read">Lees uit <em>Understanding Deep Learning</em> § 5.1 tot en met 5.4 (p. 56–67: een verdeling voorspellen, de loss die daaruit volgt, en de drempel van een classifier) en § 8.2.1 (p. 122–123: noise, bias en variance). Forecasting, CRPS, kalibratie en conformal prediction behandelt het boek niet.</p>
+<p>Een model dat één getal voorspelt zegt niet hoe zeker het is. Deze les gaat over een verdeling voorspellen, meten of die klopt, en er een beslissing op nemen. Ze begint bij forecasting, waar je de breedte van een voorspelling goed kunt zien, en eindigt bij een beslissing op de hartslagen.</p>
+<div class="table"><table>
+<thead><tr><th>leerdoel</th><th></th><th>in het boek</th><th>notebook</th></tr></thead>
+<tbody>
+<tr><td><a href="leerdoelen/les6.html#g6-1">6.1</a></td><td>Eerst splitsen, dan windowen</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/00_forecasting_baselines.ipynb"><code>00_forecasting_baselines</code></a></td></tr>
+<tr><td><a href="leerdoelen/les6.html#g6-2">6.2</a></td><td>Een verdeling geeft de kans boven een grens</td><td>§ 5.1 Maximum likelihood, p. 56–60<br>§ 5.1.5 Inference, p. 60</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/01_probabilistic.ipynb"><code>01_probabilistic</code></a></td></tr>
+<tr><td><a href="leerdoelen/les6.html#g6-3">6.3</a></td><td>Twee soorten onzekerheid</td><td>§ 8.2.1 Noise, bias, and variance, p. 122–123</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/01_probabilistic.ipynb"><code>01_probabilistic</code></a></td></tr>
+<tr><td><a href="leerdoelen/les6.html#g6-4">6.4</a></td><td>CRPS scoort de hele verdeling</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/01_probabilistic.ipynb"><code>01_probabilistic</code></a></td></tr>
+<tr><td><a href="leerdoelen/les6.html#g6-5">6.5</a></td><td>Gaussian head en quantile head</td><td>§ 5.3 Example 1: univariate regression, p. 61–64<br>§ 5.3.4 Heteroscedastic regression, p. 64<br>Notes bij hfst. 5 (quantile regression), p. 73</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/01_probabilistic.ipynb"><code>01_probabilistic</code></a></td></tr>
+<tr><td><a href="leerdoelen/les6.html#g6-6">6.6</a></td><td>Kalibratie van onzekerheid</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/01_probabilistic.ipynb"><code>01_probabilistic</code></a></td></tr>
+<tr><td><a href="leerdoelen/les6.html#g6-7">6.7</a></td><td>Conformal prediction: een set met een garantie</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/02_conformal.ipynb"><code>02_conformal</code></a></td></tr>
+<tr><td><a href="leerdoelen/les6.html#g6-8">6.8</a></td><td>De drempel kiezen bij ongelijke kosten</td><td>§ 5.4 Example 2: binary classification, p. 64–67</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/03_decisions.ipynb"><code>03_decisions</code></a></td></tr>
+<tr><td><a href="leerdoelen/les6.html#g6-9">6.9</a></td><td>Doorverwijzen als derde uitkomst</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/03_decisions.ipynb"><code>03_decisions</code></a></td></tr>
+<tr><td><a href="leerdoelen/les6.html#g6-10">6.10</a></td><td>Zoeken naar een architectuur op CRPS</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/01_probabilistic.ipynb"><code>01_probabilistic</code></a></td></tr>
+<tr><td><a href="leerdoelen/les6.html#g6-11">6.11</a></td><td>Kalibreren en de dekking controleren</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/02_conformal.ipynb"><code>02_conformal</code></a></td></tr>
+<tr><td><a href="leerdoelen/les6.html#g6-12">6.12</a></td><td>Twee drempels kiezen op de hartslagen</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/04_exercise.ipynb"><code>04_exercise</code></a></td></tr>
+</tbody>
+</table></div>
+<p class="note">Publiceren naar de klas en voortbouwen op het werk van anderen (1.15, 2.12) geldt in elke les en staat hier niet opnieuw.</p>
+<p class="goto"><a href="leerdoelen/les6.html">Leerdoelen les 6 in beeld</a></p>
+</section>
+<section id="les7">
+<h2>Les 7 · Generalisten en hun geheugen</h2>
+<p class="read">Lees uit <em>Understanding Deep Learning</em> § 12.7 (p. 222–226: een decoder als GPT3, en few-shot learning). Cascades en retrieval behandelt het boek niet.</p>
+<p>In les 1 trainde je een kleine head op een bevroren encoder. Een generalist is een groot voorgetraind model, in deze les een LLM, dat jouw taak uitvoert zonder dat jij iets traint. Je bepaalt wat je hem meegeeft en voor welke items je hem aanroept.</p>
+<p>Alles in deze les draait op een gepubliceerde cache van modeluitvoer: op een CPU, herhaalbaar en gratis. Wie de hardware heeft kan die cache zelf opnieuw maken met een lokaal model; nodig is dat niet.</p>
+<div class="table"><table>
+<thead><tr><th>leerdoel</th><th></th><th>in het boek</th><th>notebook</th></tr></thead>
+<tbody>
+<tr><td><a href="leerdoelen/les7.html#g7-1">7.1</a></td><td>Een generalist: zero-shot, zonder training</td><td>§ 12.7.4 GPT3 and few-shot learning, p. 224–226</td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/7_generalists_and_memory/03_who_can_the_head_serve.ipynb"><code>03_who_can_the_head_serve</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/7_generalists_and_memory/04_the_cascade.ipynb"><code>04_the_cascade</code></a></td></tr>
+<tr><td><a href="leerdoelen/les7.html#g7-2">7.2</a></td><td>Vergelijk op score en op kosten</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/7_generalists_and_memory/03_who_can_the_head_serve.ipynb"><code>03_who_can_the_head_serve</code></a>, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/7_generalists_and_memory/04_the_cascade.ipynb"><code>04_the_cascade</code></a></td></tr>
+<tr><td><a href="leerdoelen/les7.html#g7-3">7.3</a></td><td>De uitvoer van een LLM beoordelen</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/7_generalists_and_memory/02_evaluating_generative_output.ipynb"><code>02_evaluating_generative_output</code></a></td></tr>
+<tr><td><a href="leerdoelen/les7.html#g7-4">7.4</a></td><td>Recall per klasse: wat kan de head aan?</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/7_generalists_and_memory/03_who_can_the_head_serve.ipynb"><code>03_who_can_the_head_serve</code></a></td></tr>
+<tr><td><a href="leerdoelen/les7.html#g7-5">7.5</a></td><td>Cascade: de head, of door naar de generalist</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/7_generalists_and_memory/04_the_cascade.ipynb"><code>04_the_cascade</code></a></td></tr>
+<tr><td><a href="leerdoelen/les7.html#g7-6">7.6</a></td><td>Retrieval: de cache als geheugen</td><td><span class="none">niet in het boek</span></td><td>les</td></tr>
+<tr><td><a href="leerdoelen/les7.html#g7-7">7.7</a></td><td>Een cascade bouwen en de drempel kiezen</td><td><span class="none">niet in het boek</span></td><td><a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/7_generalists_and_memory/04_the_cascade.ipynb"><code>04_the_cascade</code></a></td></tr>
+<tr><td><a href="leerdoelen/les7.html#g7-8">7.8</a></td><td>Meten wat retrieval oplevert</td><td><span class="none">niet in het boek</span></td><td>les</td></tr>
+<tr><td><a href="leerdoelen/les7.html#g7-9">7.9</a></td><td>Head, generalist en retrieval combineren</td><td><span class="none">niet in het boek</span></td><td>les</td></tr>
+</tbody>
+</table></div>
+<p class="note">Publiceren naar de klas en voortbouwen op het werk van anderen (1.15, 2.12) geldt in elke les en staat hier niet opnieuw.</p>
+<p class="goto"><a href="leerdoelen/les7.html">Leerdoelen les 7 in beeld</a></p>
+</section>
+</main>
+</body>
+</html>
