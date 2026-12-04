@@ -1245,7 +1245,31 @@ Now our situation. The input is a batch of $(2, 768)$ with the base encoder: 1,5
 
 You can combine them: PCA, then a kernel, then a few linear layers for depth, with a router somewhere. There are too many concepts here for one week, so choose a few; or invent something else.
 
-The fold needs two remarks. The first is about cost. A kernel is cheap in parameters, but not in FLOPs: it reuses its weights at every position, so it does its multiplications at every position. The first kernel, from one channel to 100 channels, has $9 \times 100 = 900$ weights and computes them at $20 \times 20$ positions: about $0.7$ million FLOPs. The second kernel reads all 100 channels, so it has $9 \times 100 \times 100 = 90$ thousand weights, at $10 \times 10$ positions: about 18 million FLOPs. Together that is far more than the single linear layer of the first idea, which does about half a million. The FLOPs of a kernel are its weights times its positions, so on this budget the channels and the strides decide the cost: with 16 and then 32 channels the same two kernels cost about one million FLOPs. The second remark is about the bet. A kernel bets that neighbours belong together (section~\ref{sec:domain}). Folding adds neighbours and takes nothing away: every number is still there. But in an encoder's vector, number 17 has no more to do with number 18 than with number 500, so whether that bet pays here is a real question. The fold is cheap enough to test it.
+The fold needs two remarks. The first is about cost. A kernel always reads every input channel: it is a small block that slides over the picture, as over the three colour channels of a photo in lesson 2. So a kernel layer has $k \times k \times C_\text{in} \times C_\text{out}$ weights. The first kernel, from one channel to 100 channels, has $3 \times 3 \times 1 \times 100 = 900$ weights. The second reads all 100 channels the first one made, so it has $3 \times 3 \times 100 \times 100 = 90$ thousand.
+
+And a kernel uses its weights at every position, so its FLOPs are its weights times its positions, times two for the multiply and the add. Whether that is cheap depends on what you compare it with (table~\ref{tab:kernel-cost}).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llrr@{}}
+\toprule
+layer & works on & weights & FLOPs per image \\
+ & (channels $\times$ positions) & &  \\
+\midrule
+\texttt{Linear(100, 100)} & one vector of 100 & 10 thousand & 20 thousand \\
+$1 \times 1$ kernel, 100 $\to$ 100 & $100 \times 10 \times 10$ & 10 thousand & 2 million \\
+$3 \times 3$ kernel, 100 $\to$ 100 & $100 \times 10 \times 10$ & 90 thousand & 18 million \\
+dense layer on the grid & $20 \times 20 \times 100 \to 10 \times 10 \times 100$ & 400 million & 800 million \\
+\bottomrule
+\end{tabular}
+\caption{Four layers from 100 channels to 100 channels. The factor 9 in weights comes from the $3 \times 3$ neighbourhood; the factor 100 in FLOPs from the positions. A $1 \times 1$ kernel is \texttt{Linear(100, 100)} applied at every position.}
+\label{tab:kernel-cost}
+\end{table}
+
+Against a dense layer on the same grid, a kernel is very cheap: 90 thousand weights against 400 million, the point of lesson 2 (section~\ref{sec:kernels}). But against first reducing everything to a small vector, with an average, PCA or one linear layer, the kernel is the expensive one in FLOPs, because it keeps a whole grid of positions alive and every position costs work. The two kernels of the fold together do about 19 million FLOPs per image; the single linear layer of the first idea about half a million. On this budget the positions are the knob: a large stride early, few channels (16 and then 32 make the same two kernels cost about one million FLOPs), or a depthwise-separable kernel, which first gives every channel its own $3 \times 3$ (900 weights) and then mixes the channels with a $1 \times 1$ kernel (10 thousand).
+
+The second remark is about the bet. A kernel bets that neighbours belong together (section~\ref{sec:domain}). Folding adds neighbours and takes nothing away: every number is still there. But in an encoder's vector, number 17 has no more to do with number 18 than with number 500, so whether that bet pays here is a real question. The fold is cheap enough to test it.
 
 What would not make sense here is a state: 768 steps is long for a recurrent model, and there is no reason for an order in the numbers of a vector.
 
