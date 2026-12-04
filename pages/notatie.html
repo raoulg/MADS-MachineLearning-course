@@ -75,12 +75,12 @@ h3{font-size:21px;font-weight:500;line-height:1.2;margin:0}p{margin:0}
 <main id="top">
   <p class="kick">MADS-ML · naslag</p><h1>Notatie en formules</h1>
   <p class="lead">De symbolen en formules uit de lessen bij elkaar. Lees een formule van invoertype naar bewerking en uitkomst.</p>
-  <nav class="contents" aria-label="Onderdelen"><a href="#data">Data</a><a href="#functies">Functies</a><a href="#metriek">Metriek</a><a href="#diagrammen">Diagrammen</a><a href="#netwerken">Netwerken</a><a href="#gru">GRU</a><a href="#routes">Parallelle routes</a></nav>
+  <nav class="contents" aria-label="Onderdelen"><a href="#data">Data</a><a href="#tekst">Tekst</a><a href="#functies">Functies</a><a href="#metriek">Metriek</a><a href="#diagrammen">Diagrammen</a><a href="#netwerken">Netwerken</a><a href="#gru">GRU</a><a href="#routes">Parallelle routes</a></nav>
 
   <section id="data"><h2>Van verzameling naar dataset</h2><div class="grid">
     <article class="card"><h3>1. Een verzameling</h3>
       <div class="formula large"><math aria-label="X is de verzameling x een tot en met x n"><mi>X</mi><mo>=</mo><mo>{</mo><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><mo>…</mo><msub><mi>x</mi><mi>n</mi></msub><mo>}</mo></math></div>
-      <dl class="symbols"><dt>ℤ</dt><dd>Gehele getallen: −2, −1, 0, 1, …</dd><dt>ℝ</dt><dd>Reële getallen: 1.04, −2.754, 12.70, π, √2, …</dd><dt>∈</dt><dd>‘is een element van’: <i>x</i> ∈ <i>X</i></dd><dt>∀</dt><dd>‘voor alle’</dd></dl>
+      <dl class="symbols"><dt>ℕ</dt><dd>Natuurlijke getallen: 0, 1, 2, …</dd><dt>ℤ</dt><dd>Gehele getallen: −2, −1, 0, 1, …</dd><dt>ℝ</dt><dd>Reële getallen: 1.04, −2.754, 12.70, π, √2, …</dd><dt>∈</dt><dd>‘is een element van’: <i>x</i> ∈ <i>X</i></dd><dt>∀</dt><dd>‘voor alle’</dd></dl>
     </article>
     <article class="card"><h3>2. Eén vector</h3>
       <div class="formula large"><math aria-label="x met streep is een element van R tot de macht d"><mover><mi>x</mi><mo>¯</mo></mover><mo>∈</mo><msup><mi>ℝ</mi><mi>d</mi></msup></math></div>
@@ -90,6 +90,22 @@ h3{font-size:21px;font-weight:500;line-height:1.2;margin:0}p{margin:0}
     <article class="card wide"><h3>3. Een dataset van vectoren</h3>
       <div class="formula large"><math aria-label="X is de verzameling x een tot en met x n, met voor alle x in R tot de macht d"><mi>X</mi><mo>=</mo><mo>{</mo><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><mo>…</mo><msub><mi>x</mi><mi>n</mi></msub><mo>∣</mo><mo>∀</mo><mi>x</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>d</mi></msup><mo>}</mo></math></div>
       <p class="note"><i>n</i> is het aantal voorbeelden. <i>d</i> is het aantal getallen per voorbeeld.</p>
+    </article>
+  </div></section>
+
+  <section id="tekst"><h2>Van tekst naar getallen</h2><div class="grid">
+    <article class="card"><h3>1. Een alfabet en alle teksten</h3>
+      <div class="formula large"><math aria-label="Sigma ster"><msup><mi>Σ</mi><mo>*</mo></msup></math></div>
+      <dl class="symbols"><dt>Σ</dt><dd>Een alfabet: de tekens die mogen voorkomen, zoals letters, cijfers, spaties en leestekens.</dd><dt>Σ*</dt><dd>Alle rijen van tekens uit Σ, van elke lengte, de lege rij ook: elke tekst die je kunt schrijven.</dd></dl>
+    </article>
+    <article class="card"><h3>2. Een rij van L tokens</h3>
+      <div class="formula large"><math aria-label="V tot de macht L"><msup><mi>V</mi><mi>L</mi></msup></math></div>
+      <dl class="symbols"><dt>V</dt><dd>De vocabulary van een tokenizer: een vaste lijst tokens (bge: 30.522 subtokens).</dd><dt>V<sup>L</sup></dt><dd>Een rij van <i>L</i> tokens uit die lijst.</dd></dl>
+    </article>
+    <article class="card wide"><h3>3. Van tekst naar tensor</h3>
+      <div class="formula large"><math aria-label="Sigma ster gaat via f naar V tot de macht L, via g naar N tot de macht L, via h nul naar R tot de macht L maal D"><msup><mi>Σ</mi><mo>*</mo></msup><mover><mo>→</mo><mi>f</mi></mover><msup><mi>V</mi><mi>L</mi></msup><mover><mo>→</mo><mi>g</mi></mover><msup><mi>ℕ</mi><mi>L</mi></msup><mover><mo>→</mo><msub><mi>h</mi><mn>0</mn></msub></mover><msup><mi>ℝ</mi><mrow><mi>L</mi><mo>×</mo><mi>D</mi></mrow></msup></math></div>
+      <p><i>f</i> knipt een tekst in tokens, <i>g</i> geeft elk token zijn id (een getal uit ℕ), en <i>h</i><sub>0</sub> zoekt bij elk id een rij van <i>D</i> getallen op in de embedding-tabel.</p>
+      <p class="reference">Zie <a href="leerdoelen/les4.html#g4-1">leerdoel 4.1 · tokens en het context window</a>.</p>
     </article>
   </div></section>
 
