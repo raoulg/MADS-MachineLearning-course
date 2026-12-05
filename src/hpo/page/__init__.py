@@ -1,5 +1,5 @@
 """Pictures of runs, the same for the class page and a student's page: the blocks
-(`front`, `curves`, `grid`, `contrast`, `chain`, `space`), what they read from a frame of
+(`front`, `curves`, `grid`, `contrast`, `chain`, `space`, `effort`), what they read from a frame of
 runs, and how a student looks in every one of them (`looks`).
 
     from hpo.page import blocks, looks

@@ -8,6 +8,7 @@ a lesson or a student wants drawn comes in as columns and arguments.
     contrast  what switching one choice moved, a dot per search that tried it both ways
     chain     a line of ideas, each built on the one before it, with their scores
     space     the runs of one search in parallel coordinates
+    effort    per student a bar per lesson: how much of one thing they put in
 """
 
 from __future__ import annotations
@@ -36,9 +37,11 @@ from hpo.page.look import (
     SURFACE,
     Look,
     empty,
+    lesson_colour,
     plain,
     shade,
     style,
+    wash,
 )
 from hpo.page.read import (
     LEAST,
@@ -609,3 +612,100 @@ def space(
         )
     )
     return style(fig, height, title, margin={"l": 60, "r": 60, "t": 84, "b": 30})
+
+
+def _amount(value: float, light: float | None, decimals: int) -> str:
+    """A number at the end of a row: `value`, or `value + light` for a bar with a lighter part."""
+    text = f"{value:.{decimals}f}"
+    return text if light is None else f"{text} + {light:.{decimals}f}"
+
+
+def effort(
+    runs: pd.DataFrame,
+    *,
+    title: str,
+    value: str,
+    light: str | None = None,
+    who: str = "student",
+    lesson: str = "lesson",
+    names: Mapping[str, str] | None = None,
+    people: Sequence[str] = (),
+    colours: Mapping[Any, str] | None = None,
+    decimals: int = 0,
+) -> go.Figure:
+    """What each student put in: a row per student, a bar per lesson stacked in the
+    lesson's colour (`colours`, else `lesson_colour`), the sum over the lessons as a
+    number at the end of the row. `runs` has one row per student (`who`) and lesson
+    (`lesson`) with the amount in `value`; `light`, a second column, is drawn as the
+    lighter part of the same lesson's bar, and the end number reads `value + light`.
+    The rows are the students of `runs` and of `people`, in the alphabetical order of
+    their shown names (`names`), so every call draws them in the same places; a student
+    without runs in a lesson has no bar for it, one without runs at all has the row and
+    a 0. No colour or order depends on an amount."""
+    _needs("effort", runs, who, lesson, value, *([light] if light else []))
+    logins = list(dict.fromkeys([*runs[who].astype(str), *map(str, people)]))
+    if not logins:
+        return empty(title, "no student")
+    shown = {p: _name(names, p) for p in logins}
+    order = sorted(logins, key=lambda p: (shown[p].casefold(), p))
+    amount = runs.assign(**{who: runs[who].astype(str)})
+    amount[value] = pd.to_numeric(amount[value], errors="coerce").fillna(0)
+    if light:
+        amount[light] = pd.to_numeric(amount[light], errors="coerce").fillna(0)
+    total = {p: float(amount.loc[amount[who] == p, value].sum()) for p in order}
+    extra = {
+        p: float(amount.loc[amount[who] == p, light].sum()) if light else 0.0
+        for p in order
+    }
+    fig = go.Figure()
+    for n in sorted(amount[lesson].dropna().unique()):
+        mine = amount[amount[lesson] == n].set_index(who)
+        colour = (colours or {}).get(n) or lesson_colour(n)
+        parts = [(value, colour, "")]
+        if light:
+            parts.append((light, wash(colour), " (stopped early)"))
+        for column, fill, word in parts:
+            xs = [
+                float(mine[column].get(p, 0.0)) if p in mine.index else None
+                for p in order
+            ]
+            fig.add_bar(
+                orientation="h",
+                y=order,
+                x=xs,
+                name=f"lesson {n}{word}",
+                legendgroup=str(n),
+                showlegend=False,
+                marker={"color": fill},
+                hovertext=[
+                    ""
+                    if x is None
+                    else plain(f"{shown[p]}, lesson {n}{word}: {x:.{decimals}f}")
+                    for p, x in zip(order, xs, strict=True)
+                ],
+                hoverinfo="text",
+            )
+    ends = [total[p] + extra[p] for p in order]
+    fig.add_scatter(
+        x=ends,
+        y=order,
+        mode="text",
+        showlegend=False,
+        hoverinfo="skip",
+        cliponaxis=False,
+        text=[_amount(total[p], extra[p] if light else None, decimals) for p in order],
+        textposition="middle right",
+        textfont={"family": MONO, "size": 12, "color": INK},
+    )
+    style(
+        fig, 90 + 40 * len(order), title, margin={"l": 130, "r": 24, "t": 56, "b": 40}
+    )
+    fig.update_layout(barmode="stack", bargap=0.28)
+    fig.update_yaxes(
+        type="category", categoryorder="array", categoryarray=order[::-1],
+        tickvals=order, ticktext=[plain(shown[p]) for p in order], tickfont={"size": 14},
+    )  # fmt: skip
+    fig.update_xaxes(
+        range=[0, max(max(ends), 1) * (1.3 if light else 1.18)], rangemode="tozero"
+    )
+    return fig

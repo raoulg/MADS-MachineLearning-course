@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from hpo.page import blocks
-from hpo.page.look import HUES, NOBODY, SYMBOLS, looks
+from hpo.page.look import HUES, NOBODY, SYMBOLS, lesson_colour, looks, wash
 from hpo.page.read import (
     LEAST,
     best_cell,
@@ -299,3 +299,107 @@ def test_the_front_by_a_choice_draws_the_cheapest_way_to_each_score_per_level():
     assert steps["kernel size 3"].line.color != steps["kernel size 5"].line.color
     dots = [t for t in fig.data if t.mode == "markers"]
     assert sorted(len(t.x) for t in dots) == [3, 4]
+
+
+# ---- effort -----------------------------------------------------------------------------
+
+
+def effort_runs():
+    """Three students over two lessons; `student-c` has runs in lesson 2 only."""
+    return pd.DataFrame({
+        "student": ["student-b", "student-a", "student-b", "student-c"],
+        "lesson": [1, 1, 2, 2],
+        "ideas": [2, 1, 3, 4],
+        "finished": [10, 5, 7, 6],
+        "pruned": [4, 0, 1, 2],
+    })  # fmt: skip
+
+
+def bars(fig):
+    return [t for t in fig.data if t.type == "bar"]
+
+
+def ends(fig):
+    """The number at the end of each row, by row."""
+    text = fig.data[-1]
+    return dict(zip(text.y, text.text, strict=True))
+
+
+def test_effort_has_a_bar_per_lesson_in_the_lessons_own_hue():
+    fig = blocks.effort(effort_runs(), title="t", value="ideas")
+    assert [b.name for b in bars(fig)] == ["lesson 1", "lesson 2"]
+    assert [b.marker.color for b in bars(fig)] == [lesson_colour(1), lesson_colour(2)]
+    assert lesson_colour(1) != lesson_colour(2)
+    assert fig.layout.barmode == "stack"
+
+
+def test_effort_rows_are_alphabetical_by_shown_name_and_the_same_in_every_call():
+    names = {"student-a": "Zoe", "student-b": "Ann", "student-c": "Mia"}
+    figs = [
+        blocks.effort(effort_runs(), title="t", value=v, light=light, names=names)
+        for v, light in (("ideas", None), ("finished", "pruned"), ("ideas", None))
+    ]
+    for fig in figs:
+        assert list(fig.layout.yaxis.ticktext) == ["Ann", "Mia", "Zoe"]
+        assert list(fig.layout.yaxis.tickvals) == [
+            "student-b",
+            "student-c",
+            "student-a",
+        ]
+        assert list(fig.layout.yaxis.categoryarray) == [
+            "student-a",
+            "student-c",
+            "student-b",
+        ]
+
+
+def test_effort_order_does_not_follow_the_amounts():
+    runs = effort_runs().assign(ideas=[99, 1, 1, 1])
+    fig = blocks.effort(runs, title="t", value="ideas")
+    assert list(fig.layout.yaxis.tickvals) == ["student-a", "student-b", "student-c"]
+
+
+def test_effort_a_student_without_runs_in_a_lesson_has_no_bar_there_but_keeps_the_row():
+    fig = blocks.effort(effort_runs(), title="t", value="ideas")
+    lesson1 = bars(fig)[0]
+    by_row = dict(zip(lesson1.y, lesson1.x, strict=True))
+    assert by_row["student-c"] is None
+    assert by_row["student-b"] == 2
+    assert "student-c" in list(fig.layout.yaxis.tickvals)
+
+
+def test_effort_a_student_on_the_list_without_any_run_keeps_a_row_with_a_zero():
+    fig = blocks.effort(effort_runs(), title="t", value="ideas", people=["student-d"])
+    assert "student-d" in list(fig.layout.yaxis.tickvals)
+    assert ends(fig)["student-d"] == "0"
+
+
+def test_effort_ends_each_row_with_the_sum_over_the_lessons():
+    fig = blocks.effort(effort_runs(), title="t", value="ideas")
+    assert ends(fig) == {"student-a": "1", "student-b": "5", "student-c": "4"}
+
+
+def test_effort_draws_the_light_part_in_a_lighter_shade_of_the_same_lesson():
+    fig = blocks.effort(effort_runs(), title="t", value="finished", light="pruned")
+    full, pale = bars(fig)[0], bars(fig)[1]
+    assert full.marker.color == lesson_colour(1)
+    assert pale.marker.color == wash(lesson_colour(1)) != full.marker.color
+    assert pale.legendgroup == full.legendgroup
+    assert ends(fig)["student-b"] == "17 + 5"
+
+
+def test_wash_moves_a_colour_towards_the_paper():
+    assert wash("#000000", 0) == "#000000"
+    assert wash("#0072B2", 1) == "#f2f3ef"
+
+
+def test_effort_names_a_missing_column():
+    with pytest.raises(ValueError, match="effort needs the columns.*pruned"):
+        blocks.effort(effort_runs().drop(columns="pruned"), title="t", value="finished", light="pruned")  # fmt: skip
+
+
+def test_effort_title_is_the_callers():
+    assert (
+        blocks.effort(effort_runs(), title="Ideas", value="ideas").layout.title.text
+        == "Ideas"
+    )

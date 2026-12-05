@@ -42,6 +42,22 @@ class Look(NamedTuple):
 NOBODY = Look(GREY, "circle-open")
 
 
+def lesson_colour(lesson: object) -> str:
+    """The hue of a lesson, one per lesson from the Okabe and Ito set, the same in every
+    picture: lesson 1 the first, lesson 2 the second, and so on round the set."""
+    return HUES[(int(str(lesson)) - 1) % len(HUES)]
+
+
+def wash(colour: str, share: float = 0.55) -> str:
+    """`colour` lightened towards the paper by `share` (0 to 1): the lighter part of a
+    bar in its own hue."""
+    rgb = [int(colour[i : i + 2], 16) for i in (1, 3, 5)]
+    paper = [int(PAPER[i : i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(
+        f"{round(c + (p - c) * share):02x}" for c, p in zip(rgb, paper, strict=True)
+    )
+
+
 def looks(logins: Iterable[str]) -> dict[str, Look]:
     """A colour and a marker per login, by its place in `logins`, the course's list in
     an order that only grows at its end: the same login gets the same look in every
