@@ -1588,6 +1588,25 @@ def test_a_page_written_at_out_writes_nothing_else_and_has_no_chip_to_the_page_o
     assert "over the lessons" not in out.read_text(encoding="utf-8")
 
 
+def test_a_lesson_page_built_earlier_gets_the_chip_of_a_later_lesson(tmp_path):
+    root = tmp_path / "class-analysis"
+    for n in (1, 2):
+        (root / f"lesson{n}").mkdir(parents=True)
+        (root / f"lesson{n}" / "index.html").write_text(
+            f"<header>{class_analysis.lesson_chips(n, [1, 2])}</header><main>lesson {n}</main>",
+            encoding="utf-8",
+        )
+    changed = class_analysis.relink(root, [1, 2, 3])
+    assert [p.parent.name for p in changed] == ["lesson1", "lesson2"]
+    two = (root / "lesson2" / "index.html").read_text(encoding="utf-8")
+    assert "href='../lesson3/index.html'>lesson 3</a>" in two
+    assert "<span class='chip' aria-current='page'>lesson 2</span>" in two
+    assert (
+        two.count("<nav class='chips lessons'") == 1 and "<main>lesson 2</main>" in two
+    )
+    assert class_analysis.relink(root, [1, 2, 3]) == []
+
+
 def test_without_out_the_page_over_the_lessons_is_written_beside_the_lesson_pages(
     tmp_path, monkeypatch
 ):

@@ -1908,6 +1908,28 @@ def lesson_chips(
     )
 
 
+LESSON_NAV = re.compile(
+    r"<nav class='chips lessons' aria-label='Lessons'>.*?</nav>", re.DOTALL
+)
+
+
+def relink(root: Path, lessons: Iterable[int]) -> list[Path]:
+    """Give every page of a lesson in `lessons` under `root` (`lesson<N>/*.html`) the row
+    of chips of `lessons`, so a page built before a later lesson had runs links that
+    lesson too. The pages it changed."""
+    shown = list(lessons)
+    changed = []
+    for n in shown:
+        chips = lesson_chips(n, shown)
+        for page in sorted((root / f"lesson{n}").glob("*.html")):
+            text = page.read_text(encoding="utf-8")
+            new = LESSON_NAV.sub(lambda _, c=chips: c, text, count=1)
+            if new != text:
+                page.write_text(new, encoding="utf-8")
+                changed.append(page)
+    return changed
+
+
 def page_open(title: str, chips: str, course: str, plotly: str) -> str:
     """The head of a class page, up to and with the row of the title and its chips: the
     same on a lesson's page and on the page over the lessons."""
@@ -2637,6 +2659,7 @@ def main() -> None:
         )
     over = None
     if not args.out:
+        relink(folder.parent, built)
         over = folder.parent / "course" / "index.html"
         over.parent.mkdir(parents=True, exist_ok=True)
         over.write_text(
