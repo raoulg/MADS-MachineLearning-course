@@ -614,10 +614,15 @@ def space(
     return style(fig, height, title, margin={"l": 60, "r": 60, "t": 84, "b": 30})
 
 
-def _amount(value: float, light: float | None, decimals: int) -> str:
-    """A number at the end of a row: `value`, or `value + light` for a bar with a lighter part."""
-    text = f"{value:.{decimals}f}"
-    return text if light is None else f"{text} + {light:.{decimals}f}"
+def _number(x: float) -> str:
+    """A number of an amount: whole, but one decimal under 1 so a bar never stands beside
+    a 0."""
+    return f"{x:.1f}" if 0 < x < 1 else f"{x:.0f}"
+
+
+def _amount(value: float, light: float) -> str:
+    """A number at the end of a row: `value`, or `value + light` where a lighter part exists."""
+    return _number(value) if not light else f"{_number(value)} + {_number(light)}"
 
 
 def effort(
@@ -630,14 +635,13 @@ def effort(
     lesson: str = "lesson",
     names: Mapping[str, str] | None = None,
     people: Sequence[str] = (),
-    colours: Mapping[Any, str] | None = None,
-    decimals: int = 0,
 ) -> go.Figure:
     """What each student put in: a row per student, a bar per lesson stacked in the
-    lesson's colour (`colours`, else `lesson_colour`), the sum over the lessons as a
-    number at the end of the row. `runs` has one row per student (`who`) and lesson
-    (`lesson`) with the amount in `value`; `light`, a second column, is drawn as the
-    lighter part of the same lesson's bar, and the end number reads `value + light`.
+    lesson's colour (`lesson_colour`), the sum over the lessons as a number at the end
+    of the row. `runs` has rows of student (`who`) and lesson (`lesson`, a whole number)
+    with the amount in `value`; rows of the same student and lesson add up. `light`, a
+    second column, is drawn as the lighter part of the same lesson's bar, and the end
+    number reads `value + light`, or `value` where the lighter part is 0.
     The rows are the students of `runs` and of `people`, in the alphabetical order of
     their shown names (`names`), so every call draws them in the same places; a student
     without runs in a lesson has no bar for it, one without runs at all has the row and
@@ -648,27 +652,33 @@ def effort(
         return empty(title, "no student")
     shown = {p: _name(names, p) for p in logins}
     order = sorted(logins, key=lambda p: (shown[p].casefold(), p))
-    amount = runs.assign(**{who: runs[who].astype(str)})
-    amount[value] = pd.to_numeric(amount[value], errors="coerce").fillna(0)
-    if light:
-        amount[light] = pd.to_numeric(amount[light], errors="coerce").fillna(0)
+    columns = [value, *([light] if light else [])]
+    amount = runs[[who, lesson, *columns]].copy()
+    amount[who] = amount[who].astype(str)
+    amount[lesson] = (
+        pd.to_numeric(amount[lesson], errors="coerce").round().astype("Int64")
+    )
+    for c in columns:
+        amount[c] = pd.to_numeric(amount[c], errors="coerce").fillna(0)
+    amount = (
+        amount.dropna(subset=[lesson])
+        .groupby([who, lesson], as_index=False)[columns]
+        .sum()
+    )
     total = {p: float(amount.loc[amount[who] == p, value].sum()) for p in order}
     extra = {
         p: float(amount.loc[amount[who] == p, light].sum()) if light else 0.0
         for p in order
     }
     fig = go.Figure()
-    for n in sorted(amount[lesson].dropna().unique()):
+    for n in sorted(amount[lesson].unique()):
+        n = int(n)
         mine = amount[amount[lesson] == n].set_index(who)
-        colour = (colours or {}).get(n) or lesson_colour(n)
-        parts = [(value, colour, "")]
+        parts = [(value, lesson_colour(n), "")]
         if light:
-            parts.append((light, wash(colour), " (stopped early)"))
+            parts.append((light, wash(lesson_colour(n)), " (stopped early)"))
         for column, fill, word in parts:
-            xs = [
-                float(mine[column].get(p, 0.0)) if p in mine.index else None
-                for p in order
-            ]
+            xs = [float(mine.at[p, column]) if p in mine.index else None for p in order]
             fig.add_bar(
                 orientation="h",
                 y=order,
@@ -680,12 +690,13 @@ def effort(
                 hovertext=[
                     ""
                     if x is None
-                    else plain(f"{shown[p]}, lesson {n}{word}: {x:.{decimals}f}")
+                    else plain(f"{shown[p]}, lesson {n}{word}: {_number(x)}")
                     for p, x in zip(order, xs, strict=True)
                 ],
                 hoverinfo="text",
             )
     ends = [total[p] + extra[p] for p in order]
+    labels = [_amount(total[p], extra[p]) for p in order]
     fig.add_scatter(
         x=ends,
         y=order,
@@ -693,19 +704,17 @@ def effort(
         showlegend=False,
         hoverinfo="skip",
         cliponaxis=False,
-        text=[_amount(total[p], extra[p] if light else None, decimals) for p in order],
+        text=labels,
         textposition="middle right",
         textfont={"family": MONO, "size": 12, "color": INK},
     )
-    style(
-        fig, 90 + 40 * len(order), title, margin={"l": 130, "r": 24, "t": 56, "b": 40}
-    )
+    # the end label of the longest bar stands in the margin: about 8 px a character
+    margin = {"l": 130, "r": 24 + 8 * max(map(len, labels)), "t": 56, "b": 40}
+    style(fig, 90 + 40 * len(order), title, margin=margin)
     fig.update_layout(barmode="stack", bargap=0.28)
     fig.update_yaxes(
         type="category", categoryorder="array", categoryarray=order[::-1],
         tickvals=order, ticktext=[plain(shown[p]) for p in order], tickfont={"size": 14},
     )  # fmt: skip
-    fig.update_xaxes(
-        range=[0, max(max(ends), 1) * (1.3 if light else 1.18)], rangemode="tozero"
-    )
+    fig.update_xaxes(range=[0, max(max(ends), 1) * 1.05], rangemode="tozero")
     return fig

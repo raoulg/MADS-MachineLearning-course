@@ -403,3 +403,44 @@ def test_effort_title_is_the_callers():
         blocks.effort(effort_runs(), title="Ideas", value="ideas").layout.title.text
         == "Ideas"
     )
+
+
+def test_the_seven_lessons_have_seven_different_hues():
+    colours = [lesson_colour(n) for n in range(1, 8)]
+    assert len(set(colours)) == 7
+    assert "#F0E442" not in colours  # the pale yellow does not read on the paper
+
+
+def test_effort_drops_a_zero_light_part_from_the_end_number():
+    runs = effort_runs().assign(pruned=[4, 0, 1, 0])
+    fig = blocks.effort(runs, title="t", value="finished", light="pruned")
+    assert ends(fig)["student-a"] == "5"
+
+
+def test_effort_shows_one_decimal_under_one():
+    runs = effort_runs().assign(ideas=[0.5, 0.0, 0.25, 12.0])
+    got = ends(blocks.effort(runs, title="t", value="ideas"))
+    assert (
+        got["student-b"] == "0.8"
+        and got["student-a"] == "0"
+        and got["student-c"] == "12"
+    )
+
+
+def test_effort_takes_a_lesson_as_a_float_and_adds_up_rows_of_the_same_student_and_lesson():
+    runs = pd.DataFrame({
+        "student": ["student-a", "student-a", "student-a"],
+        "lesson": [1.0, 1.0, 2.0],
+        "ideas": [2, 3, 4],
+    })  # fmt: skip
+    fig = blocks.effort(runs, title="t", value="ideas")
+    assert [b.name for b in bars(fig)] == ["lesson 1", "lesson 2"]
+    assert list(bars(fig)[0].x) == [5]
+    assert ends(fig) == {"student-a": "9"}
+
+
+def test_effort_leaves_the_end_label_room_in_the_right_margin():
+    short = blocks.effort(effort_runs(), title="t", value="ideas")
+    big = effort_runs().assign(ideas=[2000000, 1, 3, 4])
+    long = blocks.effort(big, title="t", value="ideas")
+    assert long.layout.margin.r > short.layout.margin.r

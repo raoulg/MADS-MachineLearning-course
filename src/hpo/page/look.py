@@ -24,6 +24,8 @@ MONO = "'JetBrains Mono', ui-monospace, Menlo, monospace"
 # Okabe and Ito's hues, distinct for colour-blind readers. Black is the front's, and
 # yellow does not read on the paper.
 HUES = ("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#D55E00", "#56B4E9")
+# A lesson's hues: the six above and black, seven distinct hues for the seven lessons.
+LESSON_HUES = (*HUES, "#000000")
 SYMBOLS = (
     "circle", "square", "diamond", "triangle-up", "x", "cross", "star",
     "triangle-down", "pentagon",
@@ -43,9 +45,9 @@ NOBODY = Look(GREY, "circle-open")
 
 
 def lesson_colour(lesson: object) -> str:
-    """The hue of a lesson, one per lesson from the Okabe and Ito set, the same in every
-    picture: lesson 1 the first, lesson 2 the second, and so on round the set."""
-    return HUES[(int(str(lesson)) - 1) % len(HUES)]
+    """The hue of a lesson, the same in every picture: lesson 1 the first of `LESSON_HUES`,
+    lesson 2 the second, and so on round the palette."""
+    return LESSON_HUES[(int(str(lesson)) - 1) % len(LESSON_HUES)]
 
 
 def wash(colour: str, share: float = 0.55) -> str:
