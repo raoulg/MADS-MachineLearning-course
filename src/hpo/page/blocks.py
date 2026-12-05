@@ -95,8 +95,8 @@ def front(
 
     With `looks`, a run is coloured and shaped by who ran it (`colour` holds the login),
     one trace per person whose `meta` is the login, named by `names`; `strips`, a frame
-    of runs of the same people, adds a row per person under the picture with a tick at
-    the cost of each of those runs. Without `looks`, a run is coloured by its level of
+    of runs of the same people, adds a row under the picture per person who has runs in
+    it, with a tick at the cost of each of those runs. Without `looks`, a run is coloured by its level of
     `colour` (`levels`), named `colour_label` in the legend, and a thick line per level
     runs through the median score of its runs at each step of cost. `label` names a run; the best models of the front
     carry their name. `detail` is a line more about a run, shown when it is pointed at.
@@ -137,7 +137,8 @@ def front(
                         "line": {"width": 0.5, "color": "#ffffff"}},
             )  # fmt: skip
         if strips is not None:
-            rows = [p for p in order if p in looks]
+            has = set(strips[colour].astype(str)) if colour in strips else set()
+            rows = [p for p in order if p in looks and p in has]
     else:
         named, order = levels(pts[colour])
         pts = pts.assign(_level=named)
@@ -330,7 +331,8 @@ def grid(
 ) -> go.Figure:
     """Two axes crossed: a cell per level of `rows` and of `cols` (columns of levels, in
     `order`), its median `score` (in points above `baseline` where there is one: times
-    `scale`) with its number of runs and of people. The darker a cell, the better; the
+    `scale`) with its number of runs and of students (`who`; a run whose `who` is
+    missing counts as no student). The darker a cell, the better; the
     best cell has an orange frame. A cell of fewer than `least` runs is grey with its
     count, a cell nobody tried is hatched."""
     ys, xs = list(order[rows]), list(order[cols])
@@ -375,7 +377,11 @@ def grid(
             colours.append(MUTED)
             hover.append(f"{plain(r.row)} × {plain(r.col)}: nobody tried it")
             continue
-        people = f" · {r.people} {'person' if r.people == 1 else 'people'}"
+        people = (
+            f" · {r.people} {'student' if r.people == 1 else 'students'}"
+            if r.people
+            else ""
+        )
         if r.n < least:
             words.append(f"n {r.n}")
             colours.append(MUTED)
@@ -424,6 +430,7 @@ def contrast(
     *,
     title: str,
     search: str = "experiment",
+    searches: Mapping[str, str] | None = None,
     who: str = "student",
     score: str = "score",
     looks: Mapping[str, Look] | None = None,
@@ -435,15 +442,22 @@ def contrast(
 ) -> go.Figure:
     """What switching one choice moved: a row per axis of `axes` (per level switched to,
     for a choice), a dot per search that tried it both ways (`moved`) at the difference
-    of the medians, times `scale`. A dot has the colour and marker of who ran the search
+    of the medians, times `scale`. The column `search` names the search of a run;
+    `searches` names another column for an axis (a search per encoder, say, for every
+    axis but the encoder itself). A dot has the colour and marker of who ran the search
     (`looks`); a search of `distinct` is a black diamond named as it says. A dot of
     fewer than `LEAST` runs at one of its two levels is open. `band`, in `unit`, is a
     band around zero: how far one run moves when run again."""
-    found = [m for a in axes if not (m := moved(runs, a, search, score)).empty]
+    column = {a: (searches or {}).get(a, search) for a in axes}
+    found = [m for a in axes if not (m := moved(runs, a, column[a], score)).empty]
     if not found:
         return empty(title, "no search tried one of these choices both ways")
     table = pd.concat(found, ignore_index=True)
-    owner = runs.groupby(search)[who].first().astype(str) if who in runs else pd.Series(dtype=str)  # fmt: skip
+    owner = pd.Series(dtype=str)
+    if who in runs:
+        for c in dict.fromkeys(column.values()):
+            owner = pd.concat([owner, runs.groupby(c)[who].first().astype(str)])
+        owner = owner[~owner.index.duplicated()]
     table["who"] = table.search.map(owner).fillna("")
     numeric = {a: f"p_{a}" in runs and is_number(runs[f"p_{a}"]) for a in axes}
     table["row"] = [

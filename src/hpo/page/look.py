@@ -43,10 +43,11 @@ NOBODY = Look(GREY, "circle-open")
 
 
 def looks(logins: Iterable[str]) -> dict[str, Look]:
-    """A colour and a marker per login, from the course's list of logins in alphabetical
-    order: the same login gets the same look in every lesson, whoever else ran that
-    lesson. No two of the first `len(HUES) * len(SYMBOLS)` logins share both."""
-    ordered = sorted(set(logins), key=lambda s: (s.lower(), s))
+    """A colour and a marker per login, by its place in `logins`, the course's list in
+    an order that only grows at its end: the same login gets the same look in every
+    lesson, whoever else ran that lesson, and a login that joins later shifts nobody.
+    No two of the first `len(HUES) * len(SYMBOLS)` logins share both."""
+    ordered = list(dict.fromkeys(logins))
     n = len(HUES)
     return {
         login: Look(HUES[i % n], SYMBOLS[(i + i // n) % len(SYMBOLS)])

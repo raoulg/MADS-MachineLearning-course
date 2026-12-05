@@ -964,19 +964,180 @@ def test_a_card_names_what_its_final_changed_against_its_parent():
     ]
 
 
+def a_range(levels, searches=None):
+    """A `Range` of one axis: the level of each trial, and its search."""
+    pd = class_analysis.pd
+    level = pd.Series(levels, dtype=object)
+    order = sorted(set(levels), key=float)
+    search = pd.Series(searches or ["s"] * len(levels), dtype=object)
+    return class_analysis.Range(level, order, search)
+
+
 def test_an_edge_line_says_when_the_best_lies_at_the_edge_of_what_was_tried():
-    line = class_analysis.edge_line("kernel_size", "9", ["3", "5", "9"], True, "cell")
+    tried = a_range(["3", "5", "9"])
+    line = class_analysis.edge_line(
+        "kernel_size", "9", ["3", "5", "9"], tried, True, "cell"
+    )
     assert line == (
         "The best cell is at kernel size 9, the largest anyone tried: nobody looked past it."
     )
-    assert "smallest" in class_analysis.edge_line(
-        "depth", "1", ["1", "2"], True, "cell"
-    )
-    assert class_analysis.edge_line("depth", "2", ["1", "2", "3"], True, "cell") == ""
+    smallest = class_analysis.edge_line("depth", "1", ["1", "2"], a_range(["1", "2"]), True, "cell")  # fmt: skip
+    assert "smallest anyone tried" in smallest
+    inside = a_range(["1", "2", "3"])
     assert (
-        class_analysis.edge_line("norm", "layer", ["batch", "layer"], False, "cell")
+        class_analysis.edge_line("depth", "2", ["1", "2", "3"], inside, True, "cell")
         == ""
     )
+    assert class_analysis.edge_line("norm", "layer", ["batch", "layer"], a_range(["1", "2"]), False, "cell") == ""  # fmt: skip
+
+
+def test_an_edge_line_names_what_was_tried_past_the_grid_elsewhere():
+    # the grid shows depth 1 to 5; one other search ran depth 6, eleven times
+    tried = a_range(["1"] * 3 + ["5"] * 3 + ["6"] * 11, ["a"] * 6 + ["x"] * 11)
+    line = class_analysis.edge_line("depth", "5", ["1", "5"], tried, True, "cell")
+    assert (
+        line == "Depth 6 was tried in 11 trials of one search, outside these searches."
+    )
+    assert "nobody looked" not in line
+
+
+def grid_trials(third=True):
+    """Two searches that crossed depth 1–2 with width 8–16, the teacher among the runs
+    of the first; and, with `third`, a search that held the width and ran depth 3."""
+    pd = class_analysis.pd
+    rows = []
+    for search, who in (("s1", "a"), ("s2", "b")):
+        for depth in (1, 2):
+            for width in (8, 16):
+                for k in range(3):
+                    rows.append({
+                        "experiment": search, "origin": "study", "idea_name": "",
+                        "student": "tutor · teacher" if (search, k) == ("s1", 2) else who,
+                        "p_depth": depth, "p_width": width,
+                        "score": 0.5 + 0.1 * depth + 0.01 * width / 8 + 0.001 * k,
+                    })  # fmt: skip
+    if third:
+        rows += [{"experiment": "s3", "origin": "study", "idea_name": "", "student": "c",
+                  "p_depth": 3, "p_width": 8, "score": 0.6} for _ in range(4)]  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+def grid_card():
+    return class_analysis.LessonCard(title="t", grids=(("depth", "width"),))
+
+
+def test_a_grid_does_not_call_its_edge_the_edge_of_what_the_class_tried():
+    page, _ = class_analysis.grids_view(
+        grid_trials(), grid_card(), None, {}, {}, "accuracy"
+    )
+    assert (
+        "Depth 3 was tried in 4 trials of one search, outside these searches." in page
+    )
+    assert "depth 2, the largest anyone tried" not in page
+    # the search that held the width is not in the grid
+    assert "2 searches that tried both" in page
+    alone, _ = class_analysis.grids_view(grid_trials(third=False), grid_card(), None, {}, {}, "accuracy")  # fmt: skip
+    assert (
+        "The best cell is at depth 2, the largest anyone tried: nobody looked past it."
+        in alone
+    )
+
+
+def test_a_grid_counts_students_and_not_the_teacher():
+    page, figs = class_analysis.grids_view(grid_trials(False), grid_card(), None, {}, {}, "accuracy")  # fmt: skip
+    assert "24 trials of 2 students" in page
+    texts = [
+        t
+        for t in figs["grid0-0-every"].data
+        if t.type == "scatter" and t.mode == "text"
+    ]
+    cell = [w for w in texts[0].text if "n 6" in w]
+    assert cell and all("2 students" in w for w in cell)
+    assert not any("people" in w or "person" in w for w in texts[0].text)
+
+
+def test_the_teacher_is_last_in_the_who_list_and_has_no_strip():
+    runs = [
+        sub("tutor", "lesson1-notebook", f"trial-{i:02d}", "trial", 0.7 + i / 100,
+            flops_per_image=1e6 * (i + 1))
+        for i in range(3)
+    ]  # fmt: skip
+    runs += [
+        sub("ann", "lesson1-study-ann-x", f"trial-{i:02d}", "trial", 0.75, flops_per_image=2e6)
+        for i in range(3)
+    ]  # fmt: skip
+    page = class_analysis.build_page(
+        class_analysis.runs_frame(runs), 1, teacher="tutor"
+    )
+    who = re.findall(r"<button type='button' data-who='([^']+)'", page)
+    assert who == ["ann", "tutor · teacher"]
+    assert (
+        "<span>teacher · the handed-out search</span><small class='num'></small>"
+        in page
+    )
+    assert page.count("no study of their own") == 0
+    people = figures(page)["flops|student|every|all"]
+    assert list(people["layout"]["yaxis2"]["ticktext"]) == ["ann"]
+
+
+def encoder_trials():
+    """One search that switched the skip on two encoders, and switched the encoder."""
+    pd = class_analysis.pd
+    rows = []
+    for encoder, gain in (("dinov2-small", 0.01), ("dinov2-large", 0.05)):
+        for skip in (False, True):
+            for k in range(3):
+                rows.append({
+                    "experiment": "s1", "origin": "study", "student": "a", "idea_name": "",
+                    "p_encoder": encoder, "p_skip": skip,
+                    "score": 0.7 + (0.1 if encoder == "dinov2-large" else 0) + gain * skip + k / 1000,
+                })  # fmt: skip
+    frame = pd.DataFrame(rows)
+    frame["p_skip"] = frame.p_skip.astype(object)
+    return frame
+
+
+def test_a_choice_moved_is_read_per_encoder_and_the_encoder_per_search():
+    people = class_analysis.looks(["a"])
+    _, fig = class_analysis.effects_view(
+        encoder_trials(), class_analysis.card_of(1), None, people, {}
+    )
+    [dots] = [t for t in fig.data if t.meta == "a"]
+    rows = list(dots.y)
+    assert rows.count("skip on") == 2  # one per encoder, never pooled
+    # the encoder itself: one dot per search
+    assert len([r for r in rows if r.startswith("encoder")]) == 1
+    skip = sorted(x for x, y in zip(dots.x, dots.y, strict=True) if y == "skip on")
+    assert skip == pytest.approx([1.0, 5.0])
+    hover = " ".join(dots.hovertext)
+    assert "encoder dinov2-small" in hover and "encoder dinov2-large" in hover
+
+
+def test_a_login_that_joins_later_shifts_nobody_and_the_grey_is_the_teachers():
+    from datetime import datetime
+
+    def at(lesson, login, day):
+        return class_analysis.SimpleNamespace(
+            lesson=lesson, student=login, submitted_at=datetime(2026, 11, day)
+        )
+
+    first = [at(1, "cas", 1), at(1, "ann", 2), at(1, "ben", 3), at(1, "tutor", 1)]
+    before = class_analysis.looks(class_analysis.course_logins(first, "tutor"))
+    assert list(before) == ["cas", "ann", "ben"]
+    joined = class_analysis.course_logins([*first, at(2, "abe", 1)], "tutor")
+    after = class_analysis.looks(joined)
+    assert joined[-1] == "abe"
+    assert all(after[k] == before[k] for k in before)
+    # a login the roster misses follows the roster, with a look of its own
+    with_roster = class_analysis.course_logins(first, "tutor", ["ben", "ann"])
+    assert with_roster == ["ben", "ann", "cas"]
+    assert class_analysis.NOBODY not in class_analysis.looks(with_roster).values()
+    a = idea_attrs("dee", "an idea", [ROOT["idea_name"]])
+    page = class_analysis.build_page(
+        class_analysis.runs_frame(study_runs("dee", "dee-x", a, 0.7, 0.8)), 1,
+        logins=["ann"], roster={"ann": "Ann"},
+    )  # fmt: skip
+    assert f"--c:{class_analysis.NOBODY.colour}" not in page
 
 
 def test_the_receptive_field_grows_with_the_kernel_and_the_depth():

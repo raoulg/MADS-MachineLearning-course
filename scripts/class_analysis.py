@@ -127,6 +127,11 @@ def is_teacher(name: object) -> bool:
     return isinstance(name, str) and name.endswith(TEACHER)
 
 
+def students_only(who: pd.Series) -> pd.Series:
+    """`who` with the teacher left out (None), so a count of it counts students."""
+    return who.where(~who.map(is_teacher), None)
+
+
 def students(df: pd.DataFrame) -> list[str]:
     """The students of `df`, the teacher left out."""
     if df.empty:
@@ -663,10 +668,6 @@ def searches_text(n: int) -> str:
     return "1 search" if n == 1 else f"{n} searches"
 
 
-def people_text(n: int) -> str:
-    return "1 person" if n == 1 else f"{n} people"
-
-
 def budget_text(budget: object, n_trials: int) -> str:
     """The budget of a study in words: its minutes and its trials."""
     if isinstance(budget, dict) and is_number(budget.get("minutes")):
@@ -1073,6 +1074,18 @@ def read_roster(path: Path | None) -> dict[str, str]:
     return {str(k): v for k, v in table.items() if isinstance(v, str)}
 
 
+def course_logins(
+    subs: Iterable[Submission], teacher: str | None, roster: Iterable[str] = ()
+) -> list[str]:
+    """The course's logins in the order that gives them their looks (`looks`): the
+    roster's first, then every other login as first seen in the class repository (by
+    lesson, then earliest submission, then login), so a login that joins later comes
+    last. The teacher is none of them."""
+    seen = sorted(subs, key=lambda s: (s.lesson, s.submitted_at, s.student.lower()))
+    order = dict.fromkeys([*roster, *(s.student for s in seen)])
+    return [login for login in order if login != teacher]
+
+
 def display_names(people: Iterable[str], roster: Mapping[str, str]) -> dict[str, str]:
     """The name the page shows for each of `people`: the roster's, else the login; the
     teacher keeps `TEACHER` beside it."""
@@ -1222,7 +1235,8 @@ def front_view(
                         colour_label=axis_word(colour),
                         looks=people if colour == "student" else None, names=names,
                         label=label, detail=detail, baseline=baseline,
-                        strips=part[part.origin == "study"] if colour == "student" else None,
+                        strips=part[(part.origin == "study") & ~part.student.map(is_teacher)]
+                        if colour == "student" else None,
                     )  # fmt: skip
     chips = "".join(
         f"<div class='chips' data-dim='{dim}'{hidden}><span class='lbl'>{esc(lbl)}</span>"
@@ -1239,16 +1253,21 @@ def front_view(
         )
     )  # fmt: skip
     present = [p for p in people if (trials.student == p).any()]
+    present = [p for p in present if not is_teacher(p)] + [p for p in present if is_teacher(p)]  # fmt: skip
     cost = costs[0][0]
     whos, details = "", ""
     for p in present:
         own = trials[(trials.student == p) & (trials.origin == "study")]
         spent = column(own, cost)
         spent = spent[spent > 0]
-        reach = f"{cost_text(spent.min())}–{cost_text(spent.max())}" if len(spent) else "no study of their own"  # fmt: skip
+        if is_teacher(p):
+            name, reach = "teacher · the handed-out search", ""
+        else:
+            name = names.get(p, p)
+            reach = f"{cost_text(spent.min())}–{cost_text(spent.max())}" if len(spent) else "no study of their own"  # fmt: skip
         whos += (
             f"<button type='button' data-who='{esc(p)}' aria-pressed='false'>{swatch(people[p])}"
-            f"<span>{esc(names.get(p, p))}</span><small class='num'>{reach}</small></button>"
+            f"<span>{esc(name)}</span><small class='num'>{reach}</small></button>"
         )
         mine = ids[(ids.student == p) & (ids.author != COURSE)].sort_values("start")
         items = "".join(
@@ -1317,17 +1336,51 @@ def curves_view(trials: pd.DataFrame, card: LessonCard) -> tuple[str, go.Figure]
 # ---- view 3: two choices together ------------------------------------------------------
 
 
-def edge_line(axis: str, value: str, order: list[str], numeric: bool, what: str) -> str:
-    """A line for a best `what` that lies at the edge of what was tried of `axis`; empty
-    when it lies inside, or the axis is no number."""
-    if not numeric or len(order) < 2 or value not in (order[0], order[-1]):
+class Range(NamedTuple):
+    """What the class tried of one axis: the level of every finished trial that sets it
+    (`levels` over all of them), those levels in order, and the search of each trial."""
+
+    level: pd.Series
+    order: list[str]
+    search: pd.Series
+
+
+def class_range(scope: pd.DataFrame, axis: str) -> Range:
+    """The `Range` of `axis` over `scope`, every finished trial of the class (within one
+    value of the axis never pooled over)."""
+    col = f"p_{axis}"
+    if col not in scope:
+        return Range(pd.Series(dtype=object), [], pd.Series(dtype=object))
+    level, order = levels(scope[col])
+    has = level.notna()
+    return Range(level[has], order, scope.experiment[has])
+
+
+def edge_line(
+    axis: str, value: str, shown: list[str], tried: Range, numeric: bool, what: str
+) -> str:
+    """A line for a best `what` at `value` of `axis` that lies at an edge of the levels
+    `shown`. At the edge of what the class `tried` of the axis: nobody looked past it.
+    Where other searches tried past that edge: how many trials did, and of how many
+    searches. Empty when the best lies inside, or the axis is no number."""
+    order = tried.order
+    if not numeric or value not in order or value not in shown or len(order) < 2:
         return ""
-    far = value == order[-1]
-    return (
-        f"The best {what} is at {axis_word(axis)} {value}, the "
-        f"{'largest' if far else 'smallest'} anyone tried: nobody looked "
-        f"{'past' if far else 'below'} it."
-    )
+    if value == order[-1]:
+        return f"The best {what} is at {axis_word(axis)} {value}, the largest anyone tried: nobody looked past it."  # fmt: skip
+    if value == order[0]:
+        return f"The best {what} is at {axis_word(axis)} {value}, the smallest anyone tried: nobody looked below it."  # fmt: skip
+    at = order.index(value)
+    for edge, past in ((shown[-1], order[at + 1 :]), (shown[0], order[:at])):
+        if value != edge or not past:
+            continue
+        mask = tried.level.isin(past)
+        n, k = int(mask.sum()), tried.search[mask].nunique()
+        span = past[0] if len(past) == 1 else f"{past[0]} to {past[-1]}"
+        of = "one search" if k == 1 else f"{k} searches"
+        text = f"{axis_word(axis)} {span} was tried in {plural(n, 'trial')} of {of}, outside these searches."  # fmt: skip
+        return text[0].upper() + text[1:]
+    return ""
 
 
 def tried_both(trials: pd.DataFrame, a: str, b: str) -> pd.DataFrame:
@@ -1370,18 +1423,23 @@ def grids_view(
         if tried.empty:
             parts.append(f"<div class='grid'><h3>{esc(title)}</h3><p class='muted'>No search tried both.</p></div>")  # fmt: skip
             continue
-        la, _ = levels(tried[f"p_{a}"])
-        lb, _ = levels(tried[f"p_{b}"])
-        tried = tried.assign(_a=la, _b=lb)
         axis = next((x for x in card.never_pooled if x not in (a, b) and split_levels(tried, x)), None)  # fmt: skip
         tried = with_split(tried, axis)
+        everyone = with_split(trials, axis)
         for j, facet in enumerate(split_levels(tried, axis) or ["all"]):
             part = in_split(tried, facet)
             if part.empty:
                 continue
+            scope = in_split(everyone, facet)
+            ra, rb = class_range(scope, a), class_range(scope, b)
+            part = part.assign(
+                _a=ra.level.reindex(part.index),
+                _b=rb.level.reindex(part.index),
+                _student=students_only(part.student),
+            )
             order = {
-                "_a": [v for v in levels(tried[f"p_{a}"])[1] if v in set(part._a)],
-                "_b": [v for v in levels(tried[f"p_{b}"])[1] if v in set(part._b)],
+                "_a": [v for v in ra.order if v in set(part._a)],
+                "_b": [v for v in rb.order if v in set(part._b)],
             }
             where = "" if facet == "all" else f" · {axis_word(axis or '')} {facet}"
             chips = []
@@ -1394,23 +1452,34 @@ def grids_view(
                 figs[fkey] = blocks.grid(
                     g, "_a", "_b", title=f"{title}{where} · {name}", order=order,
                     row_label=axis_word(a), col_label=axis_word(b), baseline=center,
+                    who="_student",
                 )  # fmt: skip
                 chips.append((fkey, name))
-            table = cells(part, "_a", "_b", order)
+            table = cells(part, "_a", "_b", order, who="_student")
             best = best_cell(table)
             lines = (
                 [
                     edge_line(
-                        a, best[0], order["_a"], is_number_axis(tried[f"p_{a}"]), "cell"
+                        a,
+                        best[0],
+                        order["_a"],
+                        ra,
+                        is_number_axis(tried[f"p_{a}"]),
+                        "cell",
                     ),
                     edge_line(
-                        b, best[1], order["_b"], is_number_axis(tried[f"p_{b}"]), "cell"
+                        b,
+                        best[1],
+                        order["_b"],
+                        rb,
+                        is_number_axis(tried[f"p_{b}"]),
+                        "cell",
                     ),
                 ]
                 if best
                 else []
             )
-            n_people = part.student.nunique()
+            n_students = part._student.nunique()
             parts.append(
                 f"<div class='grid'><div class='chips' data-grid='grid{i}-{j}'><span class='lbl'>of</span>"
                 + "".join(
@@ -1418,7 +1487,7 @@ def grids_view(
                     for n, (k, t) in enumerate(chips)
                 )
                 + f"</div><p class='of'>{searches_text(part.experiment.nunique())} that tried both, "
-                f"{plural(len(part), 'trial')} of {people_text(n_people)}</p>"
+                f"{plural(len(part), 'trial')} of {plural(n_students, 'student')}</p>"
                 f"<div class='fig' id='grid{i}-{j}' data-fig='{chips[0][0]}'></div>"
                 + "".join(f"<p class='callout'>{esc(t)}</p>" for t in lines if t)
                 + "</div>"
@@ -1584,30 +1653,51 @@ def effects_view(
     people: Mapping[str, Look],
     names: Mapping[str, str],
 ) -> tuple[str, go.Figure]:
-    """View 4: per axis a dot per search that tried it both ways, the handed-out search
-    a black diamond; a line under it for a number whose best value is the largest or
-    smallest the class tried."""
+    """View 4: per axis a dot per search that tried it both ways, and per value of the
+    axis never pooled over, so no dot mixes two encoders; the never-pooled axis itself
+    is one dot per search. The handed-out search is a black diamond. Under it a line
+    for a number whose best value lies at an edge (`edge_line`)."""
     axes = choices_of(trials, card)
-    distinct = {e: "the handed-out search" for e in trials[trials.origin == "notebook"].experiment.unique()}  # fmt: skip
+    split = split_axis(trials, card)
+    trials = with_split(trials, split)
+    apart = (
+        trials.experiment + f" · {axis_word(split)} " + trials._split
+        if split
+        else trials.experiment
+    )
+    trials = trials.assign(_search=apart)
+    searches = {a: "_search" for a in axes if a != split}
+    handed = trials[trials.origin == "notebook"]
+    distinct = {
+        k: "the handed-out search" for k in {*handed.experiment, *handed._search}
+    }
     fig = blocks.contrast(
-        trials, axes, title="What a choice moved", looks=people, names=names, distinct=distinct,
-        band=100 * noise.spread if noise is not None else None,
+        trials, axes, title="What a choice moved", searches=searches, looks=people,
+        names=names, distinct=distinct, band=100 * noise.spread if noise is not None else None,
     )  # fmt: skip
     lines = []
     for a in axes:
-        col = trials[f"p_{a}"]
-        if not is_number_axis(col):
+        if not is_number_axis(trials[f"p_{a}"]):
             continue
-        varied = trials.groupby("experiment")[f"p_{a}"].transform(lambda v: v.dropna().astype(str).nunique()) > 1  # fmt: skip
-        part = trials[varied]
-        if part.empty:
-            continue
-        named, order = levels(part[f"p_{a}"])
-        by = part.assign(_l=named).groupby("_l").score.agg(["median", "size"])
-        by = by[by["size"] >= LEAST]
-        if by.empty:
-            continue
-        lines.append(edge_line(a, str(by["median"].idxmax()), order, True, "median"))
+        for facet in [*split_levels(trials, split if a != split else None)] or ["all"]:
+            scope = in_split(trials, facet)
+            tried = class_range(scope, a)
+            col = searches.get(a, "experiment")
+            varied = scope.groupby(col)[f"p_{a}"].transform(lambda v: v.dropna().astype(str).nunique()) > 1  # fmt: skip
+            part = scope[varied].assign(_l=tried.level).dropna(subset=["_l"])
+            by = part.groupby("_l").score.agg(["median", "size"])
+            by = by[by["size"] >= LEAST]
+            if by.empty:
+                continue
+            shown = [v for v in tried.order if v in set(part._l)]
+            line = edge_line(
+                a, str(by["median"].idxmax()), shown, tried, True, "median"
+            )
+            if line and facet != "all":
+                line = (
+                    f"On {axis_word(split or '')} {facet}: {line[0].lower()}{line[1:]}"
+                )
+            lines.append(line)
     lead = (
         "What switching one choice moved, everything else as that search had it. A dot is one search that "
         "tried both; the black diamond is the handed-out search. A number is read from the lowest value its "
@@ -1897,9 +1987,12 @@ def build_page(
     eds = edges(ids, noise)
     trials = all_trials(df)
     tags = {r.name: idea_tags(df, r) for r in rows(ids)}
-    people = looks([*(logins or students(df))])
+    seen = df.sort_values("start").student
+    newcomers = [s for s in dict.fromkeys(seen) if not is_teacher(s)]
+    people = looks([*logins, *newcomers])
     present = [p for p in people if p in set(df.student)]
-    people = {p: people[p] for p in present} | {s: NOBODY for s in df.student.unique() if s not in people}  # fmt: skip
+    teacher_of = [s for s in df.student.unique() if is_teacher(s)]
+    people = {p: people[p] for p in present} | dict.fromkeys(teacher_of, NOBODY)
     names = display_names(df.student.unique(), roster)
     finals = df[(df.role == "final") & (df.origin == "study")]
     finals = with_cost(finals) if len(finals) else finals
@@ -2326,7 +2419,7 @@ def main() -> None:
     teacher = args.teacher or teacher
     source = args.source or source
     roster = read_roster(args.roster)
-    logins = list(roster) or sorted({s.student for s in course_subs} - {teacher})
+    logins = course_logins(course_subs, teacher, roster)
     card = card_of(args.lesson)
     known = metric_names(subs)
     metric = args.metric or (card.metric if card.metric in known else page_metric(subs))
