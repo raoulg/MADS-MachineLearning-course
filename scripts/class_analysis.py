@@ -281,6 +281,7 @@ def runs_frame(subs: Iterable[Submission], metric: str = METRIC) -> pd.DataFrame
             "n_params": attrs.get("n_params"),
             "flops_per_image": attrs.get("flops_per_image"),
             "latency_us": attrs.get("latency_us"),
+            "n_train": attrs.get("n_train"),
             "train_seconds": attrs.get("train_seconds"),
             "architecture": word(attrs.get("architecture")) or None,
             "builds_on": word(attrs.get("builds_on")),
@@ -309,8 +310,9 @@ def runs_frame(subs: Iterable[Submission], metric: str = METRIC) -> pd.DataFrame
     df = pd.DataFrame(rows)
     if df.empty:
         return df
-    for col in ("score", "std", "macro", "n", "n_params", "flops_per_image", "latency_us", "train_seconds"):  # fmt: skip
+    for col in ("score", "std", "macro", "n", "n_params", "flops_per_image", "latency_us", "n_train", "train_seconds"):  # fmt: skip
         df[col] = pd.to_numeric(df[col], errors="coerce")
+    df["training_flops"] = training_flops(df)
     # A student who ran a handed-out notebook twice submits both sessions; only the latest
     # counts, so the class compares one execution per student.
     handed = df.origin == "notebook"
@@ -729,6 +731,13 @@ def train_flops(trials: pd.DataFrame) -> pd.Series:
     return 6 * params * epochs * rows_
 
 
+def training_flops(runs: pd.DataFrame) -> pd.Series:
+    """What training a run cost, from what it logged: three times the FLOPs of one
+    forward pass (a forward and a backward pass, the backward about twice the forward),
+    for every train row (`n_train`) in every epoch it ran. NaN where one is unknown."""
+    return 3 * runs.flops_per_image * runs.n_train * runs.epochs_run
+
+
 MEASURED, FROM_PARAMS, TRAINING = "measured", "from parameters", "training"
 
 
@@ -973,7 +982,7 @@ CARDS: dict[int, LessonCard] = {
     3: LessonCard(
         title="Scaling and search",
         metric="accuracy",
-        costs=(("flops_per_image", "FLOPs per image"), ("latency_us", "latency per image (µs)")),
+        costs=(("flops_per_image", "FLOPs per image"), ("training_flops", "FLOPs of training")),
         colour=("input", "width", "depth"),
         never_pooled=("encoder", "per_class"),
         sizes=((0, 2e4, "under 20k params"), (2e4, 1e5, "20k to 100k"), (1e5, math.inf, "over 100k")),
@@ -1336,16 +1345,6 @@ def tried_both(trials: pd.DataFrame, a: str, b: str) -> pd.DataFrame:
     return trials[(varied > 1).all(axis=1)]
 
 
-def search_name(
-    part: pd.DataFrame, names: Mapping[str, str], tags: Mapping[str, list[str]]
-) -> str:
-    """One search named: the handed-out search, or whose study and what it was about."""
-    r = part.iloc[0]
-    if r.origin == "notebook":
-        return "the handed-out search"
-    return f"{names.get(r.student, r.student)} · {what_of(part.iloc[:1], tags).iloc[0]}"
-
-
 def grid_name(rows: str, cols: str, facet: str) -> str:
     """A grid's name as a file name takes it: its two axes and, when the grid is one part of
     the class (a data share, an encoder), that part: `depth_width_256`."""
@@ -1357,13 +1356,10 @@ def grids_view(
     trials: pd.DataFrame,
     card: LessonCard,
     noise: Noise | None,
-    names: Mapping[str, str],
-    tags: Mapping[str, list[str]],
     metric: str,
 ) -> tuple[str, dict[str, go.Figure]]:
     """View 3: per pair of the card a grid over every search that tried both axes,
-    split by the axis never pooled over; chips narrow a grid to one search. A best cell
-    on the edge of what was tried gets a line under its grid. Then the lesson's own
+    split by the axis never pooled over. A best cell on the edge of what was tried gets a line under its grid. Then the lesson's own
     picture."""
     figs: dict[str, go.Figure] = {}
     parts = []
@@ -1396,19 +1392,12 @@ def grids_view(
                 "_b": [v for v in rb.order if v in set(part._b)],
             }
             where = "" if facet == "all" else f" · {axis_word(axis or '')} {facet}"
-            chips = []
-            searches_ = [("every", "every search", part)] + [
-                (str(k), search_name(g, names, tags), g)
-                for k, (_, g) in enumerate(part.groupby("experiment", sort=False))
-            ]
-            for key, name, g in searches_:
-                fkey = f"grid{i}-{j}-{key}"
-                drawn.append((fkey, partial(
-                    blocks.grid, g, "_a", "_b", title=f"{title}{where} · {name}", order=order,
-                    row_label=axis_word(a), col_label=axis_word(b), baseline=center,
-                    who="_student",
-                )))  # fmt: skip
-                chips.append((fkey, name))
+            fkey = f"grid{i}-{j}"
+            drawn.append((fkey, partial(
+                blocks.grid, part, "_a", "_b", title=f"{title}{where}", order=order,
+                row_label=axis_word(a), col_label=axis_word(b), baseline=center,
+                who="_student",
+            )))  # fmt: skip
             table = cells(part, "_a", "_b", order, who="_student")
             tried_cells = table[table.n > 0]["median"]
             seen += list(
@@ -1439,14 +1428,9 @@ def grids_view(
             )
             n_students = part._student.nunique()
             parts.append(
-                f"<div class='grid'><div class='chips' data-grid='grid{i}-{j}'><span class='lbl'>of</span>"
-                + "".join(
-                    f"<button type='button' class='chip' data-key='{esc(k)}' aria-pressed='{str(n == 0).lower()}'>{esc(t)}</button>"
-                    for n, (k, t) in enumerate(chips)
-                )
-                + f"</div><p class='of'>{searches_text(part.experiment.nunique())} that tried both, "
+                f"<div class='grid'><p class='of'>{searches_text(part.experiment.nunique())} that tried both, "
                 f"{plural(len(part), 'trial')} of {plural(n_students, 'student')}</p>"
-                f"<div class='fig' id='grid{i}-{j}' data-fig='{chips[0][0]}' data-name='{esc(grid_name(a, b, facet))}'></div>"
+                f"<div class='fig' id='grid{i}-{j}' data-fig='{fkey}' data-name='{esc(grid_name(a, b, facet))}'></div>"
                 + "".join(f"<p class='callout'>{esc(t)}</p>" for t in lines if t)
                 + "</div>"
             )  # fmt: skip
@@ -2051,7 +2035,7 @@ def build_page(
     figs |= front_figs
     curves_html, curves_fig = curves_view(trials, card)
     figs["curves"] = curves_fig
-    grids_html, grid_figs = grids_view(trials, card, noise, names, tags, metric)
+    grids_html, grid_figs = grids_view(trials, card, noise, metric)
     figs |= grid_figs
     effects_html, effects_fig = effects_view(trials, card, noise, people, names)
     figs["effects"] = effects_fig
@@ -2408,12 +2392,6 @@ function light() {
   $$('.detail [data-who]').forEach(d => d.hidden = d.dataset.who !== (st.who || ''));
 }
 $$('.who-list button').forEach(b => b.onclick = () => { st.who = st.who === b.dataset.who ? null : b.dataset.who; light(); });
-$$('.chips[data-grid]').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => {
-  g.querySelectorAll('button').forEach(o => o.setAttribute('aria-pressed', o === b));
-  const div = document.getElementById(g.dataset.grid);
-  div.dataset.fig = b.dataset.key;
-  draw(div, b.dataset.key);
-}));
 $$('#idea-chips button').forEach(b => b.onclick = () => {
   $$('#idea-chips button').forEach(o => o.setAttribute('aria-pressed', o === b));
   $$('article.idea').forEach(a => a.hidden = !!b.dataset.who && a.dataset.who !== b.dataset.who);

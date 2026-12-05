@@ -872,7 +872,7 @@ def test_lessons_one_to_three_have_a_card_and_another_lesson_reads_flops():
             assert a != b
     assert class_analysis.CARDS[2].per_class
     three = class_analysis.CARDS[3]
-    assert [c for c, _ in three.costs] == ["flops_per_image", "latency_us"]
+    assert [c for c, _ in three.costs] == ["flops_per_image", "training_flops"]
     assert {"encoder", "per_class"} <= set(three.never_pooled)
     other = class_analysis.card_of(9)
     assert other.costs == (("flops", "FLOPs"),) and not other.grids and not other.own
@@ -880,12 +880,10 @@ def test_lessons_one_to_three_have_a_card_and_another_lesson_reads_flops():
 
 def lesson3_runs():
     """A study of lesson 3: four trials of which three logged their FLOPs and their
-    latency, on two encoders."""
+    train rows, on two encoders."""
     runs = []
     for i, (flops, encoder) in enumerate(((1e6, "small"), (2e6, "small"), (4e6, "large"), (None, "large"))):  # fmt: skip
-        extra = (
-            {"flops_per_image": flops, "latency_us": 10.0 * (i + 1)} if flops else {}
-        )
+        extra = {"flops_per_image": flops, "n_train": 100 * (i + 1)} if flops else {}
         t = sub("ann", "lesson3-study-ann-x", f"trial-{i:02d}", "trial", 0.6 + i / 100,
                 lesson=3, n_params=1000 * (i + 1), **extra)  # fmt: skip
         run = t.run.model_copy(update={"params": {"lr": 0.01, "encoder": encoder}})
@@ -893,14 +891,16 @@ def lesson3_runs():
     return runs
 
 
-def test_lesson_three_reads_flops_or_latency_and_says_how_many_it_left_out():
+def test_lesson_three_reads_flops_per_image_or_of_training_and_says_how_many_it_left_out():
     df = class_analysis.runs_frame(lesson3_runs())
-    assert df.latency_us.notna().sum() == 3
+    # three times a forward pass, for every train row in every epoch run
+    assert list(df.training_flops[:3]) == [3 * 1e6 * 100, 3 * 2e6 * 200, 3 * 4e6 * 300]
+    assert df.training_flops.isna().sum() == 1
     page = class_analysis.build_page(df, 3)
     assert "Left out: 1 trial that logged no FLOPs per image." in page
     figs = figures(page)
     keys = [k for k in figs if k.count("|") == 3]
-    assert {k.split("|")[0] for k in keys} == {"flops_per_image", "latency_us"}
+    assert {k.split("|")[0] for k in keys} == {"flops_per_image", "training_flops"}
     # the encoder is never pooled over: a chip per encoder splits the view
     assert {k.split("|")[3] for k in keys} >= {"all", "small", "large"}
     [people] = [
@@ -1096,16 +1096,14 @@ def grid_card():
 
 
 def test_a_grid_does_not_call_its_edge_the_edge_of_what_the_class_tried():
-    page, _ = class_analysis.grids_view(
-        grid_trials(), grid_card(), None, {}, {}, "accuracy"
-    )
+    page, _ = class_analysis.grids_view(grid_trials(), grid_card(), None, "accuracy")
     assert (
         "Depth 3 was tried in 4 trials of one search, outside these searches." in page
     )
     assert "depth 2, the largest anyone tried" not in page
     # the search that held the width is not in the grid
     assert "2 searches that tried both" in page
-    alone, _ = class_analysis.grids_view(grid_trials(third=False), grid_card(), None, {}, {}, "accuracy")  # fmt: skip
+    alone, _ = class_analysis.grids_view(grid_trials(third=False), grid_card(), None, "accuracy")  # fmt: skip
     assert (
         "The best cell is at depth 2, the largest anyone tried: nobody looked past it."
         in alone
@@ -1113,12 +1111,10 @@ def test_a_grid_does_not_call_its_edge_the_edge_of_what_the_class_tried():
 
 
 def test_a_grid_counts_students_and_not_the_teacher():
-    page, figs = class_analysis.grids_view(grid_trials(False), grid_card(), None, {}, {}, "accuracy")  # fmt: skip
+    page, figs = class_analysis.grids_view(grid_trials(False), grid_card(), None, "accuracy")  # fmt: skip
     assert "24 trials of 2 students" in page
     texts = [
-        t
-        for t in figs["grid0-0-every"].data
-        if t.type == "scatter" and t.mode == "text"
+        t for t in figs["grid0-0"].data if t.type == "scatter" and t.mode == "text"
     ]
     cell = [w for w in texts[0].text if "n 6" in w]
     assert cell and all("2 students" in w for w in cell)

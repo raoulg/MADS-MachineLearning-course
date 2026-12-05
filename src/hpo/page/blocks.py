@@ -222,6 +222,10 @@ def front(
                 marker={"size": 7, "color": INK}, hovertext=best._hover, hoverinfo="text",
             )  # fmt: skip
     lo, hi = _score_range(pd.concat([pts[score], rest[score]]))
+    # the cost axis spans the part and the rest alike, so a part keeps the class's axes
+    costs = np.log10(pd.concat([pts[cost], rest[cost]]).astype(float))
+    pad = 0.05 * (costs.max() - costs.min() or 1)
+    x_range = [costs.min() - pad, costs.max() + pad] if len(costs) else None
     gap = 0.04 * (hi - lo or 1)
     notes: list[dict] = []
     seen: set[str] = set()
@@ -290,6 +294,7 @@ def front(
             "exponentformat": "SI",
             "dtick": 1,
             "anchor": "y2" if rows else "y",
+            "range": x_range,
         },
         yaxis={
             "domain": [split, 1],

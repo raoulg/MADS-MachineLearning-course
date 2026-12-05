@@ -388,7 +388,7 @@ the choices. The five views are the same every lesson and stand in this order:
    the picture shows the cost each student's own studies covered; the teacher's
    handed-out search has no strip and stands last in the list.
 2. **Learning curves**: the train and test loss of every trial per epoch, per size group.
-3. **Heatmaps**: a grid per pair of axes on the card, of the searches that
+3. **Heatmaps**: a grid per pair of axes on the card, over every search that
    tried both. A cell is the median of its trials above the baseline, with its count and
    its students. A line under the grid says when the best cell lies at the edge of what
    anyone in the class tried, or what was tried past it elsewhere.

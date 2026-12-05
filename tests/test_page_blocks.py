@@ -481,6 +481,7 @@ def test_a_part_against_the_rest_keeps_the_axes_and_draws_both_lines():
     grey = next(t for t in fig.data if t.name == "the rest of the class")
     assert list(grey.x) == list(rest.flops) and list(grey.y) == list(rest.score)
     assert list(fig.layout.yaxis.range) == list(whole.layout.yaxis.range)
+    assert list(fig.layout.xaxis.range) == list(whole.layout.xaxis.range)
     [cls] = [t for t in fig.data if t.name == "the cheapest way, whole class"]
     assert list(zip(cls.x, cls.y, strict=True)) == list(
         zip(pareto(runs, "flops").flops, pareto(runs, "flops").score, strict=True)
