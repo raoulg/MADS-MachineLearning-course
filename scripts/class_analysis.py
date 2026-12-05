@@ -248,6 +248,64 @@ def loss_curves(attrs: Mapping[str, object]) -> tuple[list[float], list[float]] 
     return [float(v) for v in train], [float(v) for v in test]
 
 
+def graph_of(architecture: object) -> dict[str, object] | None:
+    """The graph of the blocks a run's forward pass ran, from its `architecture.json`
+    (a dict, or its JSON text), drawn small: per node its id, kind and a label of what it
+    does, and the edges between them. None for a run that logged no graph."""
+    if isinstance(architecture, str):
+        try:
+            architecture = json.loads(architecture)
+        except ValueError:
+            return None
+    graph = architecture.get("graph") if isinstance(architecture, dict) else None
+    if not isinstance(graph, dict) or not graph.get("nodes"):
+        return None
+    nodes = [
+        {"id": n.get("id"), "kind": word(n.get("kind")), "label": node_label(n)}
+        for n in graph["nodes"]
+        if isinstance(n, dict)
+    ]
+    edges = [
+        [e.get("source"), e.get("target")]
+        for e in graph.get("edges", [])
+        if isinstance(e, dict)
+    ]
+    return {"nodes": nodes, "edges": edges}
+
+
+def node_label(node: Mapping[str, object]) -> str:
+    """What a node of a graph does, in a few words. A block with weights gives its widths
+    in and out (the channels, for a convolution), then the attrs that set it apart:
+    `Dense 384→64 · gelu`, `SparseMoE 384→321 · 8 × Head · k 1`, `Conv2D 2→8 · kernel 3`."""
+    attrs = node.get("attrs")
+    attrs = attrs if isinstance(attrs, dict) else {}
+    kind = word(node.get("kind"))
+    if kind[:1].islower():  # the input, the output, or a join such as add or cat
+        return kind
+    shapes, out = node.get("input_shapes"), node.get("output_shape")
+    first = shapes[0] if isinstance(shapes, list) and shapes and isinstance(shapes[0], list) else []  # fmt: skip
+    out = out if isinstance(out, list) else []
+    axis = 1 if kind.startswith("Conv") else -1
+    parts = [kind]
+    if node.get("params") and len(first) > 1 and len(out) > 1:
+        parts = [f"{kind} {first[axis]}→{out[axis]}"]
+    if attrs.get("n_experts"):
+        parts.append(
+            " × ".join(str(v) for v in (attrs["n_experts"], attrs.get("expert")) if v)
+        )
+    if attrs.get("kernel_size"):
+        parts.append(f"kernel {attrs['kernel_size']}")
+    for key in ("activation", "norm", "kind"):
+        if attrs.get(key) not in (None, "", "none"):
+            parts.append(str(attrs[key]))
+    if attrs.get("k"):
+        parts.append(f"k {attrs['k']}")
+    dropout = attrs.get("dropout", attrs.get("p"))
+    if isinstance(dropout, int | float) and dropout > 0:
+        parts.append(f"dropout {dropout:g}")
+    return " · ".join(parts)
+
+
 def runs_frame(subs: Iterable[Submission], metric: str = METRIC) -> pd.DataFrame:
     """One row per submitted run, with the params as `p_<name>` columns. `score` and
     `std` are `metric` (a scalar such as `macro_recall`, or one class as `recall/F`) and
@@ -300,6 +358,7 @@ def runs_frame(subs: Iterable[Submission], metric: str = METRIC) -> pd.DataFrame
             "start": run.start_time,
             "design": "design.py" in run.artifacts,
             "design_script": word(run.artifacts.get("design.py")) or None,
+            "graph": graph_of(run.artifacts.get("architecture.json")),
         }
         row.update({f"p_{k}": v for k, v in run.params.items()})
         # a trial's fixed axes (the dataset, ...) are in its config, not its params
@@ -1116,8 +1175,9 @@ def run_details(
     tags: Mapping[str, list[str]],
 ) -> dict[str, dict[str, object]]:
     """Per run, keyed by its `ref`, what a click on it in view 1 opens: who ran it under
-    which idea, the idea's question and expectation, what it scores and costs, its layers
-    (`layer_lines`), every param it was run with, and its curves epoch by epoch."""
+    which idea, the idea's question and expectation, what it scores and costs, its graph
+    (`graph_of`, None for a run that logged none) and its layers (`layer_lines`), every
+    param it was run with, and its curves epoch by epoch."""
     what = what_of(trials, tags)
     params = [c for c in trials.columns if c.startswith("p_")]
     out: dict[str, dict[str, object]] = {}
@@ -1136,6 +1196,7 @@ def run_details(
                 if math.isfinite(number(r.get(k)))
             },
             "layers": layer_lines(r.get("architecture")),
+            "graph": r.get("graph") if isinstance(r.get("graph"), dict) else None,
             "config": {c[2:]: chip_value(r[c]) for c in params if is_set(r[c])},
             "curve": rounded(r.get("curve")),
             "train": rounded(train),
@@ -2431,6 +2492,15 @@ aside.who{display:flex;flex-direction:column;gap:10px;min-width:0}
 .run-config{display:flex;flex-wrap:wrap;gap:4px 14px;font:12px var(--mono)}
 .run-config i{font-style:normal;color:var(--muted)}
 .run-note{margin:5px 0 0;font-size:12.5px;color:var(--muted)}
+.run-graph{display:block;margin:4px 0 2px;font:12px var(--mono);overflow:visible}
+.run-graph text{text-anchor:middle;fill:var(--ink)}
+.run-graph .ge path{fill:none;stroke:#8a8d86;stroke-width:1.4}
+.run-graph marker path{fill:#8a8d86}
+.run-graph .gb rect{fill:var(--card);stroke:var(--c);stroke-width:1.6}
+.run-graph .gio rect{fill:#ecede8;stroke:none}
+.run-graph .gio text{fill:var(--muted)}
+.run-graph .gj circle{fill:var(--card);stroke:var(--ink);stroke-width:1.4}
+.run-graph .gj text{font-size:15px;font-weight:600}
 .run details{margin-top:10px}
 .run summary{cursor:pointer;color:var(--muted);font-size:13px}
 @media (max-width:900px){.run-body{grid-template-columns:1fr}}
@@ -2549,8 +2619,59 @@ function hook(div) {
     if (p) openRun(p.customdata, div);
   });
 }
+// a run's graph, top to bottom: a node one row below the lowest node that feeds it, the
+// nodes of a row side by side; a block is a box, a join a circle, the input and output pills
+const JOINS = {add: '+', sub: '−', mul: '×', cat: '∥', stack: '∥', matmul: '@'};
+function graphSvg(g, colour) {
+  const byId = new Map(g.nodes.map(n => [n.id, n]));
+  const into = new Map(g.nodes.map(n => [n.id, []]));
+  g.edges.forEach(([s, t]) => { if (into.has(t) && byId.has(s)) into.get(t).push(s); });
+  const row = new Map();
+  const rowOf = id => {
+    if (row.has(id)) return row.get(id);
+    row.set(id, 0);
+    const r = Math.max(-1, ...into.get(id).map(rowOf)) + 1;
+    row.set(id, r);
+    return r;
+  };
+  g.nodes.forEach(n => rowOf(n.id));
+  // a branch sits as low as it can, beside the path it joins, rather than up at its source
+  const out = new Map(g.nodes.map(n => [n.id, []]));
+  g.edges.forEach(([s, t]) => { if (out.has(s) && byId.has(t)) out.get(s).push(t); });
+  [...g.nodes].sort((a, b) => row.get(b.id) - row.get(a.id)).forEach(n => {
+    const next = out.get(n.id).map(t => row.get(t));
+    if (next.length && n.kind !== 'input') row.set(n.id, Math.max(row.get(n.id), Math.min(...next) - 1));
+  });
+  const held = [];
+  g.nodes.forEach(n => (held[row.get(n.id)] ||= []).push(n));
+  const rows = held.filter(Boolean);
+  const CH = 7.2, H = 26, GAP = 18, STEP = 52, PAD = 10;
+  const isJoin = n => n.kind in JOINS || (n.kind[0] === n.kind[0].toLowerCase() && !['input', 'output'].includes(n.kind));
+  const w = n => (isJoin(n) ? H : Math.max(56, n.label.length * CH + 22));
+  const widths = rows.map(r => r.reduce((a, n) => a + w(n), 0) + GAP * (r.length - 1));
+  const W = Math.max(...widths) + 2 * PAD, pos = new Map();
+  rows.forEach((r, k) => {
+    let x = (W - widths[k]) / 2;
+    r.forEach(n => { pos.set(n.id, {x, y: PAD + k * STEP, w: w(n)}); x += w(n) + GAP; });
+  });
+  const Ht = PAD * 2 + (rows.length - 1) * STEP + H;
+  const edges = g.edges.filter(([s, t]) => pos.has(s) && pos.has(t)).map(([s, t]) => {
+    const a = pos.get(s), b = pos.get(t), x1 = a.x + a.w / 2, y1 = a.y + H, x2 = b.x + b.w / 2, y2 = b.y - 3;
+    return `<path d='M${x1},${y1} C${x1},${y1 + 26} ${x2},${y2 - 26} ${x2},${y2}' marker-end='url(#gh)'/>`;
+  }).join('');
+  const boxes = g.nodes.map(n => {
+    const p = pos.get(n.id), cx = p.x + p.w / 2, cy = p.y + H / 2;
+    if (isJoin(n)) return `<g class='gj'><circle cx='${cx}' cy='${cy}' r='${H / 2}'/><text x='${cx}' y='${cy + 5}'>${html(JOINS[n.kind] || n.kind)}</text><title>${html(n.kind)}</title></g>`;
+    const io = n.kind === 'input' || n.kind === 'output';
+    return `<g class='${io ? 'gio' : 'gb'}'><rect x='${p.x}' y='${p.y}' width='${p.w}' height='${H}' rx='${io ? H / 2 : 5}'/>`
+      + `<text x='${cx}' y='${cy + 4}'>${html(n.label)}</text></g>`;
+  }).join('');
+  return `<svg class='run-graph' viewBox='0 0 ${W} ${Ht}' width='${W}' style='--c:${colour};max-width:100%' role='img' aria-label='the graph of the model'>`
+    + `<defs><marker id='gh' viewBox='0 0 8 8' refX='7' refY='4' markerWidth='7' markerHeight='7' orient='auto'><path d='M0,0 L8,4 L0,8 z'/></marker></defs>`
+    + `<g class='ge'>${edges}</g>${boxes}</svg>`;
+}
 // a click on a run of view 1 opens it whole under the picture
-const RUNS = JSON.parse(document.getElementById('front-runs')?.textContent || '{}');
+const RUNS =JSON.parse(document.getElementById('front-runs')?.textContent || '{}');
 const COST_WORDS = {flops_per_image: 'FLOPs per image', training_flops: 'FLOPs of training', n_params: 'parameters', n_train: 'train rows'};
 function openRun(d, div) {
   const [, , , colour, symbol, score, , key] = d;
@@ -2571,9 +2692,13 @@ function openRun(d, div) {
     + `<p class='run-costs'><span><b>${Number(score).toFixed(3)}</b> ${html(metric)}</span>${costs}</p>`
     + `<div class='run-body'><div>`
     + (words ? `<dl class='run-words'>${words}</dl>` : '')
-    + (layers ? `<h4>The layers its forward pass ran, in order</h4><ol class='run-layers'>${layers}</ol>`
-      + `<p class='run-note'>A layer that reads the input's width again (a skip, a router) runs beside the line, `
-      + `not after it; of a mixture of experts only the expert that ran shows.</p>` : '')
+    + (r.graph
+      ? `<h4>Its model, block by block</h4>${graphSvg(r.graph, colour)}`
+        + `<p class='run-note'>A box is a block of the components; a circle joins two paths (+ adds them, ∥ puts them side by side).</p>`
+        + (layers ? `<details><summary>the layers its forward pass ran · ${r.layers.length}</summary><ol class='run-layers'>${layers}</ol></details>` : '')
+      : layers ? `<h4>The layers its forward pass ran, in order</h4><ol class='run-layers'>${layers}</ol>`
+        + `<p class='run-note'>A layer that reads the input's width again (a skip, a router) runs beside the line, `
+        + `not after it; of a mixture of experts only the expert that ran shows.</p>` : '')
     + `<details><summary>every param of the run · ${Object.keys(r.config).length}</summary><p class='run-config'>${config}</p></details>`
     + `</div><div><h4>Its run, epoch by epoch</h4><div class='run-curves'></div></div></div>`;
   box.hidden = false;

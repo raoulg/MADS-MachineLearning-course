@@ -391,8 +391,10 @@ the choices. The five views are the same every lesson and stand in this order:
    they ran. Every drawing keeps the same axes, legend frame and strip rows, so a chip
    changes what is drawn and not where. Pointing at a trial shows a card: who ran it,
    their idea, its choices, its score and its cost. A click on it opens the whole run
-   under the picture: its idea's question and expectation, its costs, the layers its
-   forward pass ran, every param, and its loss and score epoch by epoch.
+   under the picture: its idea's question and expectation, its costs, its model drawn
+   block by block from the graph in its `architecture.json` (a box per block of the
+   components, a circle where two paths join; a run without a graph lists the layers its
+   forward pass ran), every param, and its loss and score epoch by epoch.
 2. **Learning curves**: the train and test loss of every trial per epoch, per size group.
 3. **Heatmaps**: one grid at a time. A chip per pair of axes on the card shows its grid
    over every search that tried both, every data share together; a chip per data share

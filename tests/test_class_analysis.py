@@ -1,5 +1,6 @@
 """The numbers behind the pictures of class_analysis.py, and the page it writes."""
 
+import json
 import math
 import re
 
@@ -1694,3 +1695,36 @@ def test_a_signature_reads_as_a_line_per_layer_that_shapes_the_numbers():
         "Linear 16→321",
     ]
     assert class_analysis.layer_lines(None) == []
+
+
+def test_a_graph_of_a_run_is_drawn_small_with_a_label_per_block():
+    node = {"input_shapes": [], "output_shape": None, "params": None, "attrs": {}}
+    architecture = {
+        "graph": {
+            "nodes": [
+                {**node, "id": 0, "kind": "input"},
+                {**node, "id": 1, "kind": "Dense", "input_shapes": [[2, 384]], "output_shape": [2, 64],
+                 "params": 24640, "attrs": {"activation": "gelu", "norm": "none", "dropout": 0.1}},
+                {**node, "id": 2, "kind": "Conv2D", "input_shapes": [[2, 2, 16, 24]], "output_shape": [2, 8, 16, 24],
+                 "params": 152, "attrs": {"kernel_size": 3}},
+                {**node, "id": 3, "kind": "SparseMoE", "input_shapes": [[2, 384]], "output_shape": [2, 321],
+                 "params": 9, "attrs": {"n_experts": 8, "expert": "Head", "k": 1}},
+                {**node, "id": 4, "kind": "Activation", "input_shapes": [[2, 64]], "output_shape": [2, 64],
+                 "params": 0, "attrs": {"activation": "gelu"}},
+                {**node, "id": 5, "kind": "add"},
+            ],
+            "edges": [{"source": 0, "target": 1}, {"source": 1, "target": 5}],
+        }
+    }  # fmt: skip
+    graph = class_analysis.graph_of(json.dumps(architecture))
+    assert graph is not None
+    assert [n["label"] for n in graph["nodes"]] == [
+        "input",
+        "Dense 384→64 · gelu · dropout 0.1",
+        "Conv2D 2→8 · kernel 3",
+        "SparseMoE 384→321 · 8 × Head · k 1",
+        "Activation · gelu",
+        "add",
+    ]
+    assert graph["edges"] == [[0, 1], [1, 5]]
+    assert class_analysis.graph_of({"signature": "Linear(4->2)"}) is None
