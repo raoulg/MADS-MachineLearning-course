@@ -7,9 +7,11 @@
 A deck slide is rendered in the system Chrome at 1920 x 1080 with every build step shown,
 and the figure is the slide's body without its title, kicker and page number. A class page
 figure is one plotly chart of `artefacts/class-analysis/lesson<N>/index.html` (written by
-`make dashboard LESSON=<N>`), drawn at print size with every login of the class taken off
-it: the script reads the logins from the runs repository (`$MADS_RUNS_REPO`, default
-`../mads-runs`) and stops, naming the login, when one is readable in a figure.
+`make dashboard LESSON=<N>`), drawn at print size without the annotations that label a
+point. The script reads the logins of the class from the runs repository
+(`$MADS_RUNS_REPO`, default `../mads-runs`) and the display names of the teacher's roster
+(`$MADS_ROSTER`, a TOML file of `login = "Name"` lines, under a `[names]` table or at the
+top), and stops, naming the login or name, when one is readable in a figure.
 
 The class figures exist for lesson 3. The figures of lessons 1 and 2 in `reader/img/lesson1`
 and `reader/img/lesson2` are kept as files.
@@ -22,6 +24,7 @@ import base64
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
@@ -184,16 +187,11 @@ CLASS_PANELS = {
 
 BACKGROUND = {"paper_bgcolor": "#f4f2ee", "plot_bgcolor": "#f4f2ee"}
 
-# Runs in the page: strips `<login> · ` from the annotations and drops those that are a
-# login alone, draws the chart at print
-# size and returns its image with the visible text it holds.
+# Runs in the page: drops the annotations that point at a point (the labels of points),
+# draws the chart at print size and returns its image with the visible text it holds.
 CUT_JS = """
 async (el, a) => {
-  const lower = a.logins.map(l => l.toLowerCase() + ' \\u00b7 ');
-  const bare = t => { const s = (t || '').toLowerCase();
-    const k = lower.findIndex(l => s.startsWith(l)); return k < 0 ? t : t.slice(lower[k].length); };
-  const alone = t => a.logins.some(l => l.toLowerCase() === (t || '').trim().toLowerCase());
-  const notes = (el.layout.annotations || []).filter(n => !alone(n.text)).map(n => ({...n, text: bare(n.text)}));
+  const notes = (el.layout.annotations || []).filter(n => n.showarrow === false);
   await Plotly.relayout(el, Object.assign({annotations: notes}, a.look, a.relayout));
   const w = el.layout.width || 1300, h = el.layout.height || 760;
   await Plotly.relayout(el, {width: w, height: h});
@@ -204,8 +202,19 @@ async (el, a) => {
 """
 
 
+def roster_names() -> list[str]:
+    """The logins and display names of the roster `$MADS_ROSTER` names; empty without one."""
+    path = os.environ.get("MADS_ROSTER")
+    if not path or not Path(path).is_file():
+        return []
+    data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    table = data.get("names", data)
+    return [x for k, v in table.items() if isinstance(v, str) for x in (str(k), v)]
+
+
 def class_logins(lesson: int) -> list[str]:
-    """The logins of the class: the directories of `lesson<N>/` on the main of the runs repository."""
+    """The names to keep out of a figure: the directories of `lesson<N>/` on the main of
+    the runs repository, the logins and the display names of the roster."""
     repo = Path(os.environ.get("MADS_RUNS_REPO", ROOT.parent / "mads-runs"))
     for remote in ("upstream", "origin"):
         listed = subprocess.run(
@@ -215,23 +224,23 @@ def class_logins(lesson: int) -> list[str]:
             encoding="utf-8",
         )
         if listed.returncode == 0:
-            return listed.stdout.split()
+            return [*listed.stdout.split(), *roster_names()]
     sys.exit(f"cannot read the logins of lesson {lesson} from the runs repository {repo}")
 
 
 def cut_chart(page: Page, selector: str, path: Path, logins: list[str], relayout: dict) -> int:
     """Draw one plotly chart whole at print size and write it to `path`; returns its number of points.
 
-    A label of the form `<login> · <idea>` keeps its idea, a label that is a login goes. The visible text of the chart
-    (title, annotations, legend, ticks, axis titles) is read before the image is written,
-    and the script stops when a login of the class is in it."""
+    Annotations that label a point are left off. The visible text of the chart (title,
+    annotations, legend, ticks, axis titles) is read before the image is written, and the
+    script stops when a name in `logins` (a login or a roster name) is in it."""
     drawn = page.locator(selector).first.evaluate(
-        CUT_JS, {"logins": logins, "look": BACKGROUND, "relayout": relayout}
+        CUT_JS, {"look": BACKGROUND, "relayout": relayout}
     )
     visible = " ".join(drawn["texts"]).lower()
     for login in logins:
         if login.lower() in visible:
-            sys.exit(f"{path.name}: the login {login} is readable in the figure; nothing written")
+            sys.exit(f"{path.name}: the name {login} is readable in the figure; nothing written")
     path.write_bytes(base64.b64decode(drawn["img"].split(",", 1)[1]))
     return drawn["points"]
 
