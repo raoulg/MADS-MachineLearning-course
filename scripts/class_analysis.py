@@ -1131,10 +1131,10 @@ def front_view(
     finals: pd.DataFrame,
 ) -> tuple[str, dict[str, go.Figure]]:
     """View 1: every finished trial as its score against its cost, coloured by who ran
-    it (with a strip per student of the cost of their own studies) or by a design axis
-    of the card, each level of it in one hue on every drawing. Coloured by an axis, the
-    view shows one part of the split at a time. Each drawing is one figure keyed
-    `cost|colour|split`; chips pick it."""
+    it or by a design axis of the card, each level of it in one hue on every drawing, with
+    a strip per person under it of the cost of every trial they ran. Every drawing has the
+    same rows of strips and the axes of the whole class, so a chip changes what is drawn
+    and not where. Each drawing is one figure keyed `cost|colour|split`; chips pick it."""
     costs = [(c, w) for c, w in card.costs if (column(trials, c) > 0).any()] or list(
         card.costs[:1]
     )
@@ -1150,8 +1150,14 @@ def front_view(
         trials = trials.assign(**{f"_level_{a}": named})
     label = trials.student.map(lambda s: names.get(s, s))
     idea = what_of(trials, tags)
-    point = [a for a in card.never_pooled if f"p_{a}" in trials]
-    detail = (
+    # what a run is, as lines of its card: where it lies on the axes no view pools over
+    # and on the axes the view colours by
+    point = list(
+        dict.fromkeys(
+            a for a in (*card.never_pooled, *card.colour) if f"p_{a}" in trials
+        )
+    )
+    facts = (
         pd.Series(
             [
                 " · ".join(f"{axis_word(a)} {chip_value(v)}" for a, v in zip(point, vals, strict=True) if is_set(v))
@@ -1162,17 +1168,13 @@ def front_view(
         if point
         else None
     )  # fmt: skip
-    # pointing at a run shows its idea, and where it lies on the axis never pooled over
-    detail = (
-        idea if detail is None else idea.str.cat(detail, sep=" · ").str.rstrip(" ·")
-    )
+    # a row under every drawing for each student who ran a trial of the class, in every part
+    lined = [p for p in people if (trials.student == p).any() and not is_teacher(p)]
     figs: dict[str, go.Figure] = {}
     baseline = (noise.center, noise.spread) if noise is not None else None
     for cost, cost_label in costs:
         for colour in colours:
             for s in splits:
-                if colour != "student" and axis and s == "all":
-                    continue
                 part = in_split(trials, s)
                 rest = None if s == "all" else trials.drop(part.index)
                 by = "who ran it" if colour == "student" else axis_word(colour)
@@ -1184,10 +1186,9 @@ def front_view(
                     colour="student" if colour == "student" else f"_level_{colour}",
                     colour_label=axis_word(colour), order=order_of.get(colour),
                     looks=people if colour == "student" else None, names=names,
-                    label=label, detail=detail, baseline=baseline,
-                    strips=part[(part.origin == "study") & ~part.student.map(is_teacher).astype(bool)]
-                    if colour == "student" else None,
-                    context=rest, part_label=f"{axis_word(axis or '')} {s}",
+                    label=label, detail=idea, facts=facts, baseline=baseline,
+                    strips=part, strip_rows=lined,
+                    people=people, context=rest, part_label=f"{axis_word(axis or '')} {s}",
                 )  # fmt: skip
     chips = "".join(
         f"<div class='chips' data-dim='{dim}' data-busy='{esc(busiest)}'{hidden}><span class='lbl'>{esc(lbl)}</span>"
@@ -1239,6 +1240,7 @@ def front_view(
         )
         + "<div class='front-wrap'><div><div class='controls'>"
         + chips
+        + "<div class='chips' id='front-level' hidden></div>"
         + "</div><div class='fig' id='front-fig'></div></div><aside class='who'><div class='who-list'>"
         + whos
         + "</div><div class='detail'><p class='muted' data-who=''>Click a student to light up "
@@ -2311,6 +2313,14 @@ main{max-width:1500px;margin:0 auto;padding:14px 22px 60px}
 .front-wrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px}
 .controls{display:flex;flex-wrap:wrap;gap:8px 22px;margin-bottom:6px}
 aside.who{display:flex;flex-direction:column;gap:10px;min-width:0}
+.tip{position:fixed;z-index:20;pointer-events:none;max-width:320px;background:var(--card);border:1px solid var(--rule);border-left:5px solid var(--c,var(--ink));border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.14);padding:10px 13px;font-size:13px;line-height:1.4}
+.tip-head{display:flex;align-items:center;gap:7px;font-size:14.5px;font-weight:600}
+.tip-idea{margin:3px 0 7px}
+.tip-facts{display:grid;grid-template-columns:auto 1fr;gap:1px 12px;margin:0 0 7px;font-size:12.5px}
+.tip-facts dt{color:var(--muted)}
+.tip-facts dd{margin:0;font-family:var(--mono)}
+.tip-xy{display:flex;flex-wrap:wrap;gap:4px 16px;border-top:1px solid var(--rule);padding-top:6px;font-size:12.5px;color:var(--muted)}
+.tip-xy b{font-family:var(--mono);color:var(--ink);font-weight:600}
 .who-list{display:flex;flex-direction:column;gap:2px}
 .who-list button{display:grid;grid-template-columns:18px 1fr auto;gap:8px;align-items:center;text-align:left;border:1px solid transparent;background:none;border-radius:6px;padding:4px 8px}
 .who-list button[aria-pressed=true]{background:var(--card);border-color:var(--rule)}
@@ -2354,8 +2364,70 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 function draw(div, key) {
   const f = FIGS[key];
   if (!div || !f) return;
-  Plotly.react(div, f.data, f.layout, CFG);
+  // a run of view 1 is told by a card of its own, not by plotly's label
+  const data = div.id === 'front-fig' ? f.data.map(t => t.customdata ? {...t, hoverinfo: 'none'} : t) : f.data;
+  Plotly.react(div, data, f.layout, CFG);
   div.dataset.drawn = key;
+  if (div.id === 'front-fig') hook(div);
+}
+const tip = document.createElement('div');
+tip.className = 'tip';
+tip.hidden = true;
+document.body.append(tip);
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+function sci(v) {
+  const [m, e] = Number(v).toExponential(1).split('e');
+  const n = Number(e);
+  return `${m}·10${n < 0 ? '⁻' : ''}${String(Math.abs(n)).split('').map(d => SUP[d]).join('')}`;
+}
+function html(t) {
+  return String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+const SHAPES = {
+  circle: "<circle cx='8' cy='8' r='5'/>", square: "<rect x='3.5' y='3.5' width='9' height='9'/>",
+  diamond: "<path d='M8 2l6 6-6 6-6-6z'/>", 'triangle-up': "<path d='M8 2.5l6 10.5H2z'/>",
+  'triangle-down': "<path d='M8 13.5L2 3h12z'/>", star: "<path d='M8 1.5l1.9 4.3 4.6.4-3.5 3 1.1 4.6L8 11.3 3.9 13.8 5 9.2l-3.5-3 4.6-.4z'/>",
+  pentagon: "<path d='M8 2l6 4.4-2.3 7.1H4.3L2 6.4z'/>",
+  x: "<path d='M3 3l10 10M13 3L3 13' fill='none' stroke-width='3'/>", cross: "<path d='M8 2v12M2 8h12' fill='none' stroke-width='3.4'/>",
+};
+function icon(symbol, c) {
+  const open = /-open$/.test(symbol || '');
+  const shape = SHAPES[(symbol || 'circle').replace(/-open$/, '')] || SHAPES.circle;
+  return `<svg width='16' height='16' viewBox='0 0 16 16' fill='${open ? 'none' : c}' stroke='${c}' stroke-width='${open ? 1.6 : 0}' aria-hidden='true'>${shape}</svg>`;
+}
+function card(d, div) {
+  const [name, idea, facts, colour, symbol, score, cost] = d;
+  const lines = (facts || '').split(' · ').filter(Boolean).map(f => {
+    const at = f.lastIndexOf(' ');
+    return `<dt>${html(f.slice(0, at))}</dt><dd>${html(f.slice(at + 1))}</dd>`;
+  }).join('');
+  const y = div.layout.yaxis.title.text || 'score', x = div.layout.xaxis.title.text || 'cost';
+  tip.style.setProperty('--c', colour);
+  return `<div class='tip-head'>${icon(symbol, colour)}<span>${html(name)}</span></div>`
+    + (idea ? `<div class='tip-idea'>${html(idea)}</div>` : '')
+    + (lines ? `<dl class='tip-facts'>${lines}</dl>` : '')
+    + `<div class='tip-xy'><span>${html(y)} <b>${Number(score).toFixed(3)}</b></span><span>${html(x)} <b>${sci(cost)}</b></span></div>`;
+}
+// above and left of the mouse, where the front has already been read, with room around the mouse
+function place(ev) {
+  const gap = 28, r = tip.getBoundingClientRect();
+  let x = ev.clientX - gap - r.width, y = ev.clientY - gap - r.height;
+  if (x < 8) x = ev.clientX + gap;
+  if (y < 8) y = ev.clientY + gap;
+  tip.style.left = `${x}px`;
+  tip.style.top = `${y}px`;
+}
+function hook(div) {
+  if (div.dataset.hooked) return;
+  div.dataset.hooked = '1';
+  div.on('plotly_hover', e => {
+    const p = e.points.find(q => q.customdata);
+    if (!p) return;
+    tip.innerHTML = card(p.customdata, div);
+    tip.hidden = false;
+    place(e.event);
+  });
+  div.on('plotly_unhover', () => { tip.hidden = true; });
 }
 function drawIn(view) {
   view.querySelectorAll('.fig[data-fig]').forEach(d => { if (d.dataset.drawn !== d.dataset.fig) draw(d, d.dataset.fig); });
@@ -2406,6 +2478,41 @@ function front() {
   $('aside.who').hidden = !people;
   if (div.dataset.drawn !== key) draw(div, key);
   light();
+  focus();
+}
+// coloured by a choice, one value at a time: its runs in colour with its front, the rest grey;
+// a chip per value with runs in the drawing, opening on the value with the most runs
+st.level = null;
+function focus() {
+  const div = document.getElementById('front-fig'), box = $('#front-level');
+  if (!div || !box || !div._fullData) return;
+  // read the traces as given: plotly leaves a hidden trace's meta and mode out of _fullData
+  const where = ok => div.data.map((t, i) => (ok(t) ? i : -1)).filter(i => i >= 0);
+  const dots = where(t => t.mode === 'markers' && t.legendgroup);
+  const lines = where(t => t.mode === 'lines' && t.legendgroup);
+  box.hidden = st.colour === 'student' || !dots.length;
+  if (box.hidden) return;
+  const value = i => String(div.data[i].meta);
+  const size = i => (div._fullData.find(f => f.index === i)?.x || []).length;
+  // the values in the order of the drawing as built, however the traces were moved since
+  const pos = {}, hue = {};
+  FIGS[div.dataset.drawn].data.forEach((t, i) => {
+    if (t.mode === 'markers' && t.legendgroup) { pos[String(t.meta)] = i; hue[String(t.meta)] = t.marker.color; }
+  });
+  const counts = dots.map(i => [value(i), size(i)]).sort((x, y) => pos[x[0]] - pos[y[0]]);
+  if (!counts.some(([v]) => v === st.level)) st.level = counts.reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  const word = $('#view-front .chips[data-dim=colour] button[aria-pressed=true]')?.textContent || '';
+  box.innerHTML = `<span class='lbl'>${html(word)}</span>` + counts.map(([v]) =>
+    `<button type='button' class='chip' data-value='${html(v)}' aria-pressed='${v === st.level}'>${html(v)}</button>`).join('');
+  box.querySelectorAll('button').forEach(b => b.onclick = () => { st.level = b.dataset.value; focus(); });
+  const on = i => value(i) === st.level;
+  Plotly.restyle(div, {
+    'marker.color': dots.map(i => (on(i) ? hue[value(i)] : '#bdbfb8')),
+    'marker.opacity': dots.map(i => (on(i) ? 0.9 : 0.3)),
+  }, dots);
+  Plotly.restyle(div, {visible: lines.map(on)}, lines);
+  const mine = dots.find(on);
+  if (mine !== undefined && mine !== div.data.length - 1) Plotly.moveTraces(div, mine);
 }
 function light() {
   const div = document.getElementById('front-fig');
@@ -2415,7 +2522,7 @@ function light() {
   div.data.forEach((t, i) => {
     if (!people || typeof t.meta !== 'string') return;
     idx.push(i);
-    op.push(!st.who ? (t.yaxis === 'y2' ? .7 : .62) : (t.meta === st.who ? .95 : .08));
+    op.push(!st.who ? (t.yaxis === 'y2' ? .7 : .85) : (t.meta === st.who ? .95 : .08));
   });
   if (idx.length) Plotly.restyle(div, {'marker.opacity': op}, idx);
   $('.who-list').classList.toggle('dim', !!(people && st.who));

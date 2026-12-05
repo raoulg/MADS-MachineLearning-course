@@ -549,6 +549,49 @@ def test_a_part_against_the_rest_keeps_the_axes_and_draws_both_lines():
     assert list(own.x) == list(pareto(part, "flops").flops)
 
 
+def test_every_drawing_of_the_front_has_the_same_frame_whatever_it_shows():
+    runs = runs_of_two_searches()
+    part, rest = runs[runs.student == "ann"], runs[runs.student != "ann"]
+    faces = looks(["ann", "ben"])
+    front = partial(
+        blocks.front, title="t", cost="flops", cost_label="FLOPs", people=faces,
+        strip_rows=["ann", "ben"],
+    )  # fmt: skip
+    by_who = front(runs, looks=faces, strips=runs)
+    by_gate = front(part, colour="p_gate", context=rest, strips=part)
+    for a, b in ((by_who, by_gate),):
+        assert a.layout.height == b.layout.height
+        assert a.layout.margin.t == b.layout.margin.t
+        assert list(a.layout.yaxis.domain) == list(b.layout.yaxis.domain)
+        assert list(a.layout.yaxis2.ticktext) == list(b.layout.yaxis2.ticktext)
+    # the strip of a student without runs in the part keeps its row, empty
+    ben = next(t for t in by_gate.data if t.yaxis == "y2" and t.meta == "ben")
+    assert len(ben.x) == 0
+    # coloured by a choice, no dashed line of the part: one value is shown at a time
+    assert not any(t.line.dash == "dash" for t in by_gate.data if t.mode == "lines")
+    assert {t.meta for t in by_gate.data if t.mode == "lines" and t.legendgroup} == {
+        "off",
+        "on",
+    }
+
+
+def test_a_dot_of_the_front_carries_its_card_and_no_name_is_written_on_the_picture():
+    runs = runs_of_two_searches()
+    label = runs.student.map({"ann": "Ann", "ben": "Ben"})
+    fig = blocks.front(
+        runs, title="t", cost="flops", cost_label="FLOPs", looks=looks(["ann", "ben"]),
+        label=label, detail=pd.Series("moe + width", index=runs.index),
+        facts=pd.Series("data share 128 · width 32", index=runs.index),
+    )  # fmt: skip
+    dots = next(t for t in fig.data if t.meta == "ann" and t.mode == "markers")
+    card = list(dots.customdata[0])
+    assert card[:3] == ["Ann", "moe + width", "data share 128 · width 32"]
+    assert card[3] == looks(["ann", "ben"])["ann"].colour
+    assert not [a for a in fig.layout.annotations if a.text in ("Ann", "Ben")]
+    # the dots lie on top of the line of the front
+    assert fig.data[-1].mode == "markers"
+
+
 def test_a_grid_cell_of_one_run_shows_its_value_and_takes_no_frame():
     runs = pd.DataFrame({
         "depth": ["1", "1", "1", "2"], "width": ["8"] * 4,

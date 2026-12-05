@@ -384,11 +384,12 @@ the choices. The five views are the same every lesson and stand in this order:
 
 1. **Pareto curve**: every finished trial, its score against its cost, with
    the front of the best trials. Chips colour it by student or by a design axis of the
-   card, and split it by the axis never pooled over. Coloured by a design axis, each value
-   keeps one colour, and the picture shows one part of the split at a time, opening on the
-   part with the most trials. Coloured by student, a strip under
-   the picture shows the cost each student's own studies covered; the teacher's
-   handed-out search has no strip and stands last in the list.
+   card, and split it by the axis never pooled over. Coloured by a design axis, a chip per
+   value shows one value at a time: its trials in its colour with their own front, the
+   rest grey. A strip under the picture shows, per person, the cost of every trial
+   they ran. Every drawing keeps the same axes, legend frame and strip rows, so a chip
+   changes what is drawn and not where. Pointing at a trial shows a card: who ran it,
+   their idea, its choices, its score and its cost.
 2. **Learning curves**: the train and test loss of every trial per epoch, per size group.
 3. **Heatmaps**: a grid per pair of axes on the card, over every search that
    tried both. A cell is the median of its trials above the baseline, with its count and

@@ -13,7 +13,6 @@ a lesson or a student wants drawn comes in as columns and arguments.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -62,6 +61,7 @@ COLD_HOT = [
     [1, "#b2182b"],
 ]
 TITLE_EM = 9  # pixels a character of a figure's title takes, at its size of 16
+LEGEND_PX = 72  # the frame above the front for its legend: three rows
 
 
 def _records(table: pd.DataFrame) -> list[Any]:
@@ -106,8 +106,12 @@ def front(
     names: Mapping[str, str] | None = None,
     label: pd.Series | None = None,
     detail: pd.Series | None = None,
+    facts: pd.Series | None = None,
     baseline: tuple[float, float] | None = None,
     strips: pd.DataFrame | None = None,
+    strip_rows: Sequence[str] | None = None,
+    people: Mapping[str, Look] | None = None,
+    who: str = "student",
     context: pd.DataFrame | None = None,
     part_label: str = "",
     height: int = 560,
@@ -118,19 +122,28 @@ def front(
     With `context`, `runs` are a part of the class (`part_label` says which, as in "data
     share 128") and `context` the rest of it: the rest is drawn in grey behind the part,
     the axes are those of the whole class, the black line is the cheapest way of the
-    whole class, and a dashed line the cheapest way of the part alone, whose points carry
-    their `label`.
+    whole class, and, coloured by who ran it, a dashed line the cheapest way of the part
+    alone.
 
     With `looks`, a run is coloured and shaped by who ran it (`colour` holds the login),
-    one trace per person whose `meta` is the login, named by `names`; `strips`, a frame
-    of runs of the same people, adds a row under the picture per person who has runs in
-    it, with a tick at the cost of each of those runs. Without `looks`, a run is coloured by its level of
-    `colour` (`levels`, or with `order` the levels `colour` already holds, in that order,
-    so a level has the same hue on every drawing), named `colour_label` in the legend, and a step line per level
-    is the cheapest way to each score among the runs of that level. `label` names a run; every point of the front
-    carries it. `detail` is a line more about a run, shown when it is pointed at.
-    `baseline` (score, spread) is a band, or a line of text when it lies under the
-    scores drawn."""
+    one trace per person whose `meta` is the login, named by `names`. Without `looks`, a
+    run is coloured by its level of `colour` (`levels`, or with `order` the levels
+    `colour` already holds, in that order, so a level has the same hue on every drawing),
+    named `colour_label` in the legend, and a step line per level is the cheapest way to
+    each score among the runs of that level; the dots and the line of a level carry the
+    level as their `meta`, so a page can show one level at a time. The dots lie on top of
+    every line.
+
+    `strips`, runs of the people in `who`, adds a row under the picture per person (the
+    `strip_rows`, else every person in `strips`), with a tick at the cost of each of
+    their runs, in the colour of `people` (else `looks`). Rows given as `strip_rows` and a
+    legend in a frame of its own keep the picture the same size whatever is drawn in it.
+
+    Every dot carries a card in its `customdata`: `[label, detail, facts, colour, symbol,
+    score, cost]`, `label` the name of who ran it, `detail` their idea, `facts` lines
+    about the run, colour and symbol those of the person in `people` (else `looks`); its
+    `hovertext` holds the same as plain text. `baseline` (score, spread) is a band, or a
+    line of text when it lies under the scores drawn."""
     _needs("front", runs, score, cost, colour)
     pts = runs[(pd.to_numeric(runs[cost], errors="coerce") > 0) & runs[score].notna()]
     rest = (
@@ -159,29 +172,42 @@ def front(
         if detail is not None
         else pd.Series("", index=pts.index)
     )
+    lines = (
+        facts.reindex(pts.index).fillna("").map(plain)
+        if facts is not None
+        else pd.Series("", index=pts.index)
+    )
     hover = [
-        "<br>".join(p for p in (t, m, f"{s:.3f} at {c:.3g}") if p)
-        for t, m, s, c in zip(text, more, pts[score], pts[cost], strict=True)
+        "<br>".join(p for p in (t, m, f, f"{s:.3f} at {c:.3g}") if p)
+        for t, m, f, s, c in zip(text, more, lines, pts[score], pts[cost], strict=True)
     ]
-    pts = pts.assign(_hover=hover)
+    faces = people or looks or {}
+    person = (
+        pts[who].astype(str)
+        if who in pts
+        else pd.Series("", index=pts.index, dtype=object)
+    )
+    card = [
+        [t, m, f, faces.get(p, NOBODY).colour, faces.get(p, NOBODY).symbol, float(s), float(c)]
+        for t, m, f, p, s, c in zip(text, more, lines, person, pts[score], pts[cost], strict=True)
+    ]  # fmt: skip
+    pts = pts.assign(_hover=hover, _card=card)
     rows: list[str] = []
     if looks is not None:
         present = list(dict.fromkeys(pts[colour].astype(str)))
         order = [p for p in looks if p in present] + sorted(
             p for p in present if p not in looks
         )
-        for who in order:
-            mine = pts[pts[colour].astype(str) == who]
-            look = looks.get(who, NOBODY)
+        for one in order:
+            mine = pts[pts[colour].astype(str) == one]
+            look = looks.get(one, NOBODY)
             fig.add_scatter(
-                x=mine[cost], y=mine[score], mode="markers", name=plain(_name(names, who)),
-                meta=who, showlegend=False, hovertext=mine._hover, hoverinfo="text",
-                marker={"color": look.colour, "symbol": look.symbol, "size": 7, "opacity": 0.62,
-                        "line": {"width": 0.5, "color": "#ffffff"}},
+                x=mine[cost], y=mine[score], mode="markers", name=plain(_name(names, one)),
+                meta=one, showlegend=False, hovertext=mine._hover, hoverinfo="text",
+                customdata=list(mine._card),
+                marker={"color": look.colour, "symbol": look.symbol, "size": 9, "opacity": 0.85,
+                        "line": {"width": 0.8, "color": "#ffffff"}},
             )  # fmt: skip
-        if strips is not None:
-            has = set(strips[colour].astype(str)) if colour in strips else set()
-            rows = [p for p in order if p in looks and p in has]
     else:
         named, found = (
             levels(pts[colour]) if order is None else (pts[colour], list(order))
@@ -195,22 +221,20 @@ def front(
             group = f"{colour_label or colour} {value}"
             fig.add_scatter(
                 x=mine[cost], y=mine[score], mode="markers", legendgroup=group, showlegend=False,
-                meta=value, hovertext=mine._hover, hoverinfo="text",
+                meta=value, hovertext=mine._hover, hoverinfo="text", customdata=list(mine._card),
                 marker={"color": hue, "size": 7.5, "opacity": 0.8,
                         "line": {"width": 0.6, "color": "#ffffff"}},
             )  # fmt: skip
             ahead = pareto(mine, cost, score)
             fig.add_scatter(
-                x=ahead[cost], y=ahead[score], mode="lines+markers", name=plain(group), legendgroup=group,
-                line={"shape": "hv", "color": hue, "width": 2.6}, marker={"size": 7, "color": hue},
-                hovertext=ahead._hover, hoverinfo="text",
+                x=ahead[cost], y=ahead[score], mode="lines", name=plain(group), legendgroup=group,
+                meta=value, line={"shape": "hv", "color": hue, "width": 3}, hoverinfo="skip",
             )  # fmt: skip
     best = pareto(pts, cost, score)
     if context is None:
         fig.add_scatter(
-            x=best[cost], y=best[score], mode="lines+markers", name="the cheapest way to each score",
-            line={"shape": "hv", "color": INK, "width": 1.6}, marker={"size": 6, "color": INK},
-            hovertext=best._hover, hoverinfo="text", showlegend=looks is None,
+            x=best[cost], y=best[score], mode="lines", name="the cheapest way to each score",
+            line={"shape": "hv", "color": INK, "width": 1.6}, hoverinfo="skip",
         )  # fmt: skip
     else:
         whole = pareto(
@@ -220,43 +244,42 @@ def front(
             x=whole[cost], y=whole[score], mode="lines", name="the cheapest way, whole class",
             line={"shape": "hv", "color": INK, "width": 1.6}, hoverinfo="skip",
         )  # fmt: skip
-        if not best.empty:
+        if not best.empty and looks is not None:
             # a white casing under the part's line keeps it apart where it lies on the class's
             fig.add_scatter(
                 x=best[cost], y=best[score], mode="lines", showlegend=False, hoverinfo="skip",
                 line={"shape": "hv", "color": "#ffffff", "width": 6},
             )  # fmt: skip
             fig.add_scatter(
-                x=best[cost], y=best[score], mode="lines+markers",
+                x=best[cost], y=best[score], mode="lines",
                 name=plain(f"the cheapest way, {part_label}" if part_label else "the cheapest way of these runs"),
-                line={"shape": "hv", "color": ORANGE, "width": 3, "dash": "dash"},
-                marker={"size": 8, "color": ORANGE, "line": {"color": "#ffffff", "width": 1.5}},
-                hovertext=best._hover, hoverinfo="text",
+                line={"shape": "hv", "color": ORANGE, "width": 3, "dash": "dash"}, hoverinfo="skip",
             )  # fmt: skip
-    if looks is None:
-        # the dots of the levels lie on top, where a line of the front would hide them
-        top = {id(t) for t in fig.data if t.legendgroup and t.mode == "markers"}
-        fig.data = tuple(t for t in fig.data if id(t) not in top) + tuple(
-            t for t in fig.data if id(t) in top
+    # the dots lie on top, where a line of the front would hide them
+    top = {id(t) for t in fig.data if t.mode == "markers" and t.meta is not None}
+    fig.data = tuple(t for t in fig.data if id(t) not in top) + tuple(
+        t for t in fig.data if id(t) in top
+    )
+    if strips is not None:
+        has = set(strips[who].astype(str)) if who in strips else set()
+        rows = (
+            list(strip_rows)
+            if strip_rows is not None
+            else [p for p in faces if p in has]
         )
     lo, hi = _score_range(pd.concat([pts[score], rest[score]]))
     # the cost axis spans the part and the rest alike, so a part keeps the class's axes
     costs = np.log10(pd.concat([pts[cost], rest[cost]]).astype(float))
     pad = 0.05 * (costs.max() - costs.min() or 1)
     x_range = [costs.min() - pad, costs.max() + pad] if len(costs) else None
-    notes: list[dict] = [
-        {
-            "x": math.log10(float(best.loc[i, cost])), "y": float(best.loc[i, score]),
-            "text": text[i], "showarrow": True, "arrowhead": 0, "arrowwidth": 1,
-            "arrowcolor": INK, "ax": -12, "ay": -14, "xanchor": "right",
-            "font": {"size": 12, "color": INK}, "bgcolor": "rgba(242,243,239,.85)",
-        }
-        for i in best.index
-        if text.get(i, "")
-    ]  # fmt: skip
+    notes: list[dict] = []
+    top_px, bottom_px = (
+        LEGEND_PX + 56,
+        50,
+    )  # the legend has a frame of its own above the picture
     strip_px = 24 * len(rows) + 30 if rows else 0  # a row per person under the picture
-    height += strip_px
-    split = strip_px / (height - 106) if rows else 0.0
+    height += strip_px + LEGEND_PX
+    split = strip_px / (height - top_px - bottom_px) if rows else 0.0
     shapes: list[dict] = []
     y0 = lo
     if baseline is not None:
@@ -282,18 +305,19 @@ def front(
             })  # fmt: skip
     if rows and strips is not None:
         has = strips[pd.to_numeric(strips[cost], errors="coerce") > 0]
-        for k, who in enumerate(rows):
-            mine = has[has[colour].astype(str) == who]
-            look = looks.get(who, NOBODY) if looks else NOBODY
+        for k, person_ in enumerate(rows):
+            mine = has[has[who].astype(str) == person_] if who in has else has.iloc[:0]
             fig.add_scatter(
                 x=mine[cost], y=[k] * len(mine), yaxis="y2", mode="markers",
-                meta=who, showlegend=False, hoverinfo="skip",
-                marker={"symbol": "line-ns-open", "size": 11, "color": look.colour, "opacity": 0.7,
-                        "line": {"width": 1.3}},
+                meta=person_, showlegend=False, hoverinfo="skip",
+                marker={"symbol": "line-ns-open", "size": 11, "color": faces.get(person_, NOBODY).colour,
+                        "opacity": 0.7, "line": {"width": 1.3}},
             )  # fmt: skip
     style(
-        fig, height, title, margin={"l": 110 if rows else 70, "r": 16, "t": 56, "b": 50}
-    )
+        fig, height, title,
+        margin={"l": 110 if rows else 70, "r": 16, "t": top_px, "b": bottom_px},
+        legend={"orientation": "h", "y": 1.0, "yanchor": "bottom", "x": 0, "font": {"size": 12.5}},
+    )  # fmt: skip
     fig.update_layout(
         shapes=shapes,
         annotations=notes,
