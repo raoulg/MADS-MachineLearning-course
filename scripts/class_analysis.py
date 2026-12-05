@@ -452,8 +452,7 @@ def class_noise(df: pd.DataFrame) -> Noise | None:
 IDEA_COLUMNS = [
     "name", "idea", "author", "parents", "missing", "students", "n_runs", "student",
     "study", "dataset", "objective", "base", "base_std", "base_n", "final", "final_std",
-    "final_n", "gain_pt", "expects", "budget", "axes", "studies",
-    "round", "start",
+    "final_n", "gain_pt", "expects", "budget", "axes", "start",
 ]  # fmt: skip
 
 
@@ -501,9 +500,7 @@ def first_of(values: Iterable[object], kind: type) -> object | None:
 def ideas(df: pd.DataFrame, cmp: pd.DataFrame) -> pd.DataFrame:
     """One row per idea of the class: its name, words, author, parents (the names it
     builds on; `missing` those not among the submissions), the students who ran it and
-    their number of runs, its round (the column of the graph, `idea_layout`), its
-    `studies` (student, study, trials; the one that stands for it first), and the
-    study that stands for it: the one `comparisons` has with the most trials, or else
+    their number of runs, and the study that stands for it: the one `comparisons` has with the most trials, or else
     the one with the most trials. Of that study: the winner against its own baseline, in
     points, both with their spread and repeats, its dataset
     and objective, what its author `expects`, its `budget` and the axes it searched.
@@ -545,12 +542,6 @@ def ideas(df: pd.DataFrame, cmp: pd.DataFrame) -> pd.DataFrame:
         else:
             ran = group[(group.student == student) & (group.study == study)]
         axes = first_of(ran.searched_axes, str)
-        own = group[group.study.map(lambda s: isinstance(s, str))]
-        studies = [
-            (s, st, int((g.role == "trial").sum()))
-            for (s, st), g in own.groupby(["student", "study"])
-        ]
-        studies.sort(key=lambda x: (x[:2] != (student, study), -x[2], x[0], x[1]))
         out.append(
             {
                 "name": name,
@@ -568,15 +559,11 @@ def ideas(df: pd.DataFrame, cmp: pd.DataFrame) -> pd.DataFrame:
                 "expects": first_of(ran.expects, str) or "",
                 "budget": first_of(ran.budget, dict),
                 "axes": str(axes).split(",") if axes else [],
-                "studies": studies,
                 "start": ran.start.min() if len(ran) else group.start.min(),
             }
         )
     out.sort(key=lambda r: (r["author"] != COURSE, r["author"], r["name"]))
-    frame = pd.DataFrame(out, columns=IDEA_COLUMNS)
-    depth = idea_depths(frame)
-    frame["round"] = [depth[n] for n in frame.name]
-    return frame
+    return pd.DataFrame(out, columns=IDEA_COLUMNS)
 
 
 EDGE_COLUMNS = [
@@ -655,31 +642,12 @@ def signed(value: float, digits: int = 1) -> str:
     return text.replace("-", "−")
 
 
-def tick(value: float) -> str:
-    """A number at the end of an axis, short: two digits below 0.01, three above."""
-    return f"{value:.2g}" if abs(value) < 0.01 else f"{value:.3g}"
-
-
 def plural(n: object, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
 def searches_text(n: int) -> str:
     return "1 search" if n == 1 else f"{n} searches"
-
-
-def budget_text(budget: object, n_trials: int) -> str:
-    """The budget of a study in words: its minutes and its trials."""
-    if isinstance(budget, dict) and is_number(budget.get("minutes")):
-        minutes = float(budget["minutes"])
-        trials = budget.get("n_trials", n_trials)
-        unit = "minute" if minutes == 1 else "minutes"
-        return f"{minutes:g} {unit}, {plural(trials, 'trial')}"
-    return plural(n_trials, "trial")
-
-
-ON = (True, "true", "on", "yes", 1)
-OFF = (False, "false", "off", "no", 0)
 
 
 def chip_value(value: object) -> str:
@@ -767,12 +735,6 @@ def with_cost(runs: pd.DataFrame) -> pd.DataFrame:
     out["flops"] = measured.fillna(predicted)
     out["flops_kind"] = np.where(measured.notna(), MEASURED, FROM_PARAMS)
     return out
-
-
-def cost_kind(runs: pd.DataFrame) -> str:
-    """Which cost `runs` carry (`with_cost`): `MEASURED` or `TRAINING`."""
-    kinds = set(runs.flops_kind) if "flops_kind" in runs else {TRAINING}
-    return TRAINING if TRAINING in kinds else MEASURED
 
 
 def all_trials(df: pd.DataFrame) -> pd.DataFrame:
@@ -887,37 +849,6 @@ def column(frame: pd.DataFrame, name: str) -> pd.Series:
     return pd.to_numeric(frame[name], errors="coerce")
 
 
-# The size of a head in parameters, for the curves of overfitting.
-HEAD_SIZES = (
-    (0, 1e5, "under 100k params"),
-    (1e5, 4e5, "100k–400k params"),
-    (4e5, math.inf, "over 400k params"),
-)
-
-
-def size_title(lo: float, hi: float, words: str, rows: int | None) -> str:
-    """A head size in parameters, and, with the training rows known, in parameters per
-    training image and in FLOPs per epoch (6 × parameters × rows): FLOPs are parameters
-    times the data seen, so within one epoch the two order heads alike."""
-    if not rows:
-        return words
-
-    def per_image(v: float) -> str:
-        return f"{v / rows:.0f}"
-
-    def per_epoch(v: float) -> str:
-        return flops_text(float(f"{6 * v * rows:.2g}"))
-
-    if lo <= 0:
-        image, epoch = f"under {per_image(hi)}", f"under {per_epoch(hi)}"
-    elif not math.isfinite(hi):
-        image, epoch = f"over {per_image(lo)}", f"over {per_epoch(lo)}"
-    else:
-        image = f"{per_image(lo)}–{per_image(hi)}"
-        epoch = f"{per_epoch(lo).removesuffix(' G')}–{per_epoch(hi)}"
-    return f"{words}<br>{image} per training image<br>{epoch} FLOPs per epoch"
-
-
 def flops_text(v: float) -> str:
     """A count of FLOPs with its SI prefix: 1e9 as 1 G."""
     for div, unit in ((1e15, "P"), (1e12, "T"), (1e9, "G"), (1e6, "M"), (1e3, "k")):
@@ -936,17 +867,6 @@ def count_text(v: object) -> str:
     """A count of parameters on a card: `5.9k`."""
     x = number(v)
     return "–" if math.isnan(x) else flops_text(float(f"{x:.2g}")).replace(" ", "")
-
-
-def decade_ticks(values: pd.Series) -> tuple[list[float], list[str]]:
-    """Tick values and words for a log axis of FLOPs: every power of ten it spans."""
-    v = values.dropna()
-    v = v[v > 0]
-    if v.empty:
-        return [], []
-    low, high = math.floor(math.log10(v.min())), math.ceil(math.log10(v.max()))
-    ticks = [10.0**e for e in range(low, high + 1)]
-    return ticks, [flops_text(t) for t in ticks]
 
 
 def held_text(value: object) -> str:

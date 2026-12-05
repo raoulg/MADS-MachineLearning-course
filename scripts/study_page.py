@@ -78,14 +78,9 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from class_analysis import (
-    HEAD_SIZES,
-    OFF,
-    ON,
     TRAIN_ROWS,
-    budget_text,
     chip_value,
     column,
-    decade_ticks,
     flops_text,
     idea_depths,
     number,
@@ -94,18 +89,17 @@ from class_analysis import (
     read_class,
     runs_frame,
     signed,
-    size_title,
     standard_error,
     study_of,
     train_flops,
 )
-from class_analysis import tick as short
 from run_submission import (
     COURSE,
     LOGIN,
     Submission,
     explain,
     idea_parents,
+    is_number,
 )
 
 from hpo.record import Store
@@ -114,6 +108,67 @@ COURSE_ROOT = Path(__file__).resolve().parents[1]
 PAGES = COURSE_ROOT / "pages"
 ATLAS_COMMANDS = ("atlas-code-nightly", "atlas-code")
 ATLAS_SETUP = "docs/setup/tooling-setup.md, milestone M7 (Atlas)"
+
+
+def short(value: float) -> str:
+    """A number at the end of an axis, short: two digits below 0.01, three above."""
+    return f"{value:.2g}" if abs(value) < 0.01 else f"{value:.3g}"
+
+
+def budget_text(budget: object, n_trials: int) -> str:
+    """The budget of a study in words: its minutes and its trials."""
+    if isinstance(budget, dict) and is_number(budget.get("minutes")):
+        minutes = float(budget["minutes"])
+        trials = budget.get("n_trials", n_trials)
+        unit = "minute" if minutes == 1 else "minutes"
+        return f"{minutes:g} {unit}, {plural(trials, 'trial')}"
+    return plural(n_trials, "trial")
+
+
+ON = (True, "true", "on", "yes", 1)
+OFF = (False, "false", "off", "no", 0)
+
+# The size of a head in parameters, for the curves of overfitting.
+HEAD_SIZES = (
+    (0, 1e5, "under 100k params"),
+    (1e5, 4e5, "100k–400k params"),
+    (4e5, math.inf, "over 400k params"),
+)
+
+
+def size_title(lo: float, hi: float, words: str, rows: int | None) -> str:
+    """A head size in parameters, and, with the training rows known, in parameters per
+    training image and in FLOPs per epoch (6 × parameters × rows): FLOPs are parameters
+    times the data seen, so within one epoch the two order heads alike."""
+    if not rows:
+        return words
+
+    def per_image(v: float) -> str:
+        return f"{v / rows:.0f}"
+
+    def per_epoch(v: float) -> str:
+        return flops_text(float(f"{6 * v * rows:.2g}"))
+
+    if lo <= 0:
+        image, epoch = f"under {per_image(hi)}", f"under {per_epoch(hi)}"
+    elif not math.isfinite(hi):
+        image, epoch = f"over {per_image(lo)}", f"over {per_epoch(lo)}"
+    else:
+        image = f"{per_image(lo)}–{per_image(hi)}"
+        epoch = f"{per_epoch(lo).removesuffix(' G')}–{per_epoch(hi)}"
+    return f"{words}<br>{image} per training image<br>{epoch} FLOPs per epoch"
+
+
+def decade_ticks(values: pd.Series) -> tuple[list[float], list[str]]:
+    """Tick values and words for a log axis of FLOPs: every power of ten it spans."""
+    v = values.dropna()
+    v = v[v > 0]
+    if v.empty:
+        return [], []
+    low, high = math.floor(math.log10(v.min())), math.ceil(math.log10(v.max()))
+    ticks = [10.0**e for e in range(low, high + 1)]
+    return ticks, [flops_text(t) for t in ticks]
+
 
 # What `page.toml` holds, and the question an empty key asks on the page.
 OWN = {

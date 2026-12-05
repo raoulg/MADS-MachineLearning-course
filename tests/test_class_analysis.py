@@ -284,9 +284,10 @@ def test_an_idea_stands_one_column_right_of_its_furthest_parent():
     runs, named = rehearsal()
     df = class_analysis.runs_frame(runs)
     ids = class_analysis.ideas(df, class_analysis.comparisons(df)).set_index("name")
-    rounds = {k: ids.loc[v["idea_name"], "round"] for k, v in named.items()}
+    depth = class_analysis.idea_depths(ids.reset_index())
+    rounds = {k: depth[v["idea_name"]] for k, v in named.items()}
     assert rounds == {"a1": 1, "b2": 1, "b1": 2, "c1": 2, "c2": 3, "d1": 3}
-    assert ids.loc[ROOT["idea_name"], "round"] == 0
+    assert depth[ROOT["idea_name"]] == 0
     assert ids.loc[named["c2"]["idea_name"], "expects"] == "c-both pays"
     eds = class_analysis.edges(ids.reset_index())
     assert len(eds) == 7 and eds.number.sum() == 5  # the two from the course carry none
@@ -373,8 +374,8 @@ def test_a_merge_is_as_deep_as_its_deepest_parent_not_its_nearest():
     e1 = idea_attrs("e", "the wide head and its second layer", [named["a1"]["idea_name"], named["b1"]["idea_name"]])  # fmt: skip
     runs += study_runs("e", "e-merge", e1, 0.70, 0.76)
     df = class_analysis.runs_frame(runs)
-    ids = class_analysis.ideas(df, class_analysis.comparisons(df)).set_index("name")
-    assert ids.loc[e1["idea_name"], "round"] == 3
+    ids = class_analysis.ideas(df, class_analysis.comparisons(df))
+    assert class_analysis.idea_depths(ids)[e1["idea_name"]] == 3
 
 
 def teacher_class():
@@ -564,12 +565,11 @@ def test_the_cost_is_the_measured_flops_and_a_run_without_them_is_predicted():
     assert out.flops.iloc[:4].tolist() == [1e5, 2e5, 4e5, 8e5]
     assert out.flops.iloc[4] == pytest.approx(3e5)
     assert out.flops_kind.tolist() == ["measured"] * 4 + ["from parameters"]
-    assert class_analysis.cost_kind(out) == "measured"
     # where no run logs FLOPs, the cost is the compute of training the head
     plain = class_analysis.with_cost(
         runs.drop(columns="flops_per_image").assign(dataset="dtd")
     )
-    assert class_analysis.cost_kind(plain) == "training"
+    assert set(plain.flops_kind) == {"training"}
     assert plain.flops.iloc[0] == pytest.approx(6 * 1000 * 8 * 3760)
 
 
@@ -786,16 +786,6 @@ def test_a_card_reads_its_final_against_its_parent_with_its_spread():
     assert "+1.5 ± 1.0 pt on what it builds on" in page
     assert "changed against what it builds on" not in page  # the same config: no chips
     assert f'builds_on = "{b["idea_name"]}"' in page
-
-
-def test_an_idea_of_two_studies_keeps_both():
-    a = idea_attrs("a", "one idea, two tries", [ROOT["idea_name"]])
-    runs = study_runs("a", "a-big", a, 0.7, 0.8, trials=[(0.8, "COMPLETE", {})] * 3)
-    runs += study_runs("a", "a-small", a, 0.7, 0.75, trials=[(0.75, "COMPLETE", {})])
-    df = class_analysis.runs_frame(runs)
-    ids = class_analysis.ideas(df, class_analysis.comparisons(df))
-    [r] = [r for r in class_analysis.rows(ids) if r.author == "a"]
-    assert [s[1] for s in r.studies] == ["a-big", "a-small"]
 
 
 def test_a_dataset_name_on_the_page_is_escaped():
