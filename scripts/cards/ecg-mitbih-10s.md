@@ -108,8 +108,12 @@ from vectormesh import VectorCache
 from vectormesh.data import Collate
 
 REVISION = "main"  # pin a commit for anything graded
-train = VectorCache.from_hub("pttrn-io/ecg-mitbih-10s-raw", split="train", revision=REVISION)
-test = VectorCache.from_hub("pttrn-io/ecg-mitbih-10s-raw", split="test", revision=REVISION)
+train = VectorCache.from_hub(
+    "pttrn-io/ecg-mitbih-10s-raw", split="train", revision=REVISION
+)
+test = VectorCache.from_hub(
+    "pttrn-io/ecg-mitbih-10s-raw", split="test", revision=REVISION
+)
 train.metadata  # read this before writing any model code
 
 
@@ -147,8 +151,8 @@ def stretch(i, n):
     return np.concatenate(ecg[i : i + n])
 
 
-thirty_seconds = stretch(0, 3)            # (3750, 1)
-rr = np.diff(rows[5]["r_peaks"]) / 125    # seconds between the beats of row 5
+thirty_seconds = stretch(0, 3)  # (3750, 1)
+rr = np.diff(rows[5]["r_peaks"]) / 125  # seconds between the beats of row 5
 ```
 
 This is a `save_to_disk` layout, not parquet: `load_dataset()` will **not** read it,

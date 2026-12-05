@@ -1204,7 +1204,7 @@ def front_view(
     out = (
         f"<p class='lead'>{plural(len(trials), 'finished trial')} of the class: the score against what the "
         "model costs. The black line is the cheapest way the class found to each score; a label names who "
-        "found it and what their idea was about."
+        "found it and what their idea was about. Coloured by a choice, every value has such a line of its own."
         + (
             f" Left out: {plural(left, 'trial')} that logged no {esc(costs[0][1])}."
             if left
@@ -1552,9 +1552,9 @@ def own_plain(
         cost_label="FLOPs per image", score_label=metric, colour="p_head",
     )  # fmt: skip
     lead = (
-        "Every finished trial, a plain head (every option off) against one with an option on. A thick "
-        "line is the median of one group at each cost: where the two part, the option buys something a "
-        "plain head of the same compute does not."
+        "Every finished trial, a plain head (every option off) against one with an option on. A "
+        "coloured line is the cheapest way to each score within one group: where the two part, the "
+        "option buys something a plain head of the same compute does not."
     )
     return "the front against a plain head of equal compute", lead, fig
 

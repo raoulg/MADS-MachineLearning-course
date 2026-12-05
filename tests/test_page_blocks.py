@@ -266,3 +266,27 @@ def test_the_front_draws_each_run_where_it_lies_and_the_cheapest_way_through_the
         (1e5, 0.5), (3e5, 0.6), (2e6, 0.61), (3e6, 0.62), (4e6, 0.70),
         (5e6, 0.71), (6e6, 0.72), (7e6, 0.80), (8e6, 0.81),
     ]  # fmt: skip
+
+
+def test_the_front_by_a_choice_draws_the_cheapest_way_to_each_score_per_level():
+    runs = pd.DataFrame(
+        {
+            "flops": [1e5, 2e5, 3e5, 4e5, 1e5, 2e5, 3e5],
+            "score": [0.50, 0.45, 0.60, 0.55, 0.40, 0.70, 0.65],
+            "kernel": [3, 3, 3, 3, 5, 5, 5],
+        }
+    )
+    fig = blocks.front(
+        runs, title="t", cost="flops", cost_label="FLOPs", colour="kernel", colour_label="kernel size"
+    )  # fmt: skip
+    steps = {t.name: t for t in fig.data if t.line.shape == "hv"}
+    # a level's line passes the runs a cheaper run of the same level already beats
+    assert list(
+        zip(steps["kernel size 3"].x, steps["kernel size 3"].y, strict=True)
+    ) == [(1e5, 0.50), (3e5, 0.60)]
+    assert list(
+        zip(steps["kernel size 5"].x, steps["kernel size 5"].y, strict=True)
+    ) == [(1e5, 0.40), (2e5, 0.70)]
+    assert steps["kernel size 3"].line.color != steps["kernel size 5"].line.color
+    dots = [t for t in fig.data if t.mode == "markers"]
+    assert sorted(len(t.x) for t in dots) == [3, 4]

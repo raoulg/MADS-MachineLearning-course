@@ -53,7 +53,6 @@ from hpo.page.read import (
 )
 
 MAX_LABELS = 6  # models of the front that carry a label
-BIN = 0.34  # decades of cost in one step of a group's median line
 
 
 def _records(table: pd.DataFrame) -> list[Any]:
@@ -108,8 +107,8 @@ def front(
     one trace per person whose `meta` is the login, named by `names`; `strips`, a frame
     of runs of the same people, adds a row under the picture per person who has runs in
     it, with a tick at the cost of each of those runs. Without `looks`, a run is coloured by its level of
-    `colour` (`levels`), named `colour_label` in the legend, and a thick line per level
-    runs through the median score of its runs at each step of cost. `label` names a run; the best models of the front
+    `colour` (`levels`), named `colour_label` in the legend, and a step line per level
+    is the cheapest way to each score among the runs of that level. `label` names a run; the best models of the front
     carry their name. `detail` is a line more about a run, shown when it is pointed at.
     `baseline` (score, spread) is a band, or a line of text when it lies under the
     scores drawn."""
@@ -161,22 +160,16 @@ def front(
             hue = HUES[k % len(HUES)]
             group = f"{colour_label or colour} {value}"
             fig.add_scatter(
-                x=mine[cost], y=mine[score], mode="markers", name=plain(group), legendgroup=group,
+                x=mine[cost], y=mine[score], mode="markers", legendgroup=group, showlegend=False,
                 meta=value, hovertext=mine._hover, hoverinfo="text",
                 marker={"color": hue, "size": 6.5, "opacity": 0.42},
             )  # fmt: skip
-            step = np.round(np.log10(mine[cost].astype(float)) / BIN)
-            by = mine.groupby(step)
-            mids = by[score].median()[by.size() >= LEAST]
-            if len(mids) > 1:
-                at = 10 ** by[cost].apply(
-                    lambda c: np.median(np.log10(c.astype(float)))
-                )
-                fig.add_scatter(
-                    x=at[mids.index], y=mids, mode="lines+markers", legendgroup=group,
-                    showlegend=False, line={"color": hue, "width": 3}, marker={"size": 7, "color": hue},
-                    hovertemplate=f"median of {plain(group)}: %{{y:.3f}}<extra></extra>",
-                )  # fmt: skip
+            ahead = pareto(mine, cost, score)
+            fig.add_scatter(
+                x=ahead[cost], y=ahead[score], mode="lines+markers", name=plain(group), legendgroup=group,
+                line={"shape": "hv", "color": hue, "width": 2.6}, marker={"size": 7, "color": hue},
+                hovertext=ahead._hover, hoverinfo="text",
+            )  # fmt: skip
     best = pareto(pts, cost, score)
     fig.add_scatter(
         x=best[cost], y=best[score], mode="lines+markers", name="the cheapest way to each score",
