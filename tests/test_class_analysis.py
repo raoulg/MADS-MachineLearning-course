@@ -1660,3 +1660,23 @@ def test_a_cost_falls_in_halves_of_a_power_of_ten():
         "3·10⁴–10⁵",
         "10⁵–3·10⁵",
     ]
+
+
+def test_the_heatmaps_show_one_pair_at_a_time_over_every_part_first_then_per_part():
+    trials = grid_trials(False)
+    trials = trials.assign(
+        p_per_class=[16 if k % 2 else 32 for k in range(len(trials))]
+    )
+    card = class_analysis.LessonCard(
+        title="t", grids=(("depth", "width"),), never_pooled=("per_class",)
+    )
+    page, figs = class_analysis.grids_view(trials, card, None, "accuracy")
+    assert sorted(k for k in figs if k.startswith("grid")) == [
+        "grid0-0",
+        "grid0-1",
+        "grid0-2",
+    ]
+    assert figs["grid0-0"].layout.title.text == "depth × width"
+    assert figs["grid0-1"].layout.title.text == "depth × width · data share 16"
+    assert page.count("id='grid-fig'") == 1
+    assert "data-facet='all' data-key='grid0-0'" in page

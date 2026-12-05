@@ -183,8 +183,9 @@ CLASS_FIGURES = {
     ],
 }
 
-# Views whose every chart is cut as a file of its own: lesson, view, file name with the
-# `data-name` of the chart (`depth_width_256`).
+# Views that show one grid at a time, every grid cut as a file of its own: lesson, view,
+# file name with the `data-name` the grid's chip gives it (`depth_width_256`). The view has
+# a chip per pair (`#grid-pair`) and per pair a chip per part (`.grid-facet`).
 CLASS_PANELS = {
     3: [("grids", "class_grid_{name}")],
 }
@@ -293,12 +294,15 @@ def class_figures(page: Page, lesson: int, roster: Path | None) -> None:
         print("class", name, cut_chart(page, selector, out / f"{name}.png", keep, relayout))
     for view, template in CLASS_PANELS[lesson]:
         open_view(page, view)
-        grids = page.locator(f"#view-{view} .fig[data-name]").evaluate_all(
-            "(g) => g.map(e => [e.id, e.dataset.name])"
-        )
-        for grid, label in grids:
-            name = template.format(name=label)
-            print("class", name, cut_chart(page, f"#{grid}", out / f"{name}.png", keep, {}))
+        for pair in page.locator("#grid-pair button").evaluate_all("(b) => b.map(e => e.dataset.pair)"):
+            page.locator(f"#grid-pair button[data-pair='{pair}']").click()
+            facets = page.locator(f".grid-facet[data-pair='{pair}'] button")
+            for k in range(facets.count()):
+                facets.nth(k).click()
+                page.wait_for_timeout(600)
+                label = page.locator("#grid-fig").get_attribute("data-name")
+                name = template.format(name=label)
+                print("class", name, cut_chart(page, "#grid-fig", out / f"{name}.png", keep, {}))
 
 
 def main() -> None:

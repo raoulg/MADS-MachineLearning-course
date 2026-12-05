@@ -1412,11 +1412,13 @@ def grids_view(
     noise: Noise | None,
     metric: str,
 ) -> tuple[str, dict[str, go.Figure]]:
-    """View 3: per pair of the card a grid over every search that tried both axes,
-    split by the axis never pooled over; a cost of the run (`COSTS`) may be one of the two.
-    Then the lesson's own picture."""
+    """View 3: one grid at a time. A chip per pair of the card, a grid over every search
+    that tried both axes (a cost of the run, `COSTS`, may be one of the two); a chip per
+    value of the axis never pooled over narrows it to that part, `all` reads every part.
+    Grid `grid<i>-<k>` is pair `i` at its `k`-th part, `all` first. Then the lesson's own
+    picture."""
     figs: dict[str, go.Figure] = {}
-    parts = []
+    pairs, facets, missing = [], [], []
     center = noise.center if noise is not None else None
     # every grid, drawn once the lesson's scale is known
     drawn: list[tuple[str, Callable[..., go.Figure]]] = []
@@ -1427,12 +1429,13 @@ def grids_view(
         tried = tried_both(crossed, a, b)
         title = f"{axis_word(a)} × {axis_word(b)}"
         if tried.empty:
-            parts.append(f"<div class='grid'><h3>{esc(title)}</h3><p class='muted'>No search tried both.</p></div>")  # fmt: skip
+            missing.append(title)
             continue
         axis = next((x for x in card.never_pooled if x not in (a, b) and split_levels(tried, x)), None)  # fmt: skip
         tried = with_split(tried, axis)
         everyone = with_split(crossed, axis)
-        for j, facet in enumerate(split_levels(tried, axis) or ["all"]):
+        chips = []
+        for k, facet in enumerate(["all", *split_levels(tried, axis)]):
             part = in_split(tried, facet)
             if part.empty:
                 continue
@@ -1448,7 +1451,7 @@ def grids_view(
                 "_b": [v for v in rb.order if v in set(part._b)],
             }
             where = "" if facet == "all" else f" · {axis_word(axis or '')} {facet}"
-            fkey = f"grid{i}-{j}"
+            fkey = f"grid{i}-{k}"
             drawn.append((fkey, partial(
                 blocks.grid, part, "_a", "_b", title=f"{title}{where}", order=order,
                 row_label=axis_word(a), col_label=axis_word(b), baseline=center,
@@ -1459,13 +1462,21 @@ def grids_view(
             seen += list(
                 tried_cells if center is None else 100 * (tried_cells - center)
             )
-            n_students = part._student.nunique()
-            parts.append(
-                f"<div class='grid'><p class='of'>{searches_text(part.experiment.nunique())} that tried both, "
-                f"{plural(len(part), 'trial')} of {plural(n_students, 'student')}</p>"
-                f"<div class='fig' id='grid{i}-{j}' data-fig='{fkey}' data-name='{esc(grid_name(a, b, facet))}'></div>"
-                + "</div>"
-            )  # fmt: skip
+            of = (
+                f"{searches_text(part.experiment.nunique())} that tried both, "
+                f"{plural(len(part), 'trial')} of {plural(part._student.nunique(), 'student')}"
+            )
+            chips.append(
+                f"<button type='button' class='chip' data-facet='{esc(facet)}' data-key='{fkey}' "
+                f"data-name='{esc(grid_name(a, b, facet))}' data-of='{esc(of)}'>{esc(facet)}</button>"
+            )
+        pairs.append(
+            f"<button type='button' class='chip' data-pair='{i}'>{esc(title)}</button>"
+        )
+        facets.append(
+            f"<div class='chips grid-facet' data-pair='{i}' hidden><span class='lbl'>{esc(axis_word(axis or ''))}</span>"
+            + "".join(chips) + "</div>"
+        )  # fmt: skip
     # one scale for the lesson: pale at its median cell, as far as its farthest cell
     mid = float(np.median(seen)) if seen else 0.0
     around = (mid, max((abs(v - mid) for v in seen), default=1.0))
@@ -1489,7 +1500,15 @@ def grids_view(
         f"says little on its own. Every heatmap of the lesson has one colour scale: pale is the lesson's median cell, blue lies under it, red above it. The black frame is the best cell of {LEAST} trials or more, hatched is a "
         "cell nobody tried. A cost (parameters, FLOPs) is read per half a power of ten (10ⁿ, 3·10ⁿ), a width at its nearest power of two, dropout in steps of 0.05.</p>"
     )
-    body = f"<div class='grids'>{''.join(parts)}</div>" if parts else "<p class='muted'>This lesson names no pair of axes to cross.</p>"  # fmt: skip
+    body = (
+        "<div class='controls'><div class='chips' id='grid-pair'><span class='lbl'>heatmap</span>"
+        + "".join(pairs) + "</div>" + "".join(facets) + "</div>"
+        "<p class='of' id='grid-of'></p><div class='fig' id='grid-fig'></div>"
+        if pairs
+        else "<p class='muted'>No search tried both axes of any pair this lesson names.</p>"
+    ) + (
+        f"<p class='muted'>No search tried both: {esc(', '.join(missing))}.</p>" if missing and pairs else ""
+    )  # fmt: skip
     return head + body + extra, figs
 
 
@@ -2514,6 +2533,26 @@ function focus() {
   const mine = dots.find(on);
   if (mine !== undefined && mine !== div.data.length - 1) Plotly.moveTraces(div, mine);
 }
+// view 3: one grid at a time, its pair and its part kept as the reader moves between them
+const gst = {pair: null, facet: 'all'};
+function gridShow(pair) {
+  const div = document.getElementById('grid-fig'), box = $(`.grid-facet[data-pair='${pair}']`);
+  if (!div || !box) return;
+  gst.pair = pair;
+  $$('#grid-pair button').forEach(b => b.setAttribute('aria-pressed', b.dataset.pair === pair));
+  const chips = [...box.querySelectorAll('button')];
+  $$('.grid-facet').forEach(g => { g.hidden = g !== box || chips.length < 2; });
+  const b = chips.find(x => x.dataset.facet === gst.facet) || chips[0];
+  gst.facet = b.dataset.facet;
+  chips.forEach(x => x.setAttribute('aria-pressed', x === b));
+  $('#grid-of').textContent = b.dataset.of;
+  div.dataset.fig = b.dataset.key;
+  div.dataset.name = b.dataset.name;
+  if (!div.closest('section.view').hidden) draw(div, b.dataset.key);
+}
+$$('#grid-pair button').forEach(b => b.onclick = () => gridShow(b.dataset.pair));
+$$('.grid-facet button').forEach(b => b.onclick = () => { gst.facet = b.dataset.facet; gridShow(gst.pair); });
+gridShow($('#grid-pair button')?.dataset.pair);
 function light() {
   const div = document.getElementById('front-fig');
   if (!div || !div.data) return;
