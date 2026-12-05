@@ -635,6 +635,7 @@ def effort(
     lesson: str = "lesson",
     names: Mapping[str, str] | None = None,
     people: Sequence[str] = (),
+    by_amount: bool = False,
 ) -> go.Figure:
     """What each student put in: a row per student, a bar per lesson stacked in the
     lesson's colour (`lesson_colour`), the sum over the lessons as a number at the end
@@ -643,9 +644,9 @@ def effort(
     second column, is drawn as the lighter part of the same lesson's bar, and the end
     number reads `value + light`, or `value` where the lighter part is 0.
     The rows are the students of `runs` and of `people`, in the alphabetical order of
-    their shown names (`names`), so every call draws them in the same places; a student
-    without runs in a lesson has no bar for it, one without runs at all has the row and
-    a 0. No colour or order depends on an amount."""
+    their shown names (`names`), or with `by_amount` from the largest end number down
+    (alphabetical among equals); a student without runs in a lesson has no bar for it,
+    one without runs at all has the row and a 0. No colour depends on an amount."""
     _needs("effort", runs, who, lesson, value, *([light] if light else []))
     logins = list(dict.fromkeys([*runs[who].astype(str), *map(str, people)]))
     if not logins:
@@ -670,6 +671,8 @@ def effort(
         p: float(amount.loc[amount[who] == p, light].sum()) if light else 0.0
         for p in order
     }
+    if by_amount:
+        order = sorted(order, key=lambda p: -(total[p] + extra[p]))
     fig = go.Figure()
     for n in sorted(amount[lesson].unique()):
         n = int(n)

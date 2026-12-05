@@ -325,7 +325,7 @@ search that tried a choice both ways) and **Ideas to build on** (a card per idea
 tags and student, what it builds on, its question, what its final changed, its score and
 cost, and the line to copy, `builds_on = "blissful-bee-18"`). Beside the lessons, the chip
 **over the lessons** opens a page of its own: per student the ideas, trials and minutes of
-training of their own studies, a bar per lesson, with the handed-out search left out. The line the student copies
+training of their own studies, a bar per lesson, the most at the top, with the handed-out search left out. The line the student copies
 goes in `study.py`, and a new idea is a new `STUDY`: back to step 1. Look
 in `ToM.md` at what the student now does without help, and leave that to them in the
 next round.

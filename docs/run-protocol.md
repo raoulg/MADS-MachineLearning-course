@@ -403,8 +403,8 @@ Beside the pages of the lessons stands one over the lessons,
 of chips of every page: per student the ideas of
 their own, the trials of their own studies (the ones the pruner stopped as a lighter part)
 and the minutes of training (every run of their own studies, the baseline and the final
-model included), a bar per lesson in that lesson's colour. The handed-out search is left
-out of every number. The script writes it with every class page, except a page written
+model included), a bar per lesson in that lesson's colour, each picture from the most
+down; chips read every lesson or one. The handed-out search is left out of every number. The script writes it with every class page, except a page written
 at `--out`, which stands alone and has no chip to it.
 
 `class_analysis.py` reads the files from `main` exactly as `collect_runs.py` does, and

@@ -359,6 +359,27 @@ def test_effort_order_does_not_follow_the_amounts():
     assert list(fig.layout.yaxis.tickvals) == ["student-a", "student-b", "student-c"]
 
 
+def test_effort_by_amount_puts_the_largest_end_number_on_top_and_names_among_equals():
+    runs = pd.DataFrame({
+        "student": ["student-a", "student-b", "student-c", "student-d"],
+        "lesson": [1, 1, 1, 1],
+        "finished": [5, 9, 3, 1],
+        "pruned": [0, 0, 2, 8],
+    })  # fmt: skip
+    fig = blocks.effort(
+        runs, title="t", value="finished", light="pruned", by_amount=True
+    )
+    # the end number counts the lighter part too: 9, 9, 5, 5
+    assert list(fig.layout.yaxis.tickvals) == [
+        "student-b",
+        "student-d",
+        "student-a",
+        "student-c",
+    ]
+    # the first row is drawn at the top
+    assert list(fig.layout.yaxis.categoryarray)[-1] == "student-b"
+
+
 def test_effort_a_student_without_runs_in_a_lesson_has_no_bar_there_but_keeps_the_row():
     fig = blocks.effort(effort_runs(), title="t", value="ideas")
     lesson1 = bars(fig)[0]

@@ -2120,17 +2120,24 @@ EFFORT_FIGURES = (
 def effort_figures(
     effort: pd.DataFrame, people: Iterable[str], names: Mapping[str, str]
 ) -> dict[str, go.Figure]:
-    """The three pictures of the page over the lessons: `blocks.effort` drawn for ideas,
-    trials and minutes."""
+    """The pictures of the page over the lessons: `blocks.effort` drawn for ideas, trials
+    and minutes, each with its rows from the largest amount down. `ideas`, `trials` and
+    `minutes` read every lesson; `ideas|<N>` and the like read lesson N alone."""
+    people = list(people)
+    scopes = [("", effort)] + [
+        (f"|{n}", effort[effort.lesson == n]) for n in sorted(effort.lesson.unique())
+    ]
     return {
-        key: blocks.effort(
-            effort,
+        key + suffix: blocks.effort(
+            part,
             title=title,
             value=value,
             light=light,
             names=names,
-            people=list(people),
+            people=people,
+            by_amount=True,
         )
+        for suffix, part in scopes
         for key, title, value, light in EFFORT_FIGURES
     }
 
@@ -2162,8 +2169,8 @@ def course_page(
     submitted: int | None = None,
 ) -> str:
     """The page over the lessons: what each student put in, ideas, trials and minutes of
-    training, as three pictures with a row per student in the same order and a bar per
-    lesson. `effort` is `effort_of`; `logins` are the course's, so a student on the
+    training, as three pictures with a row per student, from the largest amount down,
+    and a bar per lesson; chips read every lesson or one. `effort` is `effort_of`; `logins` are the course's, so a student on the
     roster without runs keeps a row; `lessons` are the lessons whose class page the row
     of chips links. `source` and `submitted` say where the runs came from, as on a
     lesson's page. The head, the row of chips and the footer are those of a lesson's
@@ -2176,7 +2183,7 @@ def course_page(
         "<p class='lead'>What each student put in, lesson by lesson: the ideas they wrote, the "
         "trials of their own studies and the minutes their machine trained on them, every "
         "run of their own studies, the baseline and the final model included. The "
-        "handed-out search is left out of every number.</p>"
+        "handed-out search is left out of every number. Each picture puts the most at the top.</p>"
     )
     foot = (
         "<footer><details><summary>Where these runs come from</summary>"
@@ -2187,9 +2194,22 @@ def course_page(
         none = "<p class='lead'>No runs were handed in yet.</p>"
         return head + f"</header><main>{lead}{none}</main>{foot}</body></html>"
     figs = effort_figures(effort, people, names)
-    grid = "".join(f"<div class='fig' data-fig='{k}'></div>" for k in figs)
+    grid = "".join(
+        f"<div class='fig' data-fig='{k}' data-base='{k}'></div>"
+        for k, *_ in EFFORT_FIGURES
+    )
+    lessons_in = sorted(int(n) for n in effort.lesson.unique())
+    chips = (
+        "<div class='chips' id='effort-of'><span class='lbl'>of</span>"
+        "<button type='button' class='chip' data-of='' aria-pressed='true'>every lesson</button>"
+        + "".join(
+            f"<button type='button' class='chip' data-of='|{n}' aria-pressed='false'>lesson {n}</button>"
+            for n in lessons_in
+        )
+        + "</div>"
+    )
     return (
-        head + f"</header><main><section class='view' id='view-effort'>{lead}"
+        head + f"</header><main><section class='view' id='view-effort'>{lead}{chips}"
         f"{effort_legend(effort.lesson.unique())}<div class='effort-grid'>{grid}</div></section></main>{foot}"
         f"<script type='application/json' id='figs'>{figures_json(figs)}</script>"
         f"<script>{SCRIPT}</script></body></html>"
@@ -2260,7 +2280,7 @@ article.idea code.build{background:var(--surface);border-radius:4px;padding:3px 
 .changed{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 footer{max-width:1500px;margin:0 auto;padding:0 22px 30px;font-size:14px;color:var(--muted)}
 .effort-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:0 0 6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:8px 0 6px}
 .legend .key{display:inline-flex;align-items:center;gap:6px}
 .legend .key i{display:inline-block;width:14px;height:14px;border-radius:3px}
 @media (max-width:900px){.front-wrap,.effort-grid{grid-template-columns:1fr}}
@@ -2343,6 +2363,10 @@ $$('.chips[data-grid]').forEach(g => g.querySelectorAll('button').forEach(b => b
 $$('#idea-chips button').forEach(b => b.onclick = () => {
   $$('#idea-chips button').forEach(o => o.setAttribute('aria-pressed', o === b));
   $$('article.idea').forEach(a => a.hidden = !!b.dataset.who && a.dataset.who !== b.dataset.who);
+});
+$$('#effort-of button').forEach(b => b.onclick = () => {
+  $$('#effort-of button').forEach(o => o.setAttribute('aria-pressed', o === b));
+  $$('#view-effort .fig[data-base]').forEach(d => { d.dataset.fig = d.dataset.base + b.dataset.of; draw(d, d.dataset.fig); });
 });
 // a link to a parent's card shows every card, so the parent is there to jump to
 $$('article.idea p.on a').forEach(a => a.addEventListener('click', () => {

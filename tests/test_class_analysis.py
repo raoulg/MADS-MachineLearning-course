@@ -1364,19 +1364,27 @@ def test_a_student_of_the_roster_without_any_run_keeps_a_row_with_a_zero():
     assert dict(zip(text["y"], text["text"], strict=True))["student-z"] == "0"
 
 
-def test_the_three_pictures_have_the_same_rows_in_alphabetical_order_by_shown_name():
-    roster = {"Student-A": "Zoe", "student-b": "Ann", "student-z": "Mia"}
-    figs = figures(
-        effort_page(logins=["Student-A", "student-b", "student-z"], roster=roster)
+def test_each_picture_puts_the_most_on_top_of_every_lesson_and_of_one():
+    figs = figures(effort_page(logins=["Student-A", "student-b", "student-z"]))
+    lessons = sorted({int(k.split("|")[1]) for k in figs if "|" in k})
+    assert lessons
+    assert set(figs) == {
+        f"{k}{s}"
+        for k in ("ideas", "trials", "minutes")
+        for s in ["", *(f"|{n}" for n in lessons)]
+    }
+    for key, fig in figs.items():
+        text = fig["data"][-1]
+        amount = {
+            p: sum(float(x) for x in t.split(" + "))
+            for p, t in zip(text["y"], text["text"], strict=True)
+        }
+        rows = fig["layout"]["yaxis"]["tickvals"]
+        assert [amount[p] for p in rows] == sorted(amount.values(), reverse=True), key
+    page = effort_page()
+    assert (
+        "id='effort-of'" in page and "data-of='|1'" in page and "every lesson" in page
     )
-    assert set(figs) == {"ideas", "trials", "minutes"}
-    for fig in figs.values():
-        assert fig["layout"]["yaxis"]["ticktext"] == ["Ann", "Mia", "Zoe"]
-        assert fig["layout"]["yaxis"]["categoryarray"] == [
-            "Student-A",
-            "student-z",
-            "student-b",
-        ]
 
 
 def bar_names(fig):
@@ -1459,13 +1467,13 @@ def test_the_page_over_the_lessons_has_the_same_chips_with_itself_as_the_current
 
 def test_the_effort_block_replaced_by_a_no_op_is_caught(monkeypatch):
     assert {
-        k: bool(f["data"]) for k, f in figures(effort_page()).items()
+        k: bool(f["data"]) for k, f in figures(effort_page()).items() if "|" not in k
     } == dict.fromkeys(("ideas", "trials", "minutes"), True)
     monkeypatch.setattr(
         class_analysis.blocks, "effort", lambda *a, **k: class_analysis.go.Figure()
     )
     assert {
-        k: bool(f["data"]) for k, f in figures(effort_page()).items()
+        k: bool(f["data"]) for k, f in figures(effort_page()).items() if "|" not in k
     } == dict.fromkeys(("ideas", "trials", "minutes"), False)
 
 
