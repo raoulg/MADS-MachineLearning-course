@@ -1415,8 +1415,9 @@ def grids_view(
     """View 3: one grid at a time. A chip per pair of the card, a grid over every search
     that tried both axes (a cost of the run, `COSTS`, may be one of the two); a chip per
     value of the axis never pooled over narrows it to that part, `all` reads every part.
-    Grid `grid<i>-<k>` is pair `i` at its `k`-th part, `all` first. Then the lesson's own
-    picture."""
+    Every part keeps the rows, columns and size of `all`, so a part shows what is not
+    tried in it as hatched cells. Grid `grid<i>-<k>` is pair `i` at its `k`-th part, `all`
+    first. Then the lesson's own picture."""
     figs: dict[str, go.Figure] = {}
     pairs, facets, missing = [], [], []
     center = noise.center if noise is not None else None
@@ -1433,29 +1434,32 @@ def grids_view(
             continue
         axis = next((x for x in card.never_pooled if x not in (a, b) and split_levels(tried, x)), None)  # fmt: skip
         tried = with_split(tried, axis)
-        everyone = with_split(crossed, axis)
+        # the levels of the grid over every part, which every part keeps
+        ra, rb = class_range(crossed, a), class_range(crossed, b)
+        tried = tried.assign(
+            _a=ra.level.reindex(tried.index),
+            _b=rb.level.reindex(tried.index),
+            _student=students_only(tried.student),
+        )
+        order = {
+            "_a": [v for v in ra.order if v in set(tried._a)],
+            "_b": [v for v in rb.order if v in set(tried._b)],
+        }
+        facets_ = ["all", *split_levels(tried, axis)]
+        where = {
+            f: "" if f == "all" else f" · {axis_word(axis or '')} {f}" for f in facets_
+        }
+        widest = max(24 + blocks.TITLE_EM * len(title + w) for w in where.values())
         chips = []
-        for k, facet in enumerate(["all", *split_levels(tried, axis)]):
+        for k, facet in enumerate(facets_):
             part = in_split(tried, facet)
             if part.empty:
                 continue
-            scope = in_split(everyone, facet)
-            ra, rb = class_range(scope, a), class_range(scope, b)
-            part = part.assign(
-                _a=ra.level.reindex(part.index),
-                _b=rb.level.reindex(part.index),
-                _student=students_only(part.student),
-            )
-            order = {
-                "_a": [v for v in ra.order if v in set(part._a)],
-                "_b": [v for v in rb.order if v in set(part._b)],
-            }
-            where = "" if facet == "all" else f" · {axis_word(axis or '')} {facet}"
             fkey = f"grid{i}-{k}"
             drawn.append((fkey, partial(
-                blocks.grid, part, "_a", "_b", title=f"{title}{where}", order=order,
+                blocks.grid, part, "_a", "_b", title=f"{title}{where[facet]}", order=order,
                 row_label=axis_word(a), col_label=axis_word(b), baseline=center,
-                who="_student",
+                who="_student", min_width=widest,
             )))  # fmt: skip
             table = cells(part, "_a", "_b", order, who="_student")
             tried_cells = table[table.n > 0]["median"]

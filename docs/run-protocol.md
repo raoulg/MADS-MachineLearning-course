@@ -393,7 +393,8 @@ the choices. The five views are the same every lesson and stand in this order:
 2. **Learning curves**: the train and test loss of every trial per epoch, per size group.
 3. **Heatmaps**: one grid at a time. A chip per pair of axes on the card shows its grid
    over every search that tried both, every data share together; a chip per data share
-   narrows it to that share. A cell is the median of its trials above the baseline, with its count and
+   narrows it to that share, on the rows, columns and size of the whole grid, so what the
+   share did not try shows as hatched cells. A cell is the median of its trials above the baseline, with its count and
    its students. One of the two axes may be a cost (parameters, FLOPs), read per half a
    power of ten (10ⁿ, 3·10ⁿ); a width at its nearest power of two, dropout in steps of 0.05.
 4. **What a choice moved**: per search, how far switching one choice moved the median,

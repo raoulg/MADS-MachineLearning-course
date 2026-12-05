@@ -1680,3 +1680,8 @@ def test_the_heatmaps_show_one_pair_at_a_time_over_every_part_first_then_per_par
     assert figs["grid0-1"].layout.title.text == "depth × width · data share 16"
     assert page.count("id='grid-fig'") == 1
     assert "data-facet='all' data-key='grid0-0'" in page
+    # a part keeps the rows, columns and size of the grid over every part
+    whole, part = figs["grid0-0"].layout, figs["grid0-1"].layout
+    assert part.xaxis.ticktext == whole.xaxis.ticktext
+    assert part.yaxis.ticktext == whole.yaxis.ticktext
+    assert (part.width, part.height) == (whole.width, whole.height)

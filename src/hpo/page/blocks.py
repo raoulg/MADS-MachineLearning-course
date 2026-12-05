@@ -434,6 +434,7 @@ def grid(
     scale: float = 100,
     least: int = LEAST,
     around: tuple[float, float] | None = None,
+    min_width: int = 0,
 ) -> go.Figure:
     """Two axes crossed: a cell per level of `rows` and of `cols` (columns of levels, in
     `order`), its median `score` (in points above `baseline` where there is one: times
@@ -442,7 +443,8 @@ def grid(
     coloured by it on a scale from blue through pale to red, centred on `around` (the
     midpoint and how far the scale reaches either way, in the cells' unit; by default the
     median of this grid's cells and the farthest cell); the best cell of `least` runs or more has an
-    black frame. A cell nobody tried is hatched."""
+    black frame. A cell nobody tried is hatched. The picture is at least `min_width` wide,
+    so grids of one pair can share one size."""
     _needs("grid", runs, score, rows, cols, who)
     ys, xs = list(order[rows]), list(order[cols])
     if not ys or not xs:
@@ -514,7 +516,7 @@ def grid(
     style(
         fig, 110 + 62 * len(ys), title,
         # wide enough for its title, which names the part of the class on a grid of one column
-        width=max(150 + 116 * len(xs), 24 + TITLE_EM * len(title)),
+        width=max(150 + 116 * len(xs), 24 + TITLE_EM * len(title), min_width),
         margin={"l": 100, "r": 10, "t": 56, "b": 54},
     )  # fmt: skip
     fig.update_xaxes(
