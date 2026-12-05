@@ -374,14 +374,3 @@ def test_the_teachers_class_page_links_the_course_start_page(tmp_path):
     start = command[command.index("--course-link") + 1]
     assert start == rehearsal.COURSE_START
     assert (ROOT / "pages" / start.rsplit("/", 1)[-1]).exists()
-
-
-def test_the_published_rehearsal_page_holds_the_start_link_once():
-    from class_analysis import course_link  # ty: ignore[import-not-found]
-
-    page = (ROOT / "pages" / "huiswerk" / "lesson1-class-rehearsal.html").read_text(
-        encoding="utf-8"
-    )
-    # The link itself, not its style: the colours follow the class page's palette.
-    link = course_link(rehearsal.COURSE_START).split("</style>", 1)[1]
-    assert page.count(link) == 1

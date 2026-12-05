@@ -326,6 +326,4 @@ tags and student, what it builds on, its question, what its final changed, its s
 cost, and the line to copy, `builds_on = "blissful-bee-18"`). The line the student copies
 goes in `study.py`, and a new idea is a new `STUDY`: back to step 1. Look
 in `ToM.md` at what the student now does without help, and leave that to them in the
-next round. The page of a class rehearsal,
-`pages/huiswerk/lesson1-class-rehearsal.html`, shows what a class page looks like after
-three rounds.
+next round.

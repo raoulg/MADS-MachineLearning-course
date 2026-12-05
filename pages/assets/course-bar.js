@@ -27,7 +27,6 @@
     ...(page === 'slides' ? [['goals', `leerdoelen/les${lesson}.html`, `Leerdoelen les ${lesson}`]] : []),
     ...(page === 'recap' ? [['goals', 'index.html#lessons', 'Leerdoelen']] : []),
     ['exercise', 'huiswerk/your-study.html', 'Methodology'],
-    ['example', 'huiswerk/lesson1-class-rehearsal.html', 'Class example'],
     ['reading', 'leeswijzer.html', 'Leeswijzer'],
     ['notation', 'notatie.html', 'Notatie'],
     ['recap', 'dav-recap.html', 'DAV-recap'],
