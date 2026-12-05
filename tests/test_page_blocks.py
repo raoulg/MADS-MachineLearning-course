@@ -203,6 +203,17 @@ def test_the_contrast_draws_a_dot_per_search_and_the_handed_out_one_apart():
     assert len(open_) < 2 * LEAST
 
 
+def test_the_contrast_names_a_search_split_in_parts_once_in_the_legend():
+    runs = runs_of_two_searches()
+    fig = blocks.contrast(
+        runs, ["gate", "depth"], title="moved",
+        distinct={s: "the handed-out search" for s in runs.experiment.unique()},
+    )  # fmt: skip
+    named = [t for t in fig.data if t.name == "the handed-out search"]
+    assert len(named) == runs.experiment.nunique() > 1
+    assert sum(t.showlegend is not False for t in named) == 1
+
+
 def test_the_chain_and_the_space_take_their_title():
     ideas = pd.DataFrame(
         {"label": ["a", "b"], "final": [0.6, 0.7], "final_std": [0.01, 0.02]}
@@ -300,6 +311,42 @@ def test_the_front_by_a_choice_draws_the_cheapest_way_to_each_score_per_level():
     assert steps["kernel size 3"].line.color != steps["kernel size 5"].line.color
     dots = [t for t in fig.data if t.mode == "markers"]
     assert sorted(len(t.x) for t in dots) == [3, 4]
+
+
+def test_the_dots_of_a_level_lie_on_top_of_the_lines_of_the_front():
+    runs = pd.DataFrame(
+        {
+            "flops": [1e5, 2e5, 3e5, 4e5],
+            "score": [0.5, 0.6, 0.55, 0.7],
+            "kernel": ["3", "3", "5", "5"],
+        }
+    )
+    fig = blocks.front(
+        runs.iloc[:2], title="t", cost="flops", cost_label="FLOPs", colour="kernel",
+        context=runs.iloc[2:], order=["3", "5"],
+    )  # fmt: skip
+    assert fig.data[-1].mode == "markers" and fig.data[-1].legendgroup
+
+
+def test_a_level_keeps_its_colour_on_a_part_that_lacks_the_levels_before_it():
+    runs = pd.DataFrame(
+        {
+            "flops": [1e5, 2e5, 3e5, 4e5],
+            "score": [0.50, 0.60, 0.55, 0.70],
+            "kernel": ["3", "3", "5", "5"],
+        }
+    )
+    hue = {}
+    for part in (runs, runs[runs.kernel == "5"]):
+        fig = blocks.front(
+            part, title="t", cost="flops", cost_label="FLOPs", colour="kernel",
+            colour_label="kernel size", order=["3", "5"],
+        )  # fmt: skip
+        steps = {
+            t.name: t.line.color for t in fig.data if t.line.shape == "hv" and t.name
+        }
+        hue.setdefault("kernel size 5", set()).add(steps["kernel size 5"])
+    assert len(hue["kernel size 5"]) == 1
 
 
 # ---- effort -----------------------------------------------------------------------------

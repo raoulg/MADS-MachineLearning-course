@@ -81,7 +81,7 @@ from hpo.page.look import (
     wash,
 )
 from hpo.page.look import style as look_style
-from hpo.page.read import LEAST, best_cell, cells, levels
+from hpo.page.read import LEAST, cells, levels
 from hpo.page.read import is_number as is_number_axis
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -986,7 +986,8 @@ CARDS: dict[int, LessonCard] = {
         colour=("input", "width", "depth"),
         never_pooled=("encoder", "per_class"),
         sizes=((0, 2e4, "under 20k params"), (2e4, 1e5, "20k to 100k"), (1e5, math.inf, "over 100k")),
-        grids=(("depth", "width"), ("input", "width"), ("dropout", "width")),
+        grids=(("depth", "width"), ("input", "width"), ("dropout", "width"),
+               ("dropout", "n_params"), ("dropout", "training_flops")),
         choices=("input", "kernel", "skip", "gate", "moe", "norm"),
         own="plain",
     ),
@@ -1000,7 +1001,8 @@ def card_of(lesson: int) -> LessonCard:
 
 
 AXIS_WORDS = {"n_hidden_layers": "hidden layers", "hidden_dim": "width",
-              "kernel_size": "kernel size", "per_class": "data share"}  # fmt: skip
+              "kernel_size": "kernel size", "per_class": "data share", "n_params": "parameters",
+              "training_flops": "FLOPs of training", "flops_per_image": "FLOPs per image"}  # fmt: skip
 
 
 def axis_word(axis: str) -> str:
@@ -1130,18 +1132,24 @@ def front_view(
 ) -> tuple[str, dict[str, go.Figure]]:
     """View 1: every finished trial as its score against its cost, coloured by who ran
     it (with a strip per student of the cost of their own studies) or by a design axis
-    of the card (on the handed-out search, or every trial). Each drawing is one figure
-    keyed `cost|colour|population|split`; chips pick it."""
+    of the card, each level of it in one hue on every drawing. Coloured by an axis, the
+    view shows one part of the split at a time. Each drawing is one figure keyed
+    `cost|colour|split`; chips pick it."""
     costs = [(c, w) for c, w in card.costs if (column(trials, c) > 0).any()] or list(
         card.costs[:1]
     )
     colours = ["student"] + [a for a in card.colour if f"p_{a}" in trials and trials[f"p_{a}"].dropna().astype(str).nunique() > 1]  # fmt: skip
-    handed = trials.origin == "notebook"
     axis = split_axis(trials, card)
     splits = ["all", *split_levels(trials, axis)]
     trials = with_split(trials, axis)
-    who = trials.student.map(lambda s: names.get(s, s))
-    label = who + " · " + what_of(trials, tags)
+    busiest = trials._split.value_counts().idxmax() if axis else "all"
+    # the levels of an axis over the whole class, so a level keeps its hue on every part
+    order_of: dict[str, list[str]] = {}
+    for a in colours[1:]:
+        named, order_of[a] = levels(trials[f"p_{a}"])
+        trials = trials.assign(**{f"_level_{a}": named})
+    label = trials.student.map(lambda s: names.get(s, s))
+    idea = what_of(trials, tags)
     point = [a for a in card.never_pooled if f"p_{a}" in trials]
     detail = (
         pd.Series(
@@ -1154,43 +1162,35 @@ def front_view(
         if point
         else None
     )  # fmt: skip
+    # pointing at a run shows its idea, and where it lies on the axis never pooled over
+    detail = (
+        idea if detail is None else idea.str.cat(detail, sep=" · ").str.rstrip(" ·")
+    )
     figs: dict[str, go.Figure] = {}
     baseline = (noise.center, noise.spread) if noise is not None else None
     for cost, cost_label in costs:
         for colour in colours:
-            pops = (
-                ["every"]
-                if colour == "student" or not handed.any()
-                else ["handed", "every"]
-            )
-            for pop in pops:
-                for s in splits:
-                    if colour != "student" and colour != axis and axis and s == "all":
-                        continue
-                    population = trials[handed] if pop == "handed" else trials
-                    part = in_split(population, s)
-                    rest = None if s == "all" else population.drop(part.index)
-                    whose = (
-                        "The handed-out search"
-                        if pop == "handed"
-                        else "Every finished trial"
-                    )
-                    by = "who ran it" if colour == "student" else axis_word(colour)
-                    title = f"{whose}, by {by}" + (
-                        "" if s == "all" else f" · {axis_word(axis or '')} {s}"
-                    )
-                    figs[f"{cost}|{colour}|{pop}|{s}"] = blocks.front(
-                        part, title=title, cost=cost, cost_label=cost_label, score_label=metric,
-                        colour="student" if colour == "student" else f"p_{colour}",
-                        colour_label=axis_word(colour),
-                        looks=people if colour == "student" else None, names=names,
-                        label=label, detail=detail, baseline=baseline,
-                        strips=part[(part.origin == "study") & ~part.student.map(is_teacher).astype(bool)]
-                        if colour == "student" else None,
-                        context=rest, part_label=f"{axis_word(axis or '')} {s}",
-                    )  # fmt: skip
+            for s in splits:
+                if colour != "student" and axis and s == "all":
+                    continue
+                part = in_split(trials, s)
+                rest = None if s == "all" else trials.drop(part.index)
+                by = "who ran it" if colour == "student" else axis_word(colour)
+                title = f"Every finished trial, by {by}" + (
+                    "" if s == "all" else f" · {axis_word(axis or '')} {s}"
+                )
+                figs[f"{cost}|{colour}|{s}"] = blocks.front(
+                    part, title=title, cost=cost, cost_label=cost_label, score_label=metric,
+                    colour="student" if colour == "student" else f"_level_{colour}",
+                    colour_label=axis_word(colour), order=order_of.get(colour),
+                    looks=people if colour == "student" else None, names=names,
+                    label=label, detail=detail, baseline=baseline,
+                    strips=part[(part.origin == "study") & ~part.student.map(is_teacher).astype(bool)]
+                    if colour == "student" else None,
+                    context=rest, part_label=f"{axis_word(axis or '')} {s}",
+                )  # fmt: skip
     chips = "".join(
-        f"<div class='chips' data-dim='{dim}'{hidden}><span class='lbl'>{esc(lbl)}</span>"
+        f"<div class='chips' data-dim='{dim}' data-busy='{esc(busiest)}'{hidden}><span class='lbl'>{esc(lbl)}</span>"
         + "".join(
             f"<button type='button' class='chip' data-value='{esc(v)}' aria-pressed='{str(i == 0).lower()}'>{esc(t)}</button>"
             for i, (v, t) in enumerate(opts)
@@ -1199,7 +1199,6 @@ def front_view(
         for dim, lbl, opts, hidden in (
             ("cost", "cost", [(c, w) for c, w in costs], "" if len(costs) > 1 else " hidden"),
             ("colour", "colour by", [(c, "who" if c == "student" else axis_word(c)) for c in colours], ""),
-            ("pop", "of", [("handed", "the handed-out search"), ("every", "every trial")], " hidden"),
             ("split", axis_word(axis or ""), [(s, "all" if s == "all" else s) for s in splits], "" if axis else " hidden"),
         )
     )  # fmt: skip
@@ -1234,10 +1233,11 @@ def front_view(
     left = int((~(column(trials, cost) > 0)).sum())
     out = (
         f"<p class='lead'>{plural(len(trials), 'finished trial')} of the class: the score against what the "
-        "model costs. The black line is the cheapest way the class found to each score; a label names who "
-        "found it and what their idea was about. Coloured by a choice, every value has such a line of its own. "
+        "model costs. The black line is the cheapest way the class found to each score; each of its "
+        "points carries the name of who found it, and pointing at a run shows their idea. Coloured by a choice, every value has such a line of its own, in the same colour on every part. "
         "A chip of a part of the class (a data share, an encoder) keeps the axes and shows the rest in grey, "
-        "with the line of the whole class and the dashed line of that part alone."
+        "with the line of the whole class and the dashed line of that part alone; coloured by a choice, the "
+        "view shows one part at a time and opens on the part with the most trials."
         + (
             f" Left out: {plural(left, 'trial')} that logged no {esc(costs[0][1])}."
             if left
@@ -1289,6 +1289,53 @@ def curves_view(trials: pd.DataFrame, card: LessonCard) -> tuple[str, go.Figure]
 # ---- view 3: two choices together ------------------------------------------------------
 
 
+# axes a grid reads in bins of a fixed width, whatever values a search drew
+BINS = {"dropout": 0.05}
+# what a run cost, which a grid may cross with a choice; it reads them per power of ten
+COSTS = ("n_params", "flops_per_image", "training_flops")
+# sizes a grid reads at their nearest power of two
+TWOS = ("width", "hidden_dim")
+
+
+def binned(values: pd.Series, width: float) -> tuple[pd.Series, list[str]]:
+    """A number in bins of `width`, each named by its edges (`0.10–0.15`), and the bins
+    that hold a value, in order."""
+    present = pd.to_numeric(values, errors="coerce").dropna()
+    low = np.floor(present / width + 1e-9) * width
+
+    def name(x: float) -> str:
+        return f"{x:.2f}–{x + width:.2f}"
+
+    return low.map(name).reindex(values.index), [name(x) for x in sorted(low.unique())]
+
+
+def decades(values: pd.Series) -> tuple[pd.Series, list[str]]:
+    """A positive number per power of ten, each named by its edges (`10⁴–10⁵`), and the
+    decades that hold a value, in order."""
+    present = pd.to_numeric(values, errors="coerce")
+    present = present[present > 0]
+    power = np.floor(np.log10(present) + 1e-9).astype(int)
+
+    def name(k: int) -> str:
+        up = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+        return f"10{str(k).translate(up)}–10{str(k + 1).translate(up)}"
+
+    return power.map(name).reindex(values.index), [
+        name(k) for k in sorted(power.unique())
+    ]
+
+
+def twos(values: pd.Series) -> tuple[pd.Series, list[str]]:
+    """A positive number at its nearest power of two, and those powers that hold a value,
+    in order."""
+    present = pd.to_numeric(values, errors="coerce")
+    present = present[present > 0]
+    power = np.exp2(np.round(np.log2(present))).astype(int)
+    return power.astype(str).reindex(values.index), [
+        str(v) for v in sorted(power.unique())
+    ]
+
+
 class Range(NamedTuple):
     """What the class tried of one axis: the level of every finished trial that sets it
     (`levels` over all of them), those levels in order, and the search of each trial."""
@@ -1304,7 +1351,13 @@ def class_range(scope: pd.DataFrame, axis: str) -> Range:
     col = f"p_{axis}"
     if col not in scope:
         return Range(pd.Series(dtype=object), [], pd.Series(dtype=object))
-    level, order = levels(scope[col])
+    width = BINS.get(axis)
+    level, order = (
+        decades(scope[col]) if axis in COSTS
+        else twos(scope[col]) if axis in TWOS
+        else binned(scope[col], width) if width
+        else levels(scope[col])
+    )  # fmt: skip
     has = level.notna()
     return Range(level[has], order, scope.experiment[has])
 
@@ -1359,23 +1412,25 @@ def grids_view(
     metric: str,
 ) -> tuple[str, dict[str, go.Figure]]:
     """View 3: per pair of the card a grid over every search that tried both axes,
-    split by the axis never pooled over. A best cell on the edge of what was tried gets a line under its grid. Then the lesson's own
-    picture."""
+    split by the axis never pooled over; a cost of the run (`COSTS`) may be one of the two.
+    Then the lesson's own picture."""
     figs: dict[str, go.Figure] = {}
     parts = []
     center = noise.center if noise is not None else None
     # every grid, drawn once the lesson's scale is known
     drawn: list[tuple[str, Callable[..., go.Figure]]] = []
     seen: list[float] = []  # the value of every tried cell of the lesson's grids
+    # a cost crosses a choice as if it were one: under the name of a param
+    crossed = trials.assign(**{f"p_{c}": trials[c] for c in COSTS if c in trials and f"p_{c}" not in trials})  # fmt: skip
     for i, (a, b) in enumerate(card.grids):
-        tried = tried_both(trials, a, b)
+        tried = tried_both(crossed, a, b)
         title = f"{axis_word(a)} × {axis_word(b)}"
         if tried.empty:
             parts.append(f"<div class='grid'><h3>{esc(title)}</h3><p class='muted'>No search tried both.</p></div>")  # fmt: skip
             continue
         axis = next((x for x in card.never_pooled if x not in (a, b) and split_levels(tried, x)), None)  # fmt: skip
         tried = with_split(tried, axis)
-        everyone = with_split(trials, axis)
+        everyone = with_split(crossed, axis)
         for j, facet in enumerate(split_levels(tried, axis) or ["all"]):
             part = in_split(tried, facet)
             if part.empty:
@@ -1403,35 +1458,11 @@ def grids_view(
             seen += list(
                 tried_cells if center is None else 100 * (tried_cells - center)
             )
-            best = best_cell(table)
-            lines = (
-                [
-                    edge_line(
-                        a,
-                        best[0],
-                        order["_a"],
-                        ra,
-                        is_number_axis(tried[f"p_{a}"]),
-                        "cell",
-                    ),
-                    edge_line(
-                        b,
-                        best[1],
-                        order["_b"],
-                        rb,
-                        is_number_axis(tried[f"p_{b}"]),
-                        "cell",
-                    ),
-                ]
-                if best
-                else []
-            )
             n_students = part._student.nunique()
             parts.append(
                 f"<div class='grid'><p class='of'>{searches_text(part.experiment.nunique())} that tried both, "
                 f"{plural(len(part), 'trial')} of {plural(n_students, 'student')}</p>"
                 f"<div class='fig' id='grid{i}-{j}' data-fig='{fkey}' data-name='{esc(grid_name(a, b, facet))}'></div>"
-                + "".join(f"<p class='callout'>{esc(t)}</p>" for t in lines if t)
                 + "</div>"
             )  # fmt: skip
     # one scale for the lesson: pale at its median cell, as far as its farthest cell
@@ -1455,8 +1486,7 @@ def grids_view(
         f"<p class='lead'>Two choices crossed, as a map of where the class has been. A cell is the median "
         f"of its trials in {unit}, with how many trials and students it holds; a cell of one or two trials "
         f"says little on its own. Every heatmap of the lesson has one colour scale: pale is the lesson's median cell, blue lies under it, red above it. The black frame is the best cell of {LEAST} trials or more, hatched is a "
-        "cell nobody tried. Searches differ in what else they set: the chips narrow a "
-        "grid to one search.</p>"
+        "cell nobody tried. A cost (parameters, FLOPs) is read per power of ten, a width at its nearest power of two, dropout in steps of 0.05.</p>"
     )
     body = f"<div class='grids'>{''.join(parts)}</div>" if parts else "<p class='muted'>This lesson names no pair of axes to cross.</p>"  # fmt: skip
     return head + body + extra, figs
@@ -2349,28 +2379,30 @@ $$('#view-front .chips[data-dim]').forEach(g => {
   if (first) st[g.dataset.dim] = first.dataset.value;
   g.querySelectorAll('button').forEach(b => b.onclick = () => {
     st[g.dataset.dim] = b.dataset.value;
-    if (g.dataset.dim === 'colour') st.pop = 'handed';  // an axis opens on the handed-out search
     front();
   });
 });
 st.who = null;
 function frontKey() {
-  const want = [st.cost, st.colour, st.pop, st.split].join('|');
+  const want = [st.cost, st.colour, st.split].join('|');
   if (FIGS[want]) return want;
-  const keys = Object.keys(FIGS).filter(k => k.split('|').length === 4);
+  // a split the colour has no drawing of opens on the part with the most trials
+  const busy = $('#view-front .chips[data-dim=split]')?.dataset.busy;
+  const keys = Object.keys(FIGS).filter(k => k.split('|').length === 3);
   const at = (k, n) => k.split('|').slice(0, n).join('|') === want.split('|').slice(0, n).join('|');
-  return keys.find(k => at(k, 3)) || keys.find(k => at(k, 2)) || keys[0];
+  return [st.cost, st.colour, busy].join('|') in FIGS ? [st.cost, st.colour, busy].join('|')
+    : keys.find(k => at(k, 2)) || keys.find(k => at(k, 1)) || keys[0];
 }
 function front() {
   const div = document.getElementById('front-fig');
   if (!div) return;
   const key = frontKey();
   if (!key) return;
-  [st.cost, st.colour, st.pop, st.split] = key.split('|');
+  [st.cost, st.colour, st.split] = key.split('|');
   $$('#view-front .chips[data-dim]').forEach(g => g.querySelectorAll('button').forEach(b =>
     b.setAttribute('aria-pressed', st[g.dataset.dim] === b.dataset.value)));
-  const pop = $('#view-front .chips[data-dim=pop]');
-  if (pop) pop.hidden = st.colour === 'student' || !Object.keys(FIGS).some(k => k.split('|')[2] === 'handed');
+  $$('#view-front .chips[data-dim=split] button').forEach(b =>
+    b.hidden = !([st.cost, st.colour, b.dataset.value].join('|') in FIGS));
   const people = st.colour === 'student';
   $('aside.who').hidden = !people;
   if (div.dataset.drawn !== key) draw(div, key);

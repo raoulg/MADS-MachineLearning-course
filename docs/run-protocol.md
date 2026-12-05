@@ -384,14 +384,16 @@ the choices. The five views are the same every lesson and stand in this order:
 
 1. **Pareto curve**: every finished trial, its score against its cost, with
    the front of the best trials. Chips colour it by student or by a design axis of the
-   card, and split it by the axis never pooled over. Coloured by student, a strip under
+   card, and split it by the axis never pooled over. Coloured by a design axis, each value
+   keeps one colour, and the picture shows one part of the split at a time, opening on the
+   part with the most trials. Coloured by student, a strip under
    the picture shows the cost each student's own studies covered; the teacher's
    handed-out search has no strip and stands last in the list.
 2. **Learning curves**: the train and test loss of every trial per epoch, per size group.
 3. **Heatmaps**: a grid per pair of axes on the card, over every search that
    tried both. A cell is the median of its trials above the baseline, with its count and
-   its students. A line under the grid says when the best cell lies at the edge of what
-   anyone in the class tried, or what was tried past it elsewhere.
+   its students. One of the two axes may be a cost (parameters, FLOPs), read per power
+   of ten; a width at its nearest power of two, dropout in steps of 0.05.
 4. **What a choice moved**: per search, how far switching one choice moved the median,
    a dot per search and per value of the axis never pooled over.
 5. **Ideas to build on**: a card per idea of a student: what it builds on, its question,

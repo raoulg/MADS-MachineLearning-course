@@ -53,7 +53,6 @@ from hpo.page.read import (
     pareto,
 )
 
-MAX_LABELS = 6  # models of the front that carry a label
 # a heatmap's scale: blue under its midpoint, red above it, pale at it
 COLD_HOT = [
     [0, "#2166ac"],
@@ -101,6 +100,7 @@ def front(
     score_label: str = "score",
     colour: str = "student",
     colour_label: str = "",
+    order: Sequence[str] | None = None,
     looks: Mapping[str, Look] | None = None,
     names: Mapping[str, str] | None = None,
     label: pd.Series | None = None,
@@ -117,16 +117,17 @@ def front(
     With `context`, `runs` are a part of the class (`part_label` says which, as in "data
     share 128") and `context` the rest of it: the rest is drawn in grey behind the part,
     the axes are those of the whole class, the black line is the cheapest way of the
-    whole class, and a dashed black line the cheapest way of the part alone. The best
-    models of the part carry their name.
+    whole class, and a dashed line the cheapest way of the part alone, whose points carry
+    their `label`.
 
     With `looks`, a run is coloured and shaped by who ran it (`colour` holds the login),
     one trace per person whose `meta` is the login, named by `names`; `strips`, a frame
     of runs of the same people, adds a row under the picture per person who has runs in
     it, with a tick at the cost of each of those runs. Without `looks`, a run is coloured by its level of
-    `colour` (`levels`), named `colour_label` in the legend, and a step line per level
-    is the cheapest way to each score among the runs of that level. `label` names a run; the best models of the front
-    carry their name. `detail` is a line more about a run, shown when it is pointed at.
+    `colour` (`levels`, or with `order` the levels `colour` already holds, in that order,
+    so a level has the same hue on every drawing), named `colour_label` in the legend, and a step line per level
+    is the cheapest way to each score among the runs of that level. `label` names a run; every point of the front
+    carries it. `detail` is a line more about a run, shown when it is pointed at.
     `baseline` (score, spread) is a band, or a line of text when it lies under the
     scores drawn."""
     _needs("front", runs, score, cost, colour)
@@ -145,7 +146,7 @@ def front(
         fig.add_scatter(
             x=rest[cost], y=rest[score], mode="markers", name="the rest of the class",
             showlegend=True, hoverinfo="skip",
-            marker={"color": GREY, "size": 5.5, "opacity": 0.28},
+            marker={"color": GREY, "size": 4.5, "opacity": 0.22},
         )  # fmt: skip
     text = (
         label.reindex(pts.index).fillna("").map(plain)
@@ -181,9 +182,11 @@ def front(
             has = set(strips[colour].astype(str)) if colour in strips else set()
             rows = [p for p in order if p in looks and p in has]
     else:
-        named, order = levels(pts[colour])
+        named, found = (
+            levels(pts[colour]) if order is None else (pts[colour], list(order))
+        )
         pts = pts.assign(_level=named)
-        for k, value in enumerate(order):
+        for k, value in enumerate(found):
             mine = pts[pts._level == value]
             if mine.empty:
                 continue
@@ -192,7 +195,8 @@ def front(
             fig.add_scatter(
                 x=mine[cost], y=mine[score], mode="markers", legendgroup=group, showlegend=False,
                 meta=value, hovertext=mine._hover, hoverinfo="text",
-                marker={"color": hue, "size": 6.5, "opacity": 0.42},
+                marker={"color": hue, "size": 7.5, "opacity": 0.8,
+                        "line": {"width": 0.6, "color": "#ffffff"}},
             )  # fmt: skip
             ahead = pareto(mine, cost, score)
             fig.add_scatter(
@@ -228,29 +232,27 @@ def front(
                 marker={"size": 8, "color": ORANGE, "line": {"color": "#ffffff", "width": 1.5}},
                 hovertext=best._hover, hoverinfo="text",
             )  # fmt: skip
+    if looks is None:
+        # the dots of the levels lie on top, where a line of the front would hide them
+        top = {id(t) for t in fig.data if t.legendgroup and t.mode == "markers"}
+        fig.data = tuple(t for t in fig.data if id(t) not in top) + tuple(
+            t for t in fig.data if id(t) in top
+        )
     lo, hi = _score_range(pd.concat([pts[score], rest[score]]))
     # the cost axis spans the part and the rest alike, so a part keeps the class's axes
     costs = np.log10(pd.concat([pts[cost], rest[cost]]).astype(float))
     pad = 0.05 * (costs.max() - costs.min() or 1)
     x_range = [costs.min() - pad, costs.max() + pad] if len(costs) else None
-    gap = 0.04 * (hi - lo or 1)
-    notes: list[dict] = []
-    seen: set[str] = set()
-    last = math.inf
-    for i in reversed(best.index):
-        name = text.get(i, "")
-        if not name or name in seen or len(seen) >= MAX_LABELS:
-            continue
-        y = float(best.loc[i, score])
-        if last - y < gap:
-            continue
-        seen.add(name)
-        last = y
-        notes.append({
-            "x": math.log10(float(best.loc[i, cost])), "y": y, "text": name, "showarrow": True,
-            "arrowhead": 0, "arrowwidth": 1, "arrowcolor": INK, "ax": -14, "ay": -16,
-            "xanchor": "right", "font": {"size": 13, "color": INK}, "bgcolor": "rgba(242,243,239,.85)",
-        })  # fmt: skip
+    notes: list[dict] = [
+        {
+            "x": math.log10(float(best.loc[i, cost])), "y": float(best.loc[i, score]),
+            "text": text[i], "showarrow": True, "arrowhead": 0, "arrowwidth": 1,
+            "arrowcolor": INK, "ax": -12, "ay": -14, "xanchor": "right",
+            "font": {"size": 12, "color": INK}, "bgcolor": "rgba(242,243,239,.85)",
+        }
+        for i in best.index
+        if text.get(i, "")
+    ]  # fmt: skip
     strip_px = 24 * len(rows) + 30 if rows else 0  # a row per person under the picture
     height += strip_px
     split = strip_px / (height - 106) if rows else 0.0
@@ -298,7 +300,7 @@ def front(
         xaxis={
             "type": "log",
             "title": {"text": plain(cost_label)},
-            "exponentformat": "SI",
+            "exponentformat": "power",
             "dtick": 1,
             "anchor": "y2" if rows else "y",
             "range": x_range,
@@ -546,6 +548,9 @@ def contrast(
     groups = [("search", s) for s in distinct if s in set(table.search)]
     people = list(dict.fromkeys(table[~table.search.isin(list(distinct))].who))
     groups += [("who", p) for p in [p for p in (looks or {}) if p in people] + sorted(p for p in people if p not in (looks or {}))]  # fmt: skip
+    legend: set[str] = (
+        set()
+    )  # a name stands once in the legend, however many searches it has
     for kind, key in groups:
         mine = table[table.search == key] if kind == "search" else table[(table.who == key) & ~table.search.isin(list(distinct))]  # fmt: skip
         if kind == "search":
@@ -557,6 +562,7 @@ def contrast(
         symbols = [base if e else (f"{base}-thin-open" if thin else f"{base}-open") for e in mine.enough]  # fmt: skip
         fig.add_scatter(
             x=scale * mine.moved, y=mine.row, mode="markers", name=plain(name), meta=key,
+            legendgroup=name, showlegend=name not in legend,
             marker={"size": size, "symbol": symbols, "color": look.colour, "line": {"width": 1.6, "color": look.colour}},
             hovertext=[
                 plain(f"{name} · {s}<br>{a} {f} → {t}: {scale * m:+.1f} {unit}")
@@ -564,6 +570,7 @@ def contrast(
             ],
             hoverinfo="text",
         )  # fmt: skip
+        legend.add(name)
     if band:
         fig.add_vrect(x0=-band, x1=band, fillcolor=BLUE_WASH, opacity=0.5, line_width=0, layer="below")  # fmt: skip
     fig.add_vline(x=0, line_color=INK, line_width=1.3)

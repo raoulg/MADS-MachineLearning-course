@@ -4,6 +4,7 @@ import math
 import re
 
 import class_analysis  # ty: ignore[import-not-found]
+import pandas as pd
 import pytest
 from conftest import make_submission
 from run_submission import idea_id, idea_name  # ty: ignore[import-not-found]
@@ -899,10 +900,10 @@ def test_lesson_three_reads_flops_per_image_or_of_training_and_says_how_many_it_
     page = class_analysis.build_page(df, 3)
     assert "Left out: 1 trial that logged no FLOPs per image." in page
     figs = figures(page)
-    keys = [k for k in figs if k.count("|") == 3]
+    keys = [k for k in figs if k.count("|") == 2]
     assert {k.split("|")[0] for k in keys} == {"flops_per_image", "training_flops"}
     # the encoder is never pooled over: a chip per encoder splits the view
-    assert {k.split("|")[3] for k in keys} >= {"all", "small", "large"}
+    assert {k.split("|")[2] for k in keys} >= {"all", "small", "large"}
     [people] = [
         figs[k]
         for k in keys
@@ -1095,19 +1096,22 @@ def grid_card():
     return class_analysis.LessonCard(title="t", grids=(("depth", "width"),))
 
 
-def test_a_grid_does_not_call_its_edge_the_edge_of_what_the_class_tried():
+def test_a_grid_holds_the_searches_that_tried_both_and_no_line_under_it():
     page, _ = class_analysis.grids_view(grid_trials(), grid_card(), None, "accuracy")
-    assert (
-        "Depth 3 was tried in 4 trials of one search, outside these searches." in page
-    )
-    assert "depth 2, the largest anyone tried" not in page
     # the search that held the width is not in the grid
     assert "2 searches that tried both" in page
-    alone, _ = class_analysis.grids_view(grid_trials(third=False), grid_card(), None, "accuracy")  # fmt: skip
-    assert (
-        "The best cell is at depth 2, the largest anyone tried: nobody looked past it."
-        in alone
+    assert "callout" not in page
+
+
+def test_a_grid_crosses_a_choice_with_a_cost_per_power_of_ten():
+    trials = grid_trials(third=False).assign(
+        n_params=lambda d: 3 * 10 ** (2 + d.p_depth)
     )
+    card = class_analysis.LessonCard(title="t", grids=(("width", "n_params"),))
+    _, figs = class_analysis.grids_view(trials, card, None, "accuracy")
+    fig = figs["grid0-0"]
+    assert fig.layout.title.text == "width × parameters"
+    assert list(fig.layout.xaxis.ticktext) == ["10³–10⁴", "10⁴–10⁵"]
 
 
 def test_a_grid_counts_students_and_not_the_teacher():
@@ -1141,7 +1145,7 @@ def test_the_teacher_is_last_in_the_who_list_and_has_no_strip():
         in page
     )
     assert page.count("no study of their own") == 0
-    people = figures(page)["flops|student|every|all"]
+    people = figures(page)["flops|student|all"]
     assert list(people["layout"]["yaxis2"]["ticktext"]) == ["ann"]
 
 
@@ -1235,7 +1239,7 @@ def what_is_drawn(page):
     """Per block the page draws, whether its figure holds anything."""
     figs = figures(page)
     return {
-        "front": all(figs[k]["data"] for k in figs if k.count("|") == 3),
+        "front": all(figs[k]["data"] for k in figs if k.count("|") == 2),
         "curves": bool(figs["curves"]["data"]),
         "grid": any(figs[k]["data"] for k in figs if k.startswith("grid")),
         "contrast": bool(figs["effects"]["data"]),
@@ -1622,3 +1626,25 @@ def test_a_grid_is_named_by_its_axes_and_its_part_of_the_class():
         class_analysis.grid_name("encoder", "width", "dinov2-small/14")
         == "encoder_width_dinov2-small-14"
     )
+
+
+def test_a_grid_reads_dropout_in_bins_of_five_hundredths():
+    scope = pd.DataFrame(
+        {"p_dropout": [0.0, 0.03, 0.07, 0.1, 0.149, None], "experiment": ["s"] * 6}
+    )
+    r = class_analysis.class_range(scope, "dropout")
+    assert r.order == ["0.00–0.05", "0.05–0.10", "0.10–0.15"]
+    assert list(r.level) == [
+        "0.00–0.05",
+        "0.00–0.05",
+        "0.05–0.10",
+        "0.10–0.15",
+        "0.10–0.15",
+    ]
+
+
+def test_a_grid_reads_a_width_at_its_nearest_power_of_two():
+    scope = pd.DataFrame({"p_width": [57, 83, 92, 125, 16], "experiment": ["s"] * 5})
+    r = class_analysis.class_range(scope, "width")
+    assert r.order == ["16", "64", "128"]
+    assert list(r.level) == ["64", "64", "128", "128", "16"]
