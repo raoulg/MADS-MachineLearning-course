@@ -1,5 +1,6 @@
 """The architecture of a model as data: every layer with the shape it takes and gives,
-and what one image costs it: the FLOPs of its forward pass and the time that pass takes.
+the graph of its blocks along which the tensors flow, and what one image costs it: the
+FLOPs of its forward pass and the time that pass takes.
 
 A run carries it twice: as the trial's note, which optuna-dashboard renders, and as the
 artifact `architecture.json`, which the class view reads.
@@ -9,14 +10,29 @@ from __future__ import annotations
 
 import statistics
 import time
+from collections.abc import Callable, Iterator
 from itertools import pairwise
+from typing import Any
 
 import jaxtyping
 import torch
+from loguru import logger
 from pydantic import BaseModel
 from torch import Tensor, nn
+from torch.overrides import TorchFunctionMode
 from torch.utils.flop_counter import FlopCounterMode
 from torchinfo import summary
+from vectormesh.components import (
+    JEPA,
+    Dense,
+    Lift,
+    MoE,
+    Parallel,
+    Serial,
+    Siamese,
+    Skip,
+    SparseMoE,
+)
 from vectormesh.types import Padded, TensorInput
 
 # the rows of the batch a forward pass is timed on, and how many passes are timed
@@ -172,6 +188,310 @@ class Layer(BaseModel):
         return self.type
 
 
+# The forms of vectormesh: a component made of components, which takes its shape from
+# the components it holds. The graph shows what is inside a form, not the form.
+FORMS = (Serial, Parallel, Skip, Lift, Siamese, JEPA)
+# the modules of torch that only hold others
+TORCH_HOLDERS = (nn.Sequential, nn.ModuleList, nn.ModuleDict)
+# what a node tells of its block, read from the block's attribute of the same name;
+# `num_experts` is told as `n_experts`
+ATTRS = (
+    "in_features",
+    "out_features",
+    "in_channels",
+    "out_channels",
+    "in_size",
+    "out_size",
+    "hidden_size",
+    "num_embeddings",
+    "embedding_dim",
+    "num_heads",
+    "num_layers",
+    "kernel_size",
+    "stride",
+    "padding",
+    "num_experts",
+    "k",
+    "kind",
+    "p",
+)
+
+Attr = bool | int | float | str | list[int]
+
+
+class Node(BaseModel):
+    """One call of a block during the forward pass, one join of tensors, or an input or
+    the output of the model.
+
+    `kind` is the block's class (`Dense`, `Conv2D`, `Linear`), the operation of a join
+    (`add`, `mul`, `cat`), or `input` and `output`. `name` is the block's path in the
+    model (`dense.block.components.0`), empty for the others. `params` counts every
+    parameter inside the block, so a `SparseMoE` counts all its experts; None for a node
+    that is no block."""
+
+    id: int
+    kind: str
+    name: str
+    input_shapes: list[list[int]]
+    output_shape: Shape | None
+    params: int | None
+    attrs: dict[str, Attr] = {}
+
+
+class Edge(BaseModel):
+    """The output of node `source` reaches node `target` as one of its inputs."""
+
+    source: int
+    target: int
+
+
+class Graph(BaseModel):
+    """The blocks of a model as the tensors flow between them on one forward pass.
+
+    A block is a component of vectormesh (`Dense`, `Conv2D`, `Projection`, `Gate`,
+    `SparseMoE`), a module of `torch.nn` (`Linear`, `Conv2d`, `BatchNorm2d`, `GELU`,
+    `Dropout`), or a module of your own without modules inside it; the graph does not
+    look inside a block. A form of vectormesh (`Serial`, `Parallel`, `Skip`, `Lift`) and
+    a module that holds others (your design, `nn.Sequential`) are no nodes: the blocks
+    inside them are. An operation outside a block that takes two tensors of the graph
+    (`hidden + skip`, `torch.cat`) is a join node. An operation on one tensor (`flatten`,
+    `view`, `x[:, rows]`, `permute`, and so also a function such as `F.relu` called
+    outside a module) is no node: its edge runs from the block before it to the block
+    after it. A boolean tensor is a mask and draws no edge."""
+
+    nodes: list[Node]
+    edges: list[Edge]
+
+    @classmethod
+    def of(cls, model: nn.Module, example: TensorInput) -> Graph:
+        """The graph of `model` as one forward pass over `example` runs it, in eval mode
+        and without gradients; the model's mode is restored afterwards."""
+        tracer = _Tracer()
+        handles = [
+            handle
+            for name, block in _blocks(model, "")
+            for handle in (
+                block.register_forward_pre_hook(
+                    tracer.entering(name), with_kwargs=True
+                ),
+                block.register_forward_hook(tracer.leaving, with_kwargs=True),
+            )
+        ]
+        training = model.training
+        try:
+            model.eval()
+            parts = _parts(example)
+            for stream, part in enumerate(parts):
+                attrs: dict[str, Attr] = {"stream": stream} if len(parts) > 1 else {}
+                if isinstance(part, Padded):
+                    attrs["padded"] = True
+                node = tracer.node("input", "", [], _tensors(part), None, attrs)
+                tracer.produced(_tensors(part, masks=True), node)
+            with torch.no_grad(), tracer:
+                out = model(example)
+            tracer.node("output", "", _tensors(out), [], None, {})
+        finally:
+            for handle in handles:
+                handle.remove()
+            model.train(training)
+        return cls(
+            nodes=tracer.nodes,
+            edges=[Edge(source=s, target=t) for s, t in tracer.edges],
+        )
+
+
+def _is_block(module: nn.Module) -> bool:
+    if isinstance(module, FORMS):
+        return False
+    origin = type(module).__module__
+    if origin.startswith("vectormesh.components"):
+        return True
+    if origin.startswith("torch.nn.") and not isinstance(module, TORCH_HOLDERS):
+        return True
+    return next(module.children(), None) is None
+
+
+def _blocks(module: nn.Module, name: str) -> Iterator[tuple[str, nn.Module]]:
+    """The outermost blocks in `module`, with their paths."""
+    if _is_block(module):
+        yield name, module
+        return
+    for child_name, child in module.named_children():
+        yield from _blocks(
+            module=child, name=f"{name}.{child_name}" if name else child_name
+        )
+
+
+def _tensors(value: object, masks: bool = False) -> list[Tensor]:
+    """The tensors in `value`, through tuples, lists, dicts and `Padded`, in order;
+    boolean tensors only with `masks`."""
+    if isinstance(value, Tensor):
+        return [value] if masks or value.dtype != torch.bool else []
+    if isinstance(value, Padded):
+        return _tensors((value.values, value.mask), masks)
+    if isinstance(value, list | tuple):
+        return [t for item in value for t in _tensors(item, masks)]
+    if isinstance(value, dict):
+        return [t for item in value.values() for t in _tensors(item, masks)]
+    return []
+
+
+def _attr(value: object) -> Attr | None:
+    if isinstance(value, bool | int | float | str):
+        return value
+    if isinstance(value, list | tuple) and all(isinstance(v, int) for v in value):
+        return [int(v) for v in value]
+    return None
+
+
+def _attrs(block: nn.Module) -> dict[str, Attr]:
+    attrs: dict[str, Attr] = {}
+    for name in ATTRS:
+        value = _attr(getattr(block, name, None))
+        if value is not None:
+            attrs["n_experts" if name == "num_experts" else name] = value
+    if isinstance(block, Dense):
+        norm, activation, dropout = block.layers[1], block.layers[2], block.layers[3]
+        attrs["norm"] = str(getattr(norm, "kind", type(norm).__name__))
+        attrs["activation"] = str(
+            getattr(activation, "kind", type(activation).__name__)
+        )
+        attrs["dropout"] = float(getattr(dropout, "p", 0.0))
+    if isinstance(block, MoE | SparseMoE) and len(block.experts):
+        attrs["expert"] = type(block.experts[0]).__name__
+    return attrs
+
+
+def _join_kind(func: Callable[..., Any]) -> str:
+    """`add` for `torch.add`, `Tensor.__add__`, `__radd__` and `__iadd__`."""
+    name = getattr(func, "__name__", str(func)).strip("_")
+    for prefix in ("r", "i"):
+        if name.startswith(prefix) and name[1:] in (
+            "add",
+            "sub",
+            "mul",
+            "matmul",
+            "truediv",
+        ):
+            name = name[1:]
+    return "div" if name == "truediv" else name
+
+
+class _Tracer(TorchFunctionMode):
+    """Builds the graph while the model runs. A hook on every block makes its node when
+    the call starts and marks the tensors it gives as its output when it ends; inside a
+    block nothing is traced. Outside the blocks every torch function passes by
+    `__torch_function__`: one that takes two tensors of the graph is a join, and the
+    tensors any other gives keep the node of the tensor it took."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.nodes: list[Node] = []
+        self.edges: list[tuple[int, int]] = []
+        self.producer: dict[int, int] = {}  # id of a tensor -> the node that gave it
+        self.alive: list[Tensor] = []  # the tensors traced, so no id is reused
+        self.depth = 0  # the calls of blocks now running
+        self.current = -1  # the node of the outermost block call now running
+
+    def node(
+        self,
+        kind: str,
+        name: str,
+        inputs: list[Tensor],
+        output: list[Tensor],
+        params: int | None,
+        attrs: dict[str, Attr],
+    ) -> int:
+        """A new node that takes `inputs`, with an edge from the node of each of them."""
+        index = len(self.nodes)
+        shapes = [list(t.shape) for t in output]
+        self.nodes.append(
+            Node(
+                id=index,
+                kind=kind,
+                name=name,
+                input_shapes=[list(t.shape) for t in inputs],
+                output_shape=(shapes[0] if len(shapes) == 1 else shapes) or None,
+                params=params,
+                attrs=attrs,
+            )
+        )
+        for tensor in inputs:
+            source = self.producer.get(id(tensor))
+            if source is not None and (source, index) not in self.edges:
+                self.edges.append((source, index))
+        return index
+
+    def produced(self, tensors: list[Tensor], node: int) -> None:
+        for tensor in tensors:
+            self.producer[id(tensor)] = node
+            self.alive.append(tensor)
+
+    def entering(
+        self, name: str
+    ) -> Callable[[nn.Module, tuple[Any, ...], dict[str, Any]], None]:
+        def hook(
+            block: nn.Module, args: tuple[Any, ...], kwargs: dict[str, Any]
+        ) -> None:
+            if self.depth == 0:
+                self.current = self.node(
+                    type(block).__name__,
+                    name,
+                    _tensors((args, kwargs)),
+                    [],
+                    sum(p.numel() for p in block.parameters()),
+                    _attrs(block),
+                )
+            self.depth += 1
+
+        return hook
+
+    def leaving(
+        self, block: nn.Module, args: tuple[Any, ...], kwargs: dict[str, Any], out: Any
+    ) -> Any:
+        """Marks what the block gives as its node's output. A block that gives back
+        the tensor it took (`Identity`, `Dropout` in eval mode) gives a view of it
+        instead, so the tensor it took keeps its own node for any other reader."""
+        self.depth -= 1
+        if self.depth:
+            return None
+        if isinstance(out, Tensor) and any(
+            out is t for t in _tensors((args, kwargs), masks=True)
+        ):
+            self.depth += 1  # the view is no operation of the model
+            out = out.view_as(out)
+            self.depth -= 1
+        tensors = _tensors(out)
+        shapes = [list(t.shape) for t in tensors]
+        node = self.nodes[self.current]
+        node.output_shape = (shapes[0] if len(shapes) == 1 else shapes) or None
+        self.produced(_tensors(out, masks=True), self.current)
+        return out
+
+    def __torch_function__(
+        self,
+        func: Callable[..., Any],
+        types: object,
+        args: tuple[Any, ...] = (),
+        kwargs: dict[str, Any] | None = None,
+    ) -> Any:
+        kwargs = kwargs or {}
+        out = func(*args, **kwargs)
+        if self.depth:
+            return out
+        given = _tensors(out, masks=True)
+        if not given:
+            return out
+        taken = [t for t in _tensors((args, kwargs)) if id(t) in self.producer]
+        if len(taken) >= 2:
+            self.produced(
+                given, self.node(_join_kind(func), "", taken, _tensors(out), None, {})
+            )
+        elif taken:
+            self.produced(given, self.producer[id(taken[0])])
+        return out
+
+
 class Architecture(BaseModel):
     signature: str
     n_params: int
@@ -182,6 +502,8 @@ class Architecture(BaseModel):
     input_shape: Shape | None
     output_shape: Shape | None
     layers: list[Layer]
+    # the blocks and the joins of one forward pass; None where tracing failed
+    graph: Graph | None = None
     summary: str
 
     @classmethod
@@ -190,7 +512,8 @@ class Architecture(BaseModel):
         pass it as `model(example)`: a tensor, or a tuple of tensors for a model with
         two streams. Two rows are enough; they are moved to the model's device. The
         FLOPs are counted on `example` and the time on a batch of `LATENCY_ROWS` rows
-        like it, both in eval mode; the model's mode is restored afterwards."""
+        like it, both in eval mode; the model's mode is restored afterwards. A model
+        whose graph cannot be traced gets none, with a warning; its run goes on."""
         device = next((p.device for p in model.parameters()), torch.device("cpu"))
         training = model.training
         try:
@@ -199,6 +522,11 @@ class Architecture(BaseModel):
             latency = latency_per_image(model, _on(example, device))
         finally:
             model.train(training)
+        try:
+            graph = Graph.of(model, _on(example, device))
+        except Exception as error:  # noqa: BLE001 - the graph never fails a run
+            logger.warning(f"no graph of {type(model).__name__}: {error!r}")
+            graph = None
         padded = any(isinstance(part, Padded) for part in _parts(example))
         view = _Unpadded(model, example)
         stats = summary(
@@ -246,6 +574,7 @@ class Architecture(BaseModel):
             ),
             output_shape=layers[0].output_shape if layers else None,
             layers=layers,
+            graph=graph,
             summary=str(stats),
         )
 
