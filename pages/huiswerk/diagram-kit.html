@@ -20,15 +20,15 @@ h2{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:400;letter-
 code{font-family:'JetBrains Mono',monospace;font-size:.88em}
 .kinds{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:15px;margin:0 0 6px;color:var(--course-muted)}
 .kinds i{display:inline-block;width:14px;height:14px;margin-right:7px;vertical-align:-2px;border:2px solid;border-radius:3px}
-.kinds .mix{background:#dbe9f4;border-color:#0072B2}
-.kinds .state{background:#d7efe6;border-color:#009E73}
-.kinds .plain{background:var(--course-surface);border-color:#8a857c}
-.kinds .join{background:#fbe6c8;border-color:#E69F00}
+.kinds .mix{background:var(--nn-mix-bg);border-color:var(--nn-mix)}
+.kinds .state{background:var(--nn-state-bg);border-color:var(--nn-state)}
+.kinds .plain{background:var(--nn-plain-bg);border-color:var(--nn-plain)}
+.kinds .join{background:var(--nn-join-bg);border-color:var(--nn-join)}
 .parts{border-top:1px solid var(--course-rule)}
 .part{display:grid;grid-template-columns:1fr;gap:0 24px;border-bottom:1px solid var(--course-rule);padding:6px 0 12px}
-@media(min-width:900px){.part{grid-template-columns:minmax(300px,380px) 1fr;align-items:center;padding:4px 0}}
+@media(min-width:900px){.part{grid-template-columns:minmax(300px,400px) 1fr;align-items:center;padding:4px 0}}
 .part .says h3{margin:0 0 2px;font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:400;color:var(--course-blue)}
-.part .says h3 span{color:var(--course-muted);margin-left:10px;font-size:13px}
+.part .says h3 span{display:block;color:var(--course-muted);font-size:13px}
 .part .says p{margin:0;font-size:15.5px;color:var(--course-muted);max-width:60ch}
 .part nn-flow{min-width:0}
 .rules{margin:0;padding-left:24px;max-width:86ch}
@@ -40,11 +40,11 @@ code{font-family:'JetBrains Mono',monospace;font-size:.88em}
 </style>
 </head>
 <body>
-<div data-course-bar="exercise" data-base="../"></div><script src="../assets/course-bar.js"></script>
+<div data-course-bar="kit" data-base="../"></div><script src="../assets/course-bar.js"></script>
 <main id="top">
 <p class="kick">MADS-ML · exercises · your page</p>
 <h1>The diagram kit</h1>
-<p class="lead">A diagram of your best model, made of a few parts and five rules. You write the parts as HTML elements, with the shape after each one, and the page draws them. The diagram says what you built; it is not generated from <code>designs.py</code>. Shapes are written as in the <a href="../notatie.html">notation card</a>, batch first.</p>
+<p class="lead">A diagram of your best model, made of a few parts and five rules. You write the parts as HTML elements, with the shape after each one, and the page draws them. The diagram says what you built; it is not generated from <code>designs.py</code>. Shapes are written as in the <a href="../notatie.html">notation card</a>, batch first, and the same notation goes in <code>shape</code> on an <code>nn-in</code> and in <code>out</code> on a block. The kit is part of the <a href="your-study.html">methodology of a study</a>.</p>
 <p class="kinds"><span><i class="mix"></i>blue: mixes with learned weights</span><span><i class="state"></i>green: carries a state over positions</span><span><i class="plain"></i>grey: no weights</span><span><i class="join"></i>amber: joins two tensors</span></p>
 
 <h2>The parts</h2>
@@ -55,14 +55,23 @@ code{font-family:'JetBrains Mono',monospace;font-size:.88em}
       <nn-in shape="B × 187 × 32">x</nn-in>
       <nn-in>…</nn-in>
     </nn-flow>
-    <div class="says"><h3>&lt;nn-in shape="B × 187 × 32"&gt;<span>lesson 1</span></h3><p>The tensor entering or leaving the chain. An arrow is a tensor, and its shape stands on it.</p></div>
+    <div class="says"><h3>&lt;nn-in shape="B × 187 × 32"&gt;<span>from lesson 1</span></h3><p>The tensor entering or leaving the chain. An arrow is a tensor, and its shape stands on it.</p></div>
   </div>
 
   <div class="part">
     <nn-flow fragment>
-      <nn-block kind="mix" sub="1 → 32 channels">kernel 9</nn-block>
+      <nn-block kind="mix" out="B × 64" sub="256 → 64">linear</nn-block>
     </nn-flow>
-    <div class="says"><h3>&lt;nn-block kind="mix" out=".."&gt;<span>lesson 1</span></h3><p>A stage that changes the shape or mixes positions or features. <code>kind</code> is <code>mix</code> (learned weights), <code>state</code> (a state over the positions) or <code>plain</code> (no weights). <code>sub</code> adds a second line.</p></div>
+    <div class="says"><h3>&lt;nn-block kind="mix" out=".."&gt;<span>from lesson 1: linear</span></h3><p>A stage that changes the shape or mixes positions or features. <code>kind</code> is <code>mix</code> (learned weights), <code>state</code> (a state over the positions) or <code>plain</code> (no weights); a block without one of these draws <span class="q">kind?</span>. <code>sub</code> adds a second line.</p></div>
+  </div>
+
+  <div class="part">
+    <nn-flow fragment>
+      <nn-block kind="mix" out="B × 187 × 32" sub="1 → 32 channels">kernel 9</nn-block>
+      <nn-block kind="plain" out="B × 93 × 32">pool 2</nn-block>
+      <nn-block kind="state" out="B × 93 × 32" sub="over the positions">GRU</nn-block>
+    </nn-flow>
+    <div class="says"><h3>&lt;nn-block kind="mix|plain|state"&gt;<span>from lesson 2: kernel, pool, GRU</span></h3><p>The blocks of lesson 2: a kernel mixes neighbouring positions, a pool keeps no weights, a GRU carries a state over the positions.</p></div>
   </div>
 
   <div class="part">
@@ -70,33 +79,52 @@ code{font-family:'JetBrains Mono',monospace;font-size:.88em}
       <nn-bar>ReLU</nn-bar>
       <nn-bar>dropout .3</nn-bar>
     </nn-flow>
-    <div class="says"><h3>&lt;nn-bar&gt;<span>lesson 1</span></h3><p>Something on the arrow that leaves the shape alone: activation, norm, dropout, noise.</p></div>
+    <div class="says"><h3>&lt;nn-bar&gt;<span>from lesson 1: activation, norm, dropout</span></h3><p>Something on the arrow that leaves the shape alone: activation, norm, dropout, noise.</p></div>
   </div>
 
   <div class="part">
     <nn-flow fragment>
       <nn-skip>
-        <nn-block kind="mix">block</nn-block>
+        <nn-block kind="mix" out="B × 256">linear</nn-block>
+        <nn-bar>ReLU</nn-bar>
       </nn-skip>
     </nn-flow>
-    <div class="says"><h3>&lt;nn-skip&gt;<span>lesson 1</span></h3><p>The input goes round the parts inside and is added to what they give. The shape is the same before and after.</p></div>
+    <div class="says"><h3>&lt;nn-skip&gt;<span>from lesson 1</span></h3><p>Everything the input goes round stands inside it. The input is added to what those parts give, so the shape is the same before and after.</p></div>
   </div>
 
   <div class="part">
     <nn-flow fragment>
-      <nn-join op="×"></nn-join>
+      <nn-join op="+"></nn-join>
       <nn-join op="‖"></nn-join>
     </nn-flow>
-    <div class="says"><h3>&lt;nn-join op="+|×|‖" out=".."&gt;<span>lesson 1</span></h3><p>Two tensors become one: + adds, × gates, ‖ concatenates. A ‖ without <code>out</code> leaves the next arrow asking for its shape. <code>label</code> writes a name under the circle.</p></div>
+    <div class="says"><h3>&lt;nn-join op="+|×|‖" out=".."&gt;<span>from lesson 1</span></h3><p>Two tensors become one: + adds, × gates, ‖ concatenates. A ‖ without <code>out</code> leaves the next arrow asking for its shape. <code>label</code> writes a name under the circle.</p></div>
   </div>
 
   <div class="part">
     <nn-flow fragment>
-      <nn-opt name="gate">
-        <nn-join op="×"></nn-join>
+      <nn-join op="×">
+        <nn-side out="B × 256" sub="the gate">linear → σ</nn-side>
+      </nn-join>
+    </nn-flow>
+    <div class="says"><h3>&lt;nn-join op="×"&gt; with an &lt;nn-side&gt;<span>from lesson 1: gate</span></h3><p>A gate multiplies the tensor by values between 0 and 1. The side stream says what makes them: here a linear layer and a sigmoid, on its own arrow with its own shape.</p></div>
+  </div>
+
+  <div class="part">
+    <nn-flow fragment>
+      <nn-join op="×" label="squeeze-excite">
+        <nn-side out="B × 1 × 32" sub="mean over positions">linear → σ</nn-side>
+      </nn-join>
+    </nn-flow>
+    <div class="says"><h3>&lt;nn-join op="×" label="squeeze-excite"&gt;<span>from lesson 2: squeeze-excite</span></h3><p>A gate per channel: the positions are averaged first, so the gate values do not depend on where in the sequence they sit.</p></div>
+  </div>
+
+  <div class="part">
+    <nn-flow fragment>
+      <nn-opt name="extra layer">
+        <nn-block kind="mix" out="B × 256">linear</nn-block>
       </nn-opt>
     </nn-flow>
-    <div class="says"><h3>&lt;nn-opt name="gate"&gt;<span>lesson 1</span></h3><p>A stage the search may leave out: <code>@option("gate")</code> in the design. The dashed frame carries the axis name.</p></div>
+    <div class="says"><h3>&lt;nn-opt name="extra layer"&gt;<span>from lesson 1</span></h3><p>A stage the search may leave out: <code>@option("extra layer")</code> in the design. The dashed frame carries the axis name.</p></div>
   </div>
 
   <div class="part">
@@ -106,7 +134,7 @@ code{font-family:'JetBrains Mono',monospace;font-size:.88em}
         <nn-block kind="plain" out="B × L/2 × 32">pool 2</nn-block>
       </nn-loop>
     </nn-flow>
-    <div class="says"><h3>&lt;nn-loop times="3" note=".."&gt;<span>lesson 2</span></h3><p>What repeats, drawn once in a solid frame, with how often and what changes per round (<code>note</code>). <code>out</code> gives the shape after the last round.</p></div>
+    <div class="says"><h3>&lt;nn-loop times="3" note=".."&gt;<span>from lesson 2</span></h3><p>What repeats, drawn once in a solid frame, with how often and what changes per round (<code>note</code>). <code>out</code> gives the shape after the last round.</p></div>
   </div>
 
   <div class="part">
@@ -115,14 +143,14 @@ code{font-family:'JetBrains Mono',monospace;font-size:.88em}
         <nn-side out="B × 187 × 32">kernel 15</nn-side>
       </nn-join>
     </nn-flow>
-    <div class="says"><h3>&lt;nn-side out=".."&gt;<span>lesson 2</span></h3><p>A second route into a join, with its own shape on its own arrow: parallel kernels, a stream of features. It stands inside the <code>nn-join</code> it enters.</p></div>
+    <div class="says"><h3>&lt;nn-side out=".."&gt;<span>from lesson 2: parallel streams</span></h3><p>A second route into a join, with its own shape on its own arrow: parallel kernels, a stream of features. It stands inside the <code>nn-join</code> it enters. A gate uses one from lesson 1.</p></div>
   </div>
 
   <div class="part">
     <nn-flow fragment>
-      <nn-block kind="state" gained="+4.3" by="decorated-horse-56">GRU</nn-block>
+      <nn-block kind="state" gained="+4.3" by="amber-otter-17">GRU</nn-block>
     </nn-flow>
-    <div class="says"><h3>gained="+4.3" by="idea-name"<span>lesson 1</span></h3><p>What the idea that added this part gained on its parent, in points. An orange badge on a block, a bar or a side stream; its <code>by</code> is the idea that measured it, shown on hover. Only when measured.</p></div>
+    <div class="says"><h3>gained="+4.3" by="idea-name"<span>from lesson 1</span></h3><p>What the idea that added this part gained on its parent, in points. An orange badge on a block, a bar or a side stream, and a line under the diagram that lists each number with its idea. Only when measured.</p></div>
   </div>
 
   <div class="part">
@@ -130,7 +158,7 @@ code{font-family:'JetBrains Mono',monospace;font-size:.88em}
       <nn-in>x</nn-in>
       <nn-block kind="mix">linear</nn-block>
     </nn-flow>
-    <div class="says"><h3>shape?<span>lesson 1</span></h3><p>A part that changes the shape and gives no <code>out</code> draws <span class="q">shape?</span> in orange on its arrow.</p></div>
+    <div class="says"><h3>shape?<span>from lesson 1</span></h3><p>A part that changes the shape and gives no <code>out</code> draws <span class="q">shape?</span> in orange on its arrow.</p></div>
   </div>
 
 </div>
@@ -149,7 +177,7 @@ code{font-family:'JetBrains Mono',monospace;font-size:.88em}
 <div class="worked">
 <nn-flow id="best">
   <nn-in shape="B × 187 × 1">beat</nn-in>
-  <nn-bar gained="+1.4" by="blithe-hedgehog-51">noise σ 0.1</nn-bar>
+  <nn-bar gained="+1.4" by="quiet-heron-41">noise σ 0.1</nn-bar>
   <nn-block kind="mix" out="B × 187 × 32" sub="1 → 32 channels">kernel 9</nn-block>
   <nn-loop times="3" note="L = 187, 93, 46" out="B × 23 × 32">
     <nn-skip>
@@ -158,14 +186,14 @@ code{font-family:'JetBrains Mono',monospace;font-size:.88em}
     </nn-skip>
     <nn-block kind="plain" out="B × L/2 × 32">pool 2</nn-block>
   </nn-loop>
-  <nn-block kind="state" out="B × 23 × 32" sub="over 23 positions" gained="+4.3" by="decorated-horse-56">GRU</nn-block>
+  <nn-block kind="state" out="B × 23 × 32" sub="over 23 positions" gained="+4.3" by="amber-otter-17">GRU</nn-block>
   <nn-join op="×" label="squeeze-excite"></nn-join>
-  <nn-block kind="plain" out="B × 64" sub="over the positions" gained="+4.1" by="riotous-tapir-35">mean ‖ max</nn-block>
+  <nn-block kind="plain" out="B × 64" sub="over the positions" gained="+4.1" by="brisk-lynx-62">mean ‖ max</nn-block>
   <nn-join op="‖" out="B × 80">
     <nn-side out="B × 16" sub="from the beat">ECG features</nn-side>
   </nn-join>
   <nn-join op="‖" out="B × 96">
-    <nn-side out="B × 16" sub="timing of 4 beats" gained="+1.2" by="flashy-kouprey-26">rhythm</nn-side>
+    <nn-side out="B × 16" sub="timing of 4 beats" gained="+1.2" by="mellow-ibis-28">rhythm</nn-side>
   </nn-join>
   <nn-block kind="mix" out="B × 3">linear</nn-block>
   <nn-in>N S V</nn-in>
@@ -176,7 +204,8 @@ code{font-family:'JetBrains Mono',monospace;font-size:.88em}
 <script src="../assets/nn-kit.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('best-source').textContent = document.getElementById('best').source;
+  const include = '<link rel="stylesheet" href="../assets/nn-kit.css">\n<script src="../assets/nn-kit.js"><\/script>\n\n';
+  document.getElementById('best-source').textContent = include + document.getElementById('best').source;
 });
 </script>
 </body>
