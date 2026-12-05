@@ -20,7 +20,6 @@ and `reader/img/lesson2` are kept as files.
 
 import base64
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -177,22 +176,24 @@ CLASS_FIGURES = {
     ],
 }
 
-# Views whose every chart is cut as a file of its own: lesson, view, file name of the grid
-# in row `row` and column `col` of the page (`grid<row>-<col>`), its first search chip.
+# Views whose every chart is cut as a file of its own: lesson, view, file name with the
+# `data-name` of the chart (`depth_width_256`).
 CLASS_PANELS = {
-    3: [("grids", "class_grid_{row}_{col}")],
+    3: [("grids", "class_grid_{name}")],
 }
 
 BACKGROUND = {"paper_bgcolor": "#f4f2ee", "plot_bgcolor": "#f4f2ee"}
 
-# Runs in the page: strips `<login> · ` from the annotations, draws the chart at print
+# Runs in the page: strips `<login> · ` from the annotations and drops those that are a
+# login alone, draws the chart at print
 # size and returns its image with the visible text it holds.
 CUT_JS = """
 async (el, a) => {
   const lower = a.logins.map(l => l.toLowerCase() + ' \\u00b7 ');
   const bare = t => { const s = (t || '').toLowerCase();
     const k = lower.findIndex(l => s.startsWith(l)); return k < 0 ? t : t.slice(lower[k].length); };
-  const notes = (el.layout.annotations || []).map(n => ({...n, text: bare(n.text)}));
+  const alone = t => a.logins.some(l => l.toLowerCase() === (t || '').trim().toLowerCase());
+  const notes = (el.layout.annotations || []).filter(n => !alone(n.text)).map(n => ({...n, text: bare(n.text)}));
   await Plotly.relayout(el, Object.assign({annotations: notes}, a.look, a.relayout));
   const w = el.layout.width || 1300, h = el.layout.height || 760;
   await Plotly.relayout(el, {width: w, height: h});
@@ -221,7 +222,7 @@ def class_logins(lesson: int) -> list[str]:
 def cut_chart(page: Page, selector: str, path: Path, logins: list[str], relayout: dict) -> int:
     """Draw one plotly chart whole at print size and write it to `path`; returns its number of points.
 
-    A label of the form `<login> · <idea>` keeps its idea. The visible text of the chart
+    A label of the form `<login> · <idea>` keeps its idea, a label that is a login goes. The visible text of the chart
     (title, annotations, legend, ticks, axis titles) is read before the image is written,
     and the script stops when a login of the class is in it."""
     drawn = page.locator(selector).first.evaluate(
@@ -241,20 +242,11 @@ def open_view(page: Page, view: str) -> None:
 
 
 def front_chips(page: Page) -> None:
-    """Colour view 1 by the first design axis the page offers, on every trial, at the data share with most points."""
+    """Colour view 1 by the first design axis the page offers, at the data share with most trials (the page's `data-busy`)."""
     page.locator("#view-front .chips[data-dim=colour] button:not([data-value=student])").first.click()
     page.wait_for_timeout(800)
-    page.locator("#view-front .chips[data-dim=pop] button[data-value=every]").click()
-    page.wait_for_timeout(800)
-    shares = page.locator("#view-front .chips[data-dim=split] button")
-    most, best = -1, 0
-    for i in range(shares.count()):
-        shares.nth(i).click()
-        page.wait_for_timeout(600)
-        n = page.locator("#front-fig .scatterlayer .points path").count()
-        if n > most:
-            most, best = n, i
-    shares.nth(best).click()
+    busy = page.locator("#view-front .chips[data-dim=split]").get_attribute("data-busy")
+    page.locator(f"#view-front .chips[data-dim=split] button[data-value='{busy}']").click()
     page.wait_for_timeout(800)
 
 
@@ -275,9 +267,11 @@ def class_figures(page: Page, lesson: int) -> None:
         print("class", name, cut_chart(page, selector, out / f"{name}.png", logins, relayout))
     for view, template in CLASS_PANELS[lesson]:
         open_view(page, view)
-        for grid in page.locator(".chips[data-grid]").evaluate_all("(g) => g.map(e => e.dataset.grid)"):
-            row, col = re.fullmatch(r"grid(\d+)-(\d+)", grid).groups()
-            name = template.format(row=row, col=col)
+        grids = page.locator(f"#view-{view} .fig[data-name]").evaluate_all(
+            "(g) => g.map(e => [e.id, e.dataset.name])"
+        )
+        for grid, label in grids:
+            name = template.format(name=label)
             print("class", name, cut_chart(page, f"#{grid}", out / f"{name}.png", logins, {}))
 
 
