@@ -114,7 +114,8 @@ def test_each_lesson_block_opens_with_your_research_and_its_three_prompts(
         assert f"lesson {lesson}" in prompt and f"lesson {3 - lesson}" not in prompt
     start, explain, submit = prompts
     assert "docs/your-study.md" in start and f"{RAW}your-study.md" in start
-    assert "ask me first" in start and "in my own words" in start
+    assert "Help me get to running experiments" in start
+    assert "read the results with me after every run" in start
     assert f"make page LESSON={lesson}" in explain and f"{RAW}your-study.md" in explain
     assert "one question at a time" in explain and "in my own words" in explain
     assert "docs/submit-runs.md" in submit and f"{RAW}submit-runs.md" in submit

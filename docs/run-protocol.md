@@ -392,8 +392,8 @@ the choices. The five views are the same every lesson and stand in this order:
 2. **Learning curves**: the train and test loss of every trial per epoch, per size group.
 3. **Heatmaps**: a grid per pair of axes on the card, over every search that
    tried both. A cell is the median of its trials above the baseline, with its count and
-   its students. One of the two axes may be a cost (parameters, FLOPs), read per power
-   of ten; a width at its nearest power of two, dropout in steps of 0.05.
+   its students. One of the two axes may be a cost (parameters, FLOPs), read per half a
+   power of ten (10ⁿ, 3·10ⁿ); a width at its nearest power of two, dropout in steps of 0.05.
 4. **What a choice moved**: per search, how far switching one choice moved the median,
    a dot per search and per value of the axis never pooled over.
 5. **Ideas to build on**: a card per idea of a student: what it builds on, its question,

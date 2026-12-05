@@ -1232,18 +1232,12 @@ def front_view(
         )
     left = int((~(column(trials, cost) > 0)).sum())
     out = (
-        f"<p class='lead'>{plural(len(trials), 'finished trial')} of the class: the score against what the "
-        "model costs. The black line is the cheapest way the class found to each score; each of its "
-        "points carries the name of who found it, and pointing at a run shows their idea. Coloured by a choice, every value has such a line of its own, in the same colour on every part. "
-        "A chip of a part of the class (a data share, an encoder) keeps the axes and shows the rest in grey, "
-        "with the line of the whole class and the dashed line of that part alone; coloured by a choice, the "
-        "view shows one part at a time and opens on the part with the most trials."
-        + (
-            f" Left out: {plural(left, 'trial')} that logged no {esc(costs[0][1])}."
+        (
+            f"<p class='muted'>Left out: {plural(left, 'trial')} that logged no {esc(costs[0][1])}.</p>"
             if left
             else ""
         )
-        + "</p><div class='front-wrap'><div><div class='controls'>"
+        + "<div class='front-wrap'><div><div class='controls'>"
         + chips
         + "</div><div class='fig' id='front-fig'></div></div><aside class='who'><div class='who-list'>"
         + whos
@@ -1291,7 +1285,7 @@ def curves_view(trials: pd.DataFrame, card: LessonCard) -> tuple[str, go.Figure]
 
 # axes a grid reads in bins of a fixed width, whatever values a search drew
 BINS = {"dropout": 0.05}
-# what a run cost, which a grid may cross with a choice; it reads them per power of ten
+# what a run cost, which a grid may cross with a choice; it reads them per half a power of ten
 COSTS = ("n_params", "flops_per_image", "training_flops")
 # sizes a grid reads at their nearest power of two
 TWOS = ("width", "hidden_dim")
@@ -1310,19 +1304,24 @@ def binned(values: pd.Series, width: float) -> tuple[pd.Series, list[str]]:
 
 
 def decades(values: pd.Series) -> tuple[pd.Series, list[str]]:
-    """A positive number per power of ten, each named by its edges (`10⁴–10⁵`), and the
-    decades that hold a value, in order."""
+    """A positive number per half a power of ten, its edges at 10ⁿ and 3·10ⁿ (each about
+    half a power apart), each bin named by its edges (`10⁴–3·10⁴`, `3·10⁴–10⁵`), and the
+    bins that hold a value, in order."""
     present = pd.to_numeric(values, errors="coerce")
     present = present[present > 0]
     power = np.floor(np.log10(present) + 1e-9).astype(int)
+    upper = (present >= 3 * 10.0**power - 1e-9).astype(int)  # 1 from 3·10ⁿ up
+    up = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 
-    def name(k: int) -> str:
-        up = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
-        return f"10{str(k).translate(up)}–10{str(k + 1).translate(up)}"
+    def ten(k: int) -> str:
+        return f"10{str(k).translate(up)}"
 
-    return power.map(name).reindex(values.index), [
-        name(k) for k in sorted(power.unique())
-    ]
+    def name(k: int, half: int) -> str:
+        return f"3·{ten(k)}–{ten(k + 1)}" if half else f"{ten(k)}–3·{ten(k)}"
+
+    bins = list(zip(power, upper, strict=True))
+    named = pd.Series([name(k, h) for k, h in bins], index=present.index, dtype=object)
+    return named.reindex(values.index), [name(k, h) for k, h in sorted(set(bins))]
 
 
 def twos(values: pd.Series) -> tuple[pd.Series, list[str]]:
@@ -1486,7 +1485,7 @@ def grids_view(
         f"<p class='lead'>Two choices crossed, as a map of where the class has been. A cell is the median "
         f"of its trials in {unit}, with how many trials and students it holds; a cell of one or two trials "
         f"says little on its own. Every heatmap of the lesson has one colour scale: pale is the lesson's median cell, blue lies under it, red above it. The black frame is the best cell of {LEAST} trials or more, hatched is a "
-        "cell nobody tried. A cost (parameters, FLOPs) is read per power of ten, a width at its nearest power of two, dropout in steps of 0.05.</p>"
+        "cell nobody tried. A cost (parameters, FLOPs) is read per half a power of ten (10ⁿ, 3·10ⁿ), a width at its nearest power of two, dropout in steps of 0.05.</p>"
     )
     body = f"<div class='grids'>{''.join(parts)}</div>" if parts else "<p class='muted'>This lesson names no pair of axes to cross.</p>"  # fmt: skip
     return head + body + extra, figs

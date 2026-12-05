@@ -1111,7 +1111,7 @@ def test_a_grid_crosses_a_choice_with_a_cost_per_power_of_ten():
     _, figs = class_analysis.grids_view(trials, card, None, "accuracy")
     fig = figs["grid0-0"]
     assert fig.layout.title.text == "width × parameters"
-    assert list(fig.layout.xaxis.ticktext) == ["10³–10⁴", "10⁴–10⁵"]
+    assert list(fig.layout.xaxis.ticktext) == ["3·10³–10⁴", "3·10⁴–10⁵"]
 
 
 def test_a_grid_counts_students_and_not_the_teacher():
@@ -1648,3 +1648,15 @@ def test_a_grid_reads_a_width_at_its_nearest_power_of_two():
     r = class_analysis.class_range(scope, "width")
     assert r.order == ["16", "64", "128"]
     assert list(r.level) == ["64", "64", "128", "128", "16"]
+
+
+def test_a_cost_falls_in_halves_of_a_power_of_ten():
+    named, order = class_analysis.decades(pd.Series([1e4, 2.9e4, 3e4, 9e4, 1e5, None]))
+    assert order == ["10⁴–3·10⁴", "3·10⁴–10⁵", "10⁵–3·10⁵"]
+    assert list(named[:5]) == [
+        "10⁴–3·10⁴",
+        "10⁴–3·10⁴",
+        "3·10⁴–10⁵",
+        "3·10⁴–10⁵",
+        "10⁵–3·10⁵",
+    ]
