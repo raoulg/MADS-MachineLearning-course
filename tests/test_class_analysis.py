@@ -716,7 +716,6 @@ def test_the_page_reads_any_logged_metric_and_names_it():
     by_recall = class_analysis.runs_frame(subs, "macro_recall")
     assert (by_recall.score < by_accuracy.score).all()
     page = class_analysis.build_page(by_recall, 1, "", "macro_recall", names)
-    assert "metric · macro_recall" in page
     assert '"title":{"text":"macro_recall"}' in page
 
 

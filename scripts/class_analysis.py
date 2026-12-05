@@ -1858,33 +1858,6 @@ def class_summary(df: pd.DataFrame, ids: pd.DataFrame) -> str:
     return f"<p class='lede'>{text}</p>"
 
 
-def card_strip(card: LessonCard, lesson: int, metric: str) -> str:
-    """What the lesson sets, as tags under the title."""
-    tags = [
-        f"metric · {metric}" + (", and per class" if card.per_class else ""),
-        "cost · " + " or ".join(w for _, w in card.costs),
-        *([f"colour by · {', '.join(map(axis_word, card.colour))}"] if card.colour else []),
-        *([f"never pooled over · {', '.join(map(axis_word, card.never_pooled))}"] if card.never_pooled else []),
-        "sizes · " + " | ".join(w for *_, w in card.sizes),
-        *([f"grids · {', '.join(f'{axis_word(a)} × {axis_word(b)}' for a, b in card.grids)}"] if card.grids else []),
-    ]  # fmt: skip
-    own = OWN_TITLES.get(card.own)
-    if own:
-        tags.append(f"own picture · {own}")
-    return (
-        f"<div class='card-strip'><span class='tag set'>lesson {lesson} sets</span>"
-        + "".join(f"<span class='tag'>{esc(t)}</span>" for t in tags)
-        + "</div>"
-    )
-
-
-OWN_TITLES = {
-    "encoder": "the encoder against the score",
-    "field": "receptive field against the score",
-    "plain": "the front against a plain head of equal compute",
-}
-
-
 def lesson_chips(lesson: int, lessons: Iterable[int]) -> str:
     """Links to the class page of each lesson with runs, this one pressed."""
     shown = sorted({lesson, *lessons})
@@ -2026,8 +1999,7 @@ def build_page(
         else ""
     )
     return (
-        head
-        + f"{yardstick}{class_summary(df, ids)}{card_strip(card, lesson, metric)}{reads_on}"
+        head + f"{yardstick}{class_summary(df, ids)}{reads_on}"
         f"<nav class='views' role='tablist' aria-label='Views'>{bar}</nav></header>"
         f"<main>{panels}</main>"
         f"<footer><details><summary>Where these runs come from</summary>"
@@ -2062,9 +2034,7 @@ header.top{padding:14px 22px 0;max-width:1500px;margin:0 auto}
 .chip{border:1px solid var(--rule);background:var(--card);border-radius:6px;padding:4px 10px;font-size:14px;text-decoration:none;color:var(--ink)}
 .chip[aria-pressed=true],.chip[aria-current=page]{background:var(--blue-wash);border-color:var(--blue)}
 .chips.metrics{margin-top:8px}
-.card-strip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
 .tag{font-family:var(--mono);font-size:11.5px;border-radius:4px;padding:2px 7px;background:var(--surface);white-space:nowrap}
-.tag.set{background:var(--orange-wash)}
 nav.views{display:flex;flex-wrap:wrap;gap:2px;border-bottom:1px solid var(--rule);margin-top:14px}
 nav.views button{border:0;background:none;padding:8px 14px 9px;border-bottom:3px solid transparent;font-size:15.5px}
 nav.views button b{font-family:var(--mono);font-weight:400;font-size:12px;color:var(--muted);margin-right:6px}
