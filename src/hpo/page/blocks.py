@@ -61,6 +61,7 @@ COLD_HOT = [
     [0.75, "#f4a582"],
     [1, "#b2182b"],
 ]
+TITLE_EM = 9  # pixels a character of a figure's title takes, at its size of 16
 
 
 def _records(table: pd.DataFrame) -> list[Any]:
@@ -488,7 +489,9 @@ def grid(
         )  # fmt: skip
     style(
         fig, 110 + 62 * len(ys), title,
-        width=150 + 116 * len(xs), margin={"l": 100, "r": 10, "t": 56, "b": 54},
+        # wide enough for its title, which names the part of the class on a grid of one column
+        width=max(150 + 116 * len(xs), 24 + TITLE_EM * len(title)),
+        margin={"l": 100, "r": 10, "t": 56, "b": 54},
     )  # fmt: skip
     fig.update_xaxes(
         tickvals=list(range(len(xs))), ticktext=[plain(x) for x in xs], range=[-0.5, len(xs) - 0.5],

@@ -187,6 +187,17 @@ def test_the_grid_marks_its_best_cell_and_hatches_what_nobody_tried():
     assert (frame.y0 + frame.y1) / 2 == pytest.approx(0)  # gate off
 
 
+def test_a_grid_of_one_column_is_wide_enough_for_its_title():
+    runs = runs_of_two_searches()
+    runs = runs.assign(gate=levels(runs.p_gate)[0], depth=levels(runs.p_depth)[0])
+    title = "dropout × FLOPs of training · data share 2048"
+    fig = blocks.grid(
+        runs, "gate", "depth", title=title, order={"gate": ["off", "on"], "depth": ["1"]},
+        row_label="gate", col_label="depth",
+    )  # fmt: skip
+    assert fig.layout.width >= blocks.TITLE_EM * len(title)
+
+
 def test_the_contrast_draws_a_dot_per_search_and_the_handed_out_one_apart():
     runs = runs_of_two_searches()
     fig = blocks.contrast(
