@@ -31,6 +31,8 @@ nn-flow:not([data-ready]) *{display:inline}
 
 nn-flow .nn-row{display:flex;align-items:center;padding:34px 0 12px;overflow-x:auto;overflow-y:hidden}
 nn-flow .nn-row.cap{padding-bottom:26px}
+nn-flow .nn-fit{display:flex;align-items:center;flex:0 0 auto}
+nn-flow .nn-row.framerow .nn-fit{flex:1 1 auto;min-width:0}
 nn-flow .nn-probe{position:absolute;left:0;top:0;visibility:hidden;width:max-content;overflow:visible;pointer-events:none}
 nn-flow .nn-u{display:flex;align-items:center;flex:0 0 auto}
 

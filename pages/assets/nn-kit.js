@@ -26,7 +26,9 @@
   const BREAK_RESERVE = 44;
   const CONTINUE_WIDTH = 64;
   const AFTER_WIDTH = 110;
-  const FRAME_INSET = 36;
+  const FRAME_INSET = 24;
+  const ARROW_WIDTH = 36;
+  const MIN_ZOOM = 0.6;
   const SKIP_PAD = 20;
   const SKIP_STEP = 14;
 
@@ -90,7 +92,10 @@
 
   // shape: a string labels the arrow, undefined leaves it bare, null says "shape?".
   function arrow(shape, o = {}) {
-    if (shape === undefined || shape === '') return '<span class="nn-t stub"><span></span></span>';
+    if (shape === undefined || shape === '') {
+      const style = o.minw ? ` style="min-width:${o.minw}px"` : '';
+      return `<span class="nn-t stub"${style}><span></span></span>`;
+    }
     if (shape === null) return '<span class="nn-t noshape"><span>shape?</span></span>';
     const cls = (o.minw ? ' wide' : '') + (o.pad ? ' pad' : '');
     const style = o.minw ? ` style="min-width:${o.minw}px"` : '';
@@ -273,7 +278,9 @@
       const state = { cur: this.getAttribute('shape') || undefined, bare: false };
       this.units = chain(this.model, state);
       if (this.hasAttribute('fragment') && this.units.length) {
-        this.units[0].pre = arrow(this.getAttribute('shape') || undefined);
+        // Room for a side stream that hangs over the first join, wider than the join.
+        const room = sideOf(this.model[0]) ? { minw: Math.round(sideWidth(this.model[0]) / 2 - 24) } : {};
+        this.units[0].pre = arrow(this.getAttribute('shape') || undefined, room);
         this.units[this.units.length - 1].after += arrow(undefined);
       }
       const measured = gains(this.model).map(gainText);
@@ -305,6 +312,17 @@
         return;
       }
       this.innerHTML = this.drawRows(this.units, available, false) + this.gainsLine;
+      this.fit();
+    }
+
+    // A row holding a part wider than the row (a skip that cannot be broken) is shrunk
+    // to fit, down to a floor; inner rows first, so the outer ones measure what is left.
+    fit() {
+      Array.from(this.querySelectorAll('.nn-row')).reverse().forEach((row) => {
+        const content = row.firstElementChild;
+        if (row.scrollWidth <= row.clientWidth + 1) return;
+        content.style.zoom = Math.max(MIN_ZOOM, row.clientWidth / content.scrollWidth);
+      });
     }
 
     // Widths of the units laid out in one unbroken row.
@@ -369,7 +387,8 @@
         if (!f.skipFirst) kids[0].pre = arrow(undefined) + kids[0].pre;
         kids[kids.length - 1].after += arrow(undefined);
       }
-      const body = `<span class="nn-inner">${this.drawRows(kids, available - FRAME_INSET, true)}</span>`;
+      const around = (u.pre ? ARROW_WIDTH : 0) + (isLast && u.after ? ARROW_WIDTH : 0);
+      const body = `<span class="nn-inner">${this.drawRows(kids, available - FRAME_INSET - around, true)}</span>`;
       return rowHtml(u.pre + frameHtml(f, body, true) + (isLast ? u.after : ''), inner, ' framerow');
     }
   }
@@ -380,7 +399,7 @@
     const base = tall ? (inner ? 82 : 104) : inner ? 28 : 34;
     const top = Math.max(base, ...pads);
     const cap = body.includes('nn-cap') ? ' cap' : '';
-    return `<div class="nn-row${cap}${extra}" style="padding-top:${top}px">${body}</div>`;
+    return `<div class="nn-row${cap}${extra}" style="padding-top:${top}px"><div class="nn-fit">${body}</div></div>`;
   }
 
   function dedent(html) {
