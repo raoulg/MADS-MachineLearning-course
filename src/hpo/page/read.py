@@ -1,4 +1,4 @@
-"""What the blocks read from a frame of runs: the front, the median curve, an axis in
+"""What the blocks read from a frame of runs: the front, an axis in
 the levels a picture shows, a grid of two axes, and what one choice moved per search.
 
 A frame of runs has one row per run, its score in a column (`score` unless a block is
@@ -14,7 +14,6 @@ import numpy as np
 import pandas as pd
 
 LEAST = 3  # runs at a value, or in a cell, before their median is read
-MIN_CURVES = 5  # curves that reach an epoch before its median is drawn
 MAX_LEVELS = 8  # values of a number shown as they are; more fall in ranges
 RANGES = 5  # ranges of a number without a few values or a wide span
 OFF_WORDS = ("False", "none", "off", "no", "0")
@@ -31,17 +30,6 @@ def pareto(points: pd.DataFrame, cost: str, score: str = "score") -> pd.DataFram
             keep.append(i)
             best = value
     return points.loc[keep]
-
-
-def median_curve(curves: list[list[float]], least: int = MIN_CURVES) -> list[float]:
-    """The median of `curves` after every epoch, as far as `least` of them reach."""
-    out = []
-    for e in range(max((len(c) for c in curves), default=0)):
-        values = [c[e] for c in curves if len(c) > e]
-        if len(values) < least:
-            break
-        out.append(float(np.median(values)))
-    return out
 
 
 def is_number(values: pd.Series) -> bool:

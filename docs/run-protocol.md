@@ -387,7 +387,7 @@ the choices. The five views are the same every lesson and stand in this order:
    card, and split it by the axis never pooled over. Coloured by student, a strip under
    the picture shows the cost each student's own studies covered; the teacher's
    handed-out search has no strip and stands last in the list.
-2. **How the models learn**: the median train and test curves per size group.
+2. **How the models learn**: the train and test loss of every trial per epoch, per size group.
 3. **Two choices together**: a grid per pair of axes on the card, of the searches that
    tried both. A cell is the median of its trials above the baseline, with its count and
    its students. A line under the grid says when the best cell lies at the edge of what

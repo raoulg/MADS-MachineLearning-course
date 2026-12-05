@@ -11,11 +11,9 @@ from hpo.page import blocks
 from hpo.page.look import HUES, NOBODY, SYMBOLS, looks
 from hpo.page.read import (
     LEAST,
-    MIN_CURVES,
     best_cell,
     cells,
     levels,
-    median_curve,
     moved,
     pareto,
 )
@@ -39,13 +37,6 @@ def runs_of_two_searches():
 def test_the_front_keeps_the_cheapest_way_to_each_score():
     points = pd.DataFrame({"cost": [1, 2, 3, 4, 5], "score": [0.5, 0.4, 0.7, 0.6, 0.8]})
     assert list(pareto(points, "cost").score) == [0.5, 0.7, 0.8]
-
-
-def test_the_median_curve_stops_where_too_few_curves_reach():
-    curves = [[1.0, 0.5, 0.2]] * MIN_CURVES + [[3.0]]
-    # the first epoch has every curve, the next two have the long ones
-    assert median_curve(curves) == [1.0, 0.5, 0.2]
-    assert median_curve(curves[: MIN_CURVES - 1]) == []
 
 
 def test_an_axis_falls_in_levels_by_what_it_holds():
@@ -129,22 +120,40 @@ def test_a_baseline_under_the_scores_is_a_line_of_text():
     assert any("under this axis" in a.text for a in fig.layout.annotations)
 
 
-def test_the_curves_have_a_panel_per_size_with_its_count():
+def test_the_curves_draw_every_run_in_a_panel_per_size_with_its_count():
     runs = pd.DataFrame({
-        "n_params": [10] * 5 + [1000] * 5,
-        "losses": [([1.0, 0.5], [1.1, 0.9])] * 10,
+        "n_params": [10] * 3 + [1000] * 2,
+        "losses": [([1.0, 0.5], [1.1, 0.9]), ([0.8, 0.4, 0.2], [0.9, 0.7, 0.8]), ([0.6], [0.7])]
+        + [([1.0, 0.5], [1.1, 0.9])] * 2,
     })  # fmt: skip
     fig = blocks.curves(
-        runs, title="learn", groups=[(0, 100, "small"), (100, math.inf, "big")]
-    )
+        runs, title="learn", groups=[(0, 100, "small"), (100, math.inf, "big"), (1e6, math.inf, "huge")]
+    )  # fmt: skip
     titles = [a.text for a in fig.layout.annotations if "runs" in a.text]
-    assert titles == ["small · 5 runs", "big · 5 runs"]
-    assert {t.line.dash for t in fig.data} == {"solid", "dash"}
-    assert not any(t.showlegend for t in fig.data)
+    assert titles[:3] == ["small · 3 runs", "big · 2 runs", "huge · 0 runs"]
+    assert "no runs of this size" in titles
+    small = [t for t in fig.data if t.xaxis == "x" and not t.showlegend]
+    # a line per run: the test loss of the three small runs, and their train loss
+    test = [t for t in small if t.name == "test loss"]
+    assert [list(t.y) for t in test] == [[1.1, 0.9], [0.9, 0.7, 0.8], [0.7]]
+    assert [list(t.x) for t in test] == [[1, 2], [1, 2, 3], [1]]
+    train = [t for t in small if t.name == "train loss"]
+    assert [list(t.y) for t in train] == [[1.0, 0.5], [0.8, 0.4, 0.2], [0.6]]
+    assert test[0].line.color != train[0].line.color
+    assert [t.name for t in fig.data if t.showlegend] == ["train loss", "test loss"]
     trials = blocks.curves(
         runs, title="learn", groups=[(0, 100, "small")], noun="trials"
     )
-    assert trials.layout.annotations[0].text == "small · 5 trials"
+    assert trials.layout.annotations[0].text == "small · 3 trials"
+
+
+def test_the_loss_axis_of_the_curves_passes_a_run_that_blew_up():
+    calm = [([1.0, 0.5], [1.0, 0.6])] * 200
+    runs = pd.DataFrame(
+        {"n_params": [10] * 201, "losses": [*calm, ([900.0, 800.0], [900.0, 800.0])]}
+    )
+    fig = blocks.curves(runs, title="learn", groups=[(0, 100, "small")])
+    assert fig.layout.yaxis.range[1] < 2
 
 
 def test_a_block_names_the_columns_a_frame_lacks():

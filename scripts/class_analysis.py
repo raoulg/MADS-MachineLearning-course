@@ -12,7 +12,7 @@ result is one self-contained HTML page, `artefacts/class-analysis/lesson<N>/inde
 with the yardstick every comparison is read against in its header, and five views:
 
     1 Where the class searched   every finished trial as its score against its cost
-    2 How the models learn       the median train and test loss per epoch, per size
+    2 How the models learn       the train and test loss of every trial per epoch, per size
     3 Two choices together       grids of two axes over every search that tried both
     4 What a choice moved        a dot per search that tried a choice both ways
     5 Ideas to build on          a card per idea, with the line to copy into study.py
@@ -1232,7 +1232,7 @@ def final_cost(finals: pd.DataFrame, idea: SimpleNamespace, cost: str) -> float:
 
 
 def curves_view(trials: pd.DataFrame, card: LessonCard) -> tuple[str, go.Figure]:
-    """View 2: the median train and test loss per epoch, a panel per size of the card,
+    """View 2: the train and test loss of every trial per epoch, a panel per size of the card,
     on the runs the card names, or the handed-out search, or every trial."""
     axis, value = card.curves_of or ("", "")
     on = trials[f"p_{axis}"].astype(str) == value if f"p_{axis}" in trials else None
@@ -1243,12 +1243,12 @@ def curves_view(trials: pd.DataFrame, card: LessonCard) -> tuple[str, go.Figure]
     else:
         part, which = trials, "every finished trial"
     fig = blocks.curves(
-        part, title=f"Median loss per epoch, {which}", groups=card.sizes, noun="trials"
+        part, title=f"Loss per epoch, {which}", groups=card.sizes, noun="trials"
     )
     lead = (
-        f"The median test loss (solid) and train loss (dashed) after every epoch of {which}, by the "
-        "size of the model. A test loss that turns up while the train loss keeps falling is a model "
-        "learning its training set by heart."
+        f"The test loss and the train loss after every epoch of {which}, a line per trial, by the size of "
+        "the model. A test loss that turns up while the train loss keeps falling is a model learning "
+        "its training set by heart."
     )
     return f"<p class='lead'>{esc(lead)}</p>", fig
 

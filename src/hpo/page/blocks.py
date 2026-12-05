@@ -3,7 +3,7 @@ figure with the title its caller sets. A block reads no file and knows no lesson
 a lesson or a student wants drawn comes in as columns and arguments.
 
     front     the score against the cost of every run, the cheapest way to each score
-    curves    the median train and test loss per epoch, a panel per size of the model
+    curves    the train and test loss of every run per epoch, a panel per size of the model
     grid      two axes crossed: the median score per cell, a cell nobody tried hatched
     contrast  what switching one choice moved, a dot per search that tried it both ways
     chain     a line of ideas, each built on the one before it, with their scores
@@ -42,12 +42,10 @@ from hpo.page.look import (
 )
 from hpo.page.read import (
     LEAST,
-    MIN_CURVES,
     best_cell,
     cells,
     is_number,
     levels,
-    median_curve,
     moved,
     pareto,
 )
@@ -276,15 +274,14 @@ def curves(
     groups: Sequence[tuple[float, float, str]],
     size: str = "n_params",
     losses: str = "losses",
-    least: int = MIN_CURVES,
     noun: str = "runs",
-    height: int = 430,
+    height: int = 460,
 ) -> go.Figure:
-    """The median test loss (solid) and train loss (dashed) after every epoch, one panel
-    per group of `groups` (from, up to, its name) of the runs' `size`, with the number
-    of runs in its title (counted as `noun`); each line named at its end. `losses` holds
-    a run's (train, test) loss per epoch; an epoch that fewer than `least` runs reach is
-    not drawn."""
+    """The loss of every run after every epoch, a line per run, test in one hue and train in
+    another, one panel per group of `groups` (from, up to, its name) of the runs' `size`, with the
+    number of runs in its title (counted as `noun`). `losses` holds a run's (train, test)
+    loss per epoch. The loss axis ends just above what all but a few points reach, so a
+    run that blew up does not flatten the others."""
     _needs("curves", runs, losses, size)
     has = runs[runs[losses].map(lambda v: isinstance(v, list | tuple) and len(v) == 2)]
     if has.empty or not groups:
@@ -295,31 +292,45 @@ def curves(
         rows=1, cols=len(groups), shared_yaxes=True, horizontal_spacing=0.04,
         subplot_titles=[plain(f"{w} · {len(p)} {noun}") for (_, _, w), p in zip(groups, parts, strict=True)],
     )  # fmt: skip
+    seen: list[float] = []
     for k, part in enumerate(parts):
-        test = median_curve([list(v[1]) for v in part[losses]], least)
-        train = median_curve([list(v[0]) for v in part[losses]], least)
         ref = "" if k == 0 else str(k + 1)
-        if not test:
+        if part.empty:
             fig.add_annotation(
                 x=0.5, y=0.5, xref=f"x{ref} domain", yref=f"y{ref} domain", showarrow=False,
-                text=f"fewer than {least} curves", font={"size": 13, "color": MUTED},
+                text=f"no {noun} of this size", font={"size": 13, "color": MUTED},
             )  # fmt: skip
             continue
-        for name, values, dash, width in (("test", test, "solid", 2.8), ("train", train, "dash", 1.6)):  # fmt: skip
-            epochs = list(range(1, len(values) + 1))
-            fig.add_scatter(
-                x=epochs, y=values, mode="lines", name=name, showlegend=False,
-                line={"color": HUES[0], "width": width, "dash": dash}, row=1, col=k + 1,
-                hovertemplate=f"epoch %{{x}}: {name} loss %{{y:.3f}}<extra></extra>",
-            )  # fmt: skip
-            fig.add_annotation(
-                x=epochs[-1], y=values[-1], xref=f"x{ref}", yref=f"y{ref}", xanchor="right",
-                yanchor="bottom", yshift=4, showarrow=False, text=name,
-                font={"size": 13, "color": HUES[0]},
-            )  # fmt: skip
+        for at, name, hue in ((0, "train loss", HUES[1]), (1, "test loss", HUES[0])):
+            # a trace per run, so that lines lying over each other show as a darker band
+            for n, pair in enumerate(part[losses]):
+                values = [float(v) for v in pair[at]]
+                seen += values
+                fig.add_scatter(
+                    x=list(range(1, len(values) + 1)), y=values, mode="lines", name=name, legendgroup=name,
+                    showlegend=False, line={"color": hue, "width": 1}, opacity=0.22,
+                    row=1, col=k + 1, hovertemplate=f"epoch %{{x}}: {name} %{{y:.3f}}<extra></extra>",
+                )  # fmt: skip
         fig.update_xaxes(title_text="epoch", row=1, col=k + 1)
-    fig.update_yaxes(title_text="loss", rangemode="tozero", row=1, col=1)
-    return style(fig, height, title, margin={"l": 64, "r": 16, "t": 84, "b": 50})
+    for name, hue in (("train loss", HUES[1]), ("test loss", HUES[0])):
+        # the legend's key to a hue, at full strength; it holds no point
+        fig.add_scatter(
+            x=[None], y=[None], mode="lines", name=name, legendgroup=name, showlegend=True,
+            line={"color": hue, "width": 2.5}, hoverinfo="skip", row=1, col=1,
+        )  # fmt: skip
+    top = float(np.quantile(seen, 0.99)) if seen else 1.0
+    fig.update_yaxes(range=[0, 1.05 * top])
+    fig.update_yaxes(title_text="loss", row=1, col=1)
+    fig.update_layout(
+        legend={
+            "orientation": "h",
+            "y": 1.13,
+            "yanchor": "bottom",
+            "x": 1,
+            "xanchor": "right",
+        }
+    )
+    return style(fig, height, title, margin={"l": 64, "r": 16, "t": 96, "b": 50})
 
 
 def grid(
