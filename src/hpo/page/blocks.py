@@ -32,6 +32,7 @@ from hpo.page.look import (
     MONO,
     MUTED,
     NOBODY,
+    ORANGE,
     PAPER,
     RULE,
     Look,
@@ -215,11 +216,17 @@ def front(
             line={"shape": "hv", "color": INK, "width": 1.6}, hoverinfo="skip",
         )  # fmt: skip
         if not best.empty:
+            # a white casing under the part's line keeps it apart where it lies on the class's
+            fig.add_scatter(
+                x=best[cost], y=best[score], mode="lines", showlegend=False, hoverinfo="skip",
+                line={"shape": "hv", "color": "#ffffff", "width": 6},
+            )  # fmt: skip
             fig.add_scatter(
                 x=best[cost], y=best[score], mode="lines+markers",
                 name=plain(f"the cheapest way, {part_label}" if part_label else "the cheapest way of these runs"),
-                line={"shape": "hv", "color": INK, "width": 2.4, "dash": "dash"},
-                marker={"size": 7, "color": INK}, hovertext=best._hover, hoverinfo="text",
+                line={"shape": "hv", "color": ORANGE, "width": 3, "dash": "dash"},
+                marker={"size": 8, "color": ORANGE, "line": {"color": "#ffffff", "width": 1.5}},
+                hovertext=best._hover, hoverinfo="text",
             )  # fmt: skip
     lo, hi = _score_range(pd.concat([pts[score], rest[score]]))
     # the cost axis spans the part and the rest alike, so a part keeps the class's axes
