@@ -222,3 +222,47 @@ def test_a_block_without_runs_says_so_under_its_title(name):
     fig = call()
     assert fig.layout.title.text == "x"
     assert fig.layout.annotations and not fig.data
+
+
+# ---- what a reader sees -------------------------------------------------------------------
+
+
+def test_a_grid_cell_says_its_median_above_the_baseline_its_runs_and_its_students():
+    runs = pd.DataFrame({
+        "depth": ["1"] * 3 + ["2"] * 3, "width": ["8"] * 6,
+        "score": [0.70, 0.72, 0.74, 0.60, 0.61, 0.62],
+        "student": ["ann", "ann", "ben", "ann", "ann", "ann"],
+    })  # fmt: skip
+    fig = blocks.grid(
+        runs, "depth", "width", title="t", order={"depth": ["1", "2"], "width": ["8"]},
+        row_label="depth", col_label="width", baseline=0.70,
+    )  # fmt: skip
+    [text] = [t for t in fig.data if t.type == "scatter" and t.mode == "text"]
+    assert list(text.text) == [
+        "<b>+2.0</b><br><span style='font-size:10.5px'>n 3 · 2 students</span>",
+        "<b>−9.0</b><br><span style='font-size:10.5px'>n 3 · 1 student</span>",
+    ]
+
+
+def test_a_contrast_dot_stands_at_the_points_the_choice_moved():
+    fig = blocks.contrast(runs_of_two_searches(), ["gate"], title="moved")
+    [dots] = fig.data[:1]
+    assert list(dots.y) == ["gate on"]
+    assert list(dots.x) == pytest.approx([100 * (0.715 - 0.615)])
+
+
+def test_the_front_draws_each_run_where_it_lies_and_the_cheapest_way_through_them():
+    runs = runs_of_two_searches()
+    fig = blocks.front(
+        runs, title="t", cost="flops", cost_label="FLOPs", looks=looks(["ann", "ben"])
+    )
+    by = {t.meta: t for t in fig.data if t.meta}
+    ann = runs[runs.student == "ann"]
+    assert list(by["ann"].x) == list(ann.flops) and list(by["ann"].y) == list(ann.score)
+    [line] = [t for t in fig.data if t.line.shape == "hv"]
+    # ben's cheap runs first, then each of ann's that beats every cheaper one: ann's
+    # cheapest run only ties ben's best and stays off
+    assert list(zip(line.x, line.y, strict=True)) == [
+        (1e5, 0.5), (3e5, 0.6), (2e6, 0.61), (3e6, 0.62), (4e6, 0.70),
+        (5e6, 0.71), (6e6, 0.72), (7e6, 0.80), (8e6, 0.81),
+    ]  # fmt: skip

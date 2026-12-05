@@ -1003,6 +1003,27 @@ def test_a_card_says_what_it_builds_on_by_tags_and_student_and_links_there():
     assert text.count(b["idea_name"]) == 1
 
 
+def test_a_grid_reads_only_the_searches_that_tried_both_axes():
+    trials = grid_trials()
+    both = class_analysis.tried_both(trials, "depth", "width")
+    assert set(both.experiment) == {"s1", "s2"}  # s3 held the width at 8
+
+
+def test_a_card_shows_the_final_per_class():
+    a = idea_attrs("ann", "a gate on beats", [ROOT["idea_name"]])
+    full = "lesson1-study-ann-g"
+    base = {"macro_recall": 0.6, "recall": {"N": 0.9, "S": 0.3}}
+    final = {"macro_recall": 0.68, "recall": {"N": 0.95, "S": 0.41}}
+    runs = [
+        with_idea(sub("ann", f"{full}-runs", "baseline", "baseline", 0.6, metrics=base), a),
+        with_idea(sub("ann", f"{full}-runs", "winner", "final", 0.68, metrics=final), a),
+    ]  # fmt: skip
+    df = class_analysis.runs_frame(runs, "macro_recall")
+    page = class_analysis.build_page(df, 1, metric="macro_recall")
+    [card] = re.findall(r"<article class='idea'.*?</article>", page, re.DOTALL)
+    assert "<b>.680</b> macro_recall · N .95 S .41<br>" in card
+
+
 def a_range(levels, searches=None):
     """A `Range` of one axis: the level of each trial, and its search."""
     pd = class_analysis.pd
