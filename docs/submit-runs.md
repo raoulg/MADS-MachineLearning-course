@@ -160,7 +160,8 @@ make dashboard LESSON=<N>
 ```
 
 That writes the class page, `artefacts/class-analysis/lesson<N>/index.html` (the class's
-runs in pictures), opens it in the browser, and then runs
+runs in pictures) and, beside it, the page over the lessons
+`artefacts/class-analysis/course/index.html`, opens the class page in the browser, and then runs
 `uv run scripts/collect_runs.py --lesson <N> --no-pull --ui`, which rebuilds `class.db`
 and opens optuna-dashboard on it (`http://127.0.0.1:8089`). The page fetches `main` from
 the clone's `upstream`, and the import reads the files from there, so it works on any

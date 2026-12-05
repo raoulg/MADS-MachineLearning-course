@@ -398,14 +398,18 @@ the choices. The five views are the same every lesson and stand in this order:
    what its final changed against its parent or the handed-out design, its score, cost
    and parameters, and the `builds_on` line to copy into `study.py`.
 
-A sixth page stands beside the lessons, `artefacts/class-analysis/course/index.html`, behind
-the chip "over the lessons" in the row of chips of every page: per student the ideas of
+Beside the pages of the lessons stands one over the lessons,
+`artefacts/class-analysis/course/index.html`, behind the chip "over the lessons" in the row
+of chips of every page: per student the ideas of
 their own, the trials of their own studies (the ones the pruner stopped as a lighter part)
-and the minutes of training, a bar per lesson in that lesson's colour. The handed-out
-search is left out of every number.
+and the minutes of training (every run of their own studies, the baseline and the final
+model included), a bar per lesson in that lesson's colour. The handed-out search is left
+out of every number. The script writes it with every class page, except a page written
+at `--out`, which stands alone and has no chip to it.
 
 `class_analysis.py` reads the files from `main` exactly as `collect_runs.py` does, and
-`--demo` writes the page on made-up data of eight invented students. It shows what
+`--demo` writes the page on made-up data of eight invented students (and the page over the
+lessons beside it, unless `--out` is given). It shows what
 optuna-dashboard cannot: the class pooled, and a student, a role or a dataset as the thing
 to filter on. optuna-dashboard on the class store shows the single study: open
 `lesson1-notebook` for the pooled handed-out search, and read it as above. In the class
