@@ -690,7 +690,8 @@ def test_a_parent_that_is_not_submitted_is_named_on_the_card():
     depth = class_analysis.idea_depths(ids)
     assert depth["plaid-eagle-75"] == 0 and depth[name] == 1
     page = class_analysis.build_page(df, 1)
-    assert "builds on plaid-eagle-75, not submitted" in page
+    assert "builds on an idea that was not submitted" in page
+    assert "plaid-eagle-75" not in page
 
 
 def test_a_parent_of_another_lesson_is_named_with_its_lesson():
@@ -701,7 +702,7 @@ def test_a_parent_of_another_lesson_is_named_with_its_lesson():
     page = class_analysis.build_page(
         class_analysis.runs_frame([s]), 2, elsewhere={"blissful-bee-18": 1}
     )
-    assert "builds on blissful-bee-18 (lesson 1)" in page
+    assert "builds on an idea of lesson 1" in page
 
 
 def test_the_page_reads_any_logged_metric_and_names_it():
@@ -782,8 +783,8 @@ def test_a_card_reads_its_final_against_its_parent_with_its_spread():
     [arrow] = class_analysis.edges(ids)[lambda e: e.number].itertuples()
     assert arrow.spread_pt == pytest.approx(1.0)
     page = class_analysis.build_page(df, 1)
-    assert f"+1.5 ± 1.0 pt on {a['idea_name']}" in page
-    assert f"changed against {a['idea_name']}" not in page  # the same config: no chips
+    assert "+1.5 ± 1.0 pt on what it builds on" in page
+    assert "changed against what it builds on" not in page  # the same config: no chips
     assert f'builds_on = "{b["idea_name"]}"' in page
 
 
@@ -962,6 +963,54 @@ def test_a_card_names_what_its_final_changed_against_its_parent():
     assert class_analysis.changed({"embed_dim": 1024.0}, {"embed_dim": 384.0}) == [
         "embed dim 384 → 1024"
     ]
+    # a param the parent does not have shows as its value; channels and steps count
+    assert class_analysis.changed(
+        {"kernel_size": 9.0, "channels": 32.0, "steps": 4.0, "skip": True, "lr": 0.1},
+        {},
+    ) == ["channels 32", "kernel size 9", "+ skip", "steps 4"]
+
+
+def with_params(s, **params):
+    """`s` with `params` as its run's params."""
+    return s.model_copy(update={"run": s.run.model_copy(update={"params": params})})
+
+
+def test_a_root_idea_is_read_against_the_handed_out_design_the_class_ran():
+    design = {"depth": 3, "kernel_size": 9, "width": 16}
+    runs = [with_params(sub(f"s{i}", "lesson1-notebook-runs", "baseline", "baseline", 0.337), depth=0)
+            for i in range(4)]  # fmt: skip
+    runs += [with_params(sub(f"s{i}", "lesson1-notebook-runs", "handed-out design", "hypothesis", v), **design)
+             for i, v in enumerate([0.54, 0.55, 0.56, 0.55])]  # fmt: skip
+    runs = [with_idea(r, ROOT) for r in runs]
+    a = idea_attrs("ann", "one layer deeper", [ROOT["idea_name"]])
+    own = study_runs("ann", "ann-d", a, 0.55, 0.6)
+    own[1] = with_params(own[1], depth=4, kernel_size=9, width=16)
+    page = class_analysis.build_page(class_analysis.runs_frame(runs + own), 1)
+    [card] = re.findall(r"<article class='idea'.*?</article>", page, re.DOTALL)
+    assert "changed against the handed-out design" in card
+    assert "<span class='tag'>depth 3 → 4</span>" in card
+    assert "kernel size" not in card and "0 →" not in card
+    assert "builds on the handed-out baseline" in card
+
+
+def test_a_card_says_what_it_builds_on_by_tags_and_student_and_links_there():
+    a = idea_attrs("ann", "a deeper head", [ROOT["idea_name"]])
+    b = idea_attrs("ben", "deeper and wider", [a["idea_name"]])
+    runs = study_runs("ann", "ann-p", a, 0.7, 0.75, searched_axes="n_hidden_layers")
+    runs += study_runs("ben", "ben-c", b, 0.7, 0.8, searched_axes="hidden_dim")
+    page = class_analysis.build_page(class_analysis.runs_frame(runs), 1)
+    cards = set(re.findall(r"<article class='idea' id='([^']+)'", page))
+    parent = class_analysis.card_id(a["idea_name"])
+    assert parent in cards
+    child_id = class_analysis.card_id(b["idea_name"])
+    [child] = re.findall(rf"<article class='idea' id='{child_id}'.*?</article>", page, re.DOTALL)  # fmt: skip
+    assert (
+        f"<p class='on small'>builds on <a href='#{parent}'>depth · ann</a></p>"
+        in child
+    )
+    text = re.sub(r"<[^>]+>", " ", child)
+    assert a["idea_name"] not in text  # the codename only in the line to copy
+    assert text.count(b["idea_name"]) == 1
 
 
 def a_range(levels, searches=None):

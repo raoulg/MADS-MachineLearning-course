@@ -129,7 +129,7 @@ def is_teacher(name: object) -> bool:
 
 def students_only(who: pd.Series) -> pd.Series:
     """`who` with the teacher left out (None), so a count of it counts students."""
-    return who.where(~who.map(is_teacher), None)
+    return who.where(~who.map(is_teacher).astype(bool), None)
 
 
 def students(df: pd.DataFrame) -> list[str]:
@@ -1235,7 +1235,7 @@ def front_view(
                         colour_label=axis_word(colour),
                         looks=people if colour == "student" else None, names=names,
                         label=label, detail=detail, baseline=baseline,
-                        strips=part[(part.origin == "study") & ~part.student.map(is_teacher)]
+                        strips=part[(part.origin == "study") & ~part.student.map(is_teacher).astype(bool)]
                         if colour == "student" else None,
                     )  # fmt: skip
     chips = "".join(
@@ -1723,24 +1723,79 @@ def config_dict(run: Mapping[str, object]) -> dict[str, object]:
 
 
 def changed(new: Mapping[str, object], old: Mapping[str, object]) -> list[str]:
-    """What `new` sets otherwise than `old`, as chips: `+ skip`, `− gate`, `depth 5 → 4`.
-    Axes tuned along the way stay out."""
+    """What `new` sets otherwise than `old`, as chips: `+ skip`, `− gate`, `depth 5 → 4`,
+    and `kernel size 9` for a param `old` does not have. Axes tuned along the way stay
+    out."""
     out = []
     for axis in sorted(set(new) | set(old)):
-        if axis in ALONG_THE_WAY or axis in ("steps", "channels"):
+        if axis in ALONG_THE_WAY:
             continue
-        a = "off" if axis not in old else held_text(old[axis])
+        a = None if axis not in old else held_text(old[axis])
         b = "off" if axis not in new else held_text(new[axis])
         if a == b:
             continue
         name = axis_word(axis)
-        if (a, b) == ("off", "on") or (a in ("off", "0", "none") and b == "on"):
+        if b == "on" and a in (None, "off", "0", "none"):
             out.append(f"+ {name}")
         elif b in ("off", "none") and a == "on":
             out.append(f"− {name}")
+        elif a is None:
+            out.append(f"{name} {b}")
         else:
             out.append(f"{name} {a} → {b}")
     return out
+
+
+def handed_design(
+    df: pd.DataFrame, noise: Noise | None
+) -> tuple[dict[str, object], str]:
+    """The config a root idea is read against, with its name: the handed-out design the
+    class ran again (the noise's `of`), where it ran one, else the handed-out baseline."""
+    if noise is not None and noise.of != "baseline":
+        runs = df[
+            (df.origin == "notebook")
+            & (df.role == "hypothesis")
+            & (df["name"] == noise.of)
+        ]
+        if len(runs):
+            configs = runs.apply(config_of, axis=1)
+            common = runs[configs == configs.value_counts().index[0]]
+            return config_dict(vars(rows(common.iloc[[0]])[0])), "the handed-out design"
+    base = reruns(df)
+    if base.empty:
+        base = df[(df.origin == "notebook") & (df.role == "baseline")]
+    config = config_dict(vars(rows(base.iloc[[0]])[0])) if len(base) else {}
+    return config, "the handed-out baseline"
+
+
+def card_id(name: object) -> str:
+    """The HTML id of an idea's card."""
+    return "idea-" + re.sub(r"[^A-Za-z0-9_-]", "-", str(name))
+
+
+def builds_on(
+    r: SimpleNamespace,
+    ids: pd.DataFrame,
+    tags: Mapping[str, list[str]],
+    names: Mapping[str, str],
+    elsewhere: Mapping[str, int],
+) -> str:
+    """The line under a card's title: what the idea builds on, each parent by its tags
+    and its student, linked to the parent's card."""
+    own = {i.name: i for i in rows(ids[ids.author != COURSE])}
+    parts = []
+    for p in r.parents:
+        if p in own:
+            who = names.get(own[p].student, own[p].student)
+            label = " + ".join(tags.get(p, [])) or "an idea"
+            parts.append(f"<a href='#{esc(card_id(p))}'>{esc(label)} · {esc(who)}</a>")
+        elif p in elsewhere:
+            parts.append(f"an idea of lesson {elsewhere[p]}")
+        elif p in r.missing:
+            parts.append("an idea that was not submitted")
+    if not parts:
+        parts = ["the handed-out baseline"]
+    return f"<p class='on small'>builds on {'; '.join(dict.fromkeys(parts))}</p>"
 
 
 def ideas_view(
@@ -1753,9 +1808,11 @@ def ideas_view(
     tags: Mapping[str, list[str]],
     elsewhere: Mapping[str, int],
     metric: str,
+    noise: Noise | None = None,
 ) -> str:
-    """View 5: a card per idea of a student: its tags, its sentence, what its final
-    changed against the final of the idea it builds on (or the handed-out baseline),
+    """View 5: a card per idea of a student: its tags, what it builds on, its sentence,
+    what its final changed against the final of the idea it builds on (or the
+    handed-out design, `handed_design`),
     its score with its spread and per class, its cost and parameters, and the line to
     copy into `study.py`. Chips keep one student's ideas."""
     own = ids[ids.author != COURSE]
@@ -1766,8 +1823,7 @@ def ideas_view(
     finals = with_cost(finals) if cost == "flops" and len(finals) else finals
     last = {(r.student, r.study): r for r in rows(finals)}
     final_of = {r.name: last.get((r.student, r.study)) for r in rows(ids)}
-    base = df[(df.origin == "notebook") & (df.role == "baseline")]
-    handed = config_dict(vars(rows(base.iloc[[0]])[0])) if len(base) else {}
+    handed, handed_name = handed_design(df, noise)
     arrows = {(e.parent, e.child): e for e in rows(eds) if e.number}
     order = {p: i for i, p in enumerate(people)}
     ordered = sorted(rows(own), key=lambda r: (order.get(r.student, len(order)), str(r.student), number(r.start)))  # fmt: skip
@@ -1777,12 +1833,12 @@ def ideas_view(
         parent = next((p for p in r.parents if final_of.get(p) is not None), None)
         old = config_dict(vars(final_of[parent])) if parent else handed
         chips = changed(config_dict(vars(final)), old) if final is not None else []
-        against = parent or "the handed-out baseline"
+        against = "what it builds on" if parent else handed_name
         on = arrows.get((parent, r.name)) if parent else None
         gain = (
             f" · {signed(on.diff_pt)}"
             + (f" ± {on.spread_pt:.1f}" if not math.isnan(number(on.spread_pt)) else "")
-            + f" pt on {esc(parent)}"
+            + " pt on what it builds on"
             if on is not None
             else ""
         )
@@ -1807,16 +1863,13 @@ def ideas_view(
             if not math.isnan(number(r.final))
             else "<i>no final handed in</i>"
         )
-        lost = [
-            f"{p} (lesson {elsewhere[p]})" if p in elsewhere else f"{p}, not submitted"
-            for p in r.missing
-        ]
         look = people.get(r.student)
         cards.append(
-            f"<article class='idea' data-who='{esc(r.student)}' style='--c:{look.colour if look else '#9a958c'}'>"
-            f"<header><b>{esc(' + '.join(tags.get(r.name, [])) or r.name)}</b>"
+            f"<article class='idea' id='{esc(card_id(r.name))}' data-who='{esc(r.student)}' style='--c:{look.colour if look else '#9a958c'}'>"
+            f"<header><b>{esc(' + '.join(tags.get(r.name, [])) or 'an idea')}</b>"
             f"<span class='muted'>{esc(names.get(r.student, r.student))}</span></header>"
-            f"<p class='q'>{esc(r.idea)}</p>"
+            + builds_on(r, ids, tags, names, elsewhere)
+            + f"<p class='q'>{esc(r.idea)}</p>"
             + (
                 f"<div><span class='muted small'>changed against {esc(against)}</span><div class='changed'>"
                 + "".join(f"<span class='tag'>{esc(c)}</span>" for c in chips[:8])
@@ -1825,7 +1878,6 @@ def ideas_view(
                 else ""
             )
             + f"<div class='found'>{found}</div>"
-            + (f"<p class='muted small'>builds on {esc('; '.join(lost))}</p>" if lost else "")
             + f"<code class='build'>builds_on = \"{esc(r.name)}\"</code></article>"
         )  # fmt: skip
     present = [p for p in people if (own.student == p).any()] + sorted(
@@ -2012,7 +2064,9 @@ def build_page(
         "curves": curves_html + "<div class='fig' id='curves' data-fig='curves'></div>",
         "grids": grids_html,
         "effects": effects_html,
-        "ideas": ideas_view(df, ids, eds, card, people, names, tags, elsewhere, metric),
+        "ideas": ideas_view(
+            df, ids, eds, card, people, names, tags, elsewhere, metric, noise
+        ),
     }
     bar = "".join(
         f"<button type='button' role='tab' id='tab-{v}' aria-controls='view-{v}' "
@@ -2109,6 +2163,9 @@ article.idea{background:var(--card);border:1px solid var(--rule);border-left:4px
 article.idea header{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 article.idea header b{font-weight:500;font-size:15.5px}
 article.idea .q{color:var(--muted);line-height:1.35}
+article.idea p.on{margin:0;color:var(--muted)}
+article.idea p.on a{color:var(--blue)}
+article.idea:target{outline:2px solid var(--blue)}
 article.idea .found{font-family:var(--mono);font-size:12.5px}
 article.idea .found b{font-size:16px;font-weight:400}
 article.idea code.build{background:var(--surface);border-radius:4px;padding:3px 7px;align-self:flex-start;user-select:all}
@@ -2195,6 +2252,10 @@ $$('#idea-chips button').forEach(b => b.onclick = () => {
   $$('#idea-chips button').forEach(o => o.setAttribute('aria-pressed', o === b));
   $$('article.idea').forEach(a => a.hidden = !!b.dataset.who && a.dataset.who !== b.dataset.who);
 });
+// a link to a parent's card shows every card, so the parent is there to jump to
+$$('article.idea p.on a').forEach(a => a.addEventListener('click', () => {
+  document.querySelector('#idea-chips button[data-who=""]').click();
+}));
 drawIn(document.querySelector('section.view:not([hidden])'));
 """
 
