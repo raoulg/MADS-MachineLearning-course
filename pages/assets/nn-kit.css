@@ -1,7 +1,8 @@
 /* Diagram kit: <nn-flow> and the parts written inside it, drawn by nn-kit.js.
    Colour is the kind of operation: blue mixes with learned weights, green carries
-   a state over positions, grey has no weights, amber joins two tensors. */
-nn-flow{
+   a state over positions, grey has no weights, amber joins two tensors. The
+   --nn-* variables live on :root so a page can draw a legend in the same colours. */
+:root{
   --nn-ink:var(--course-ink,#111);--nn-muted:var(--course-muted,#5a544d);
   --nn-paper:var(--course-paper,#f2f3ef);--nn-surface:var(--course-surface,#e8eae3);
   --nn-orange:var(--course-orange,#c43a14);
@@ -11,21 +12,25 @@ nn-flow{
   --nn-join:#E69F00;--nn-join-bg:#fbe6c8;
   --nn-badge-ink:#fff;
   --nn-mono:'JetBrains Mono',ui-monospace,monospace;
-  display:block;position:relative;font-family:var(--nn-mono);font-size:12.5px;color:var(--nn-ink)
 }
 @media(prefers-color-scheme:dark){
-  :root:not([data-theme="light"]) nn-flow{
-    --nn-mix-bg:#1c3345;--nn-state-bg:#143a2d;--nn-join-bg:#4a3a14;--nn-plain:#8f9a92;--nn-badge-ink:#111
+  :root:not([data-theme="light"]){
+    --nn-mix:#56B4E9;--nn-mix-bg:#1c3345;--nn-state:#3fd2a4;--nn-state-bg:#143a2d;
+    --nn-join-bg:#4a3a14;--nn-plain:#8f9a92;--nn-badge-ink:#111
   }
 }
-:root[data-theme="dark"] nn-flow{
-  --nn-mix-bg:#1c3345;--nn-state-bg:#143a2d;--nn-join-bg:#4a3a14;--nn-plain:#8f9a92;--nn-badge-ink:#111
+:root[data-theme="dark"]{
+  --nn-mix:#56B4E9;--nn-mix-bg:#1c3345;--nn-state:#3fd2a4;--nn-state-bg:#143a2d;
+  --nn-join-bg:#4a3a14;--nn-plain:#8f9a92;--nn-badge-ink:#111
 }
-nn-flow:not([data-ready]){visibility:hidden;min-height:60px}
-nn-in,nn-block,nn-bar,nn-skip,nn-join,nn-opt,nn-loop,nn-side{display:none}
+nn-flow{display:block;position:relative;font-family:var(--nn-mono);font-size:12.5px;color:var(--nn-ink)}
+nn-flow *{box-sizing:border-box}
+nn-flow:not([data-ready]){color:var(--nn-muted)}
+nn-flow:not([data-ready])::before{content:"diagram not drawn, is nn-kit.js linked? ";color:var(--nn-orange)}
+nn-flow:not([data-ready]) *{display:inline}
 
 nn-flow .nn-row{display:flex;align-items:center;padding:34px 0 12px;overflow-x:auto;overflow-y:hidden}
-nn-flow .nn-row.tall{padding-top:104px}
+nn-flow .nn-row.cap{padding-bottom:26px}
 nn-flow .nn-probe{position:absolute;left:0;top:0;visibility:hidden;width:max-content;overflow:visible;pointer-events:none}
 nn-flow .nn-u{display:flex;align-items:center;flex:0 0 auto}
 
@@ -34,14 +39,17 @@ nn-flow .nn-t::after{content:"";position:absolute;right:-7px;top:-4px;border-lef
 nn-flow .nn-t span{display:block;transform:translateY(-19px);padding:0 6px 0 4px;text-align:center;white-space:nowrap;font-size:11px;line-height:14px;color:var(--nn-muted)}
 nn-flow .nn-t.stub{min-width:22px}
 nn-flow .nn-t.wide{min-width:104px}
+nn-flow .nn-t.pad{margin-left:14px}
 nn-flow .nn-t.stub span{display:none}
-nn-flow .nn-t.noshape span,nn-flow .nn-tv.noshape span{color:var(--nn-orange);font-weight:500}
+nn-flow .nn-t.noshape span,nn-flow .nn-tv.noshape span,nn-flow .nn-q{color:var(--nn-orange);font-weight:500}
 
 nn-flow .nn-b{border:1.5px solid;border-radius:6px;padding:7px 8px;white-space:nowrap;text-align:center;line-height:1.25;position:relative;background:var(--nn-paper);z-index:1;flex:0 0 auto}
 nn-flow .nn-b small{display:block;color:var(--nn-muted);font-size:10.5px}
+nn-flow .nn-b small.nn-q{color:var(--nn-orange)}
 nn-flow .nn-b.mix{background:var(--nn-mix-bg);border-color:var(--nn-mix)}
 nn-flow .nn-b.state{background:var(--nn-state-bg);border-color:var(--nn-state)}
 nn-flow .nn-b.plain{background:var(--nn-plain-bg);border-color:var(--nn-plain)}
+nn-flow .nn-b.nokind{border:1.5px dashed var(--nn-orange);background:var(--nn-paper)}
 nn-flow .nn-b.io{border:0;background:none;padding:0 2px;font-size:13px}
 nn-flow .nn-b.join{background:var(--nn-join-bg);border-color:var(--nn-join);border-radius:50%;width:30px;height:30px;padding:0;display:grid;place-items:center;font-size:17px;line-height:1}
 nn-flow .nn-cap{position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:10.5px;color:var(--nn-muted)}
@@ -51,11 +59,13 @@ nn-flow .nn-bar .nn-impact{writing-mode:horizontal-tb;top:-22px;right:-16px}
 
 nn-flow .nn-frame{border:1.5px dashed var(--nn-muted);border-radius:8px;padding:24px 4px 12px 10px;position:relative;display:flex;align-items:center;margin-right:6px;flex:0 0 auto}
 nn-flow .nn-frame.loop{border-style:solid}
-nn-flow .nn-frame.skipfirst{padding-top:46px}
+nn-flow .nn-frame.skipfirst:not(.wrapped){padding-top:calc(26px + var(--p,20px))}
+nn-flow .nn-frame.wrapped{display:block;flex:1 1 0;min-width:0;margin-right:0;padding:24px 4px 4px 10px}
+nn-flow .nn-inner{display:block}
 nn-flow .nn-tab{position:absolute;top:-1px;left:-1px;background:var(--nn-ink);color:var(--nn-paper);font-size:10.5px;padding:2px 8px;border-radius:7px 0 7px 0;white-space:nowrap}
 
-nn-flow .nn-skip{position:relative;display:flex;align-items:center;padding-top:20px;margin-top:-20px}
-nn-flow .nn-skip::before{content:"";position:absolute;left:12px;right:15px;top:2px;height:calc(50% + 8px);border:1.5px solid var(--nn-join);border-bottom:0;border-radius:10px 10px 0 0}
+nn-flow .nn-skip{position:relative;display:flex;align-items:center;padding-top:var(--p,20px);margin-top:calc(-1 * var(--p,20px))}
+nn-flow .nn-skip::before{content:"";position:absolute;left:12px;right:15px;top:2px;height:calc(50% + var(--p,20px) / 2 - 2px);border:1.5px solid var(--nn-join);border-bottom:0;border-radius:10px 10px 0 0}
 
 nn-flow .nn-impact{position:absolute;top:-12px;right:-10px;background:var(--nn-orange);color:var(--nn-badge-ink);border-radius:9px;font-size:10px;padding:1px 6px;white-space:nowrap;z-index:2;line-height:1.4}
 
@@ -63,3 +73,5 @@ nn-flow .nn-side{position:absolute;bottom:100%;left:50%;transform:translateX(-50
 nn-flow .nn-tv{width:2px;height:24px;background:var(--nn-ink);position:relative}
 nn-flow .nn-tv::after{content:"";position:absolute;bottom:-1px;left:-4px;border-top:8px solid var(--nn-ink);border-left:5px solid transparent;border-right:5px solid transparent}
 nn-flow .nn-tv span{position:absolute;left:8px;top:2px;white-space:nowrap;font-size:11px;color:var(--nn-muted)}
+
+nn-flow .nn-gains{margin:0 0 4px;font-size:11px;color:var(--nn-muted);overflow-wrap:anywhere}
