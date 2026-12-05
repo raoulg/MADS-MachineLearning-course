@@ -34,9 +34,11 @@ ENCODERS ?= facebook/dinov2-base facebook/dinov2-large
 #   make share LESSON=1 ARGS=--list        # show what would be submitted, change nothing
 #   make dashboard LESSON=1                # the class's runs: the class page, and optuna-dashboard on them
 #   make dashboard LESSON=2 METRIC=recall/F  # the class page read on another logged metric
+#   make dashboard LESSON=1 ROSTER=~/roster.toml  # students named by the teacher's roster
 
 LESSON ?=
 METRIC ?=
+ROSTER ?=
 
 check-lesson:
 	@test -n "$(LESSON)" || { echo "name the lesson: make $(MAKECMDGOALS) LESSON=<N>"; exit 2; }
@@ -52,7 +54,7 @@ share: check-lesson
 
 # The class's runs as last fetched; PULL=1 fetches the class repository's main first.
 dashboard: check-lesson
-	uv run scripts/class_analysis.py --lesson $(LESSON) --open $(if $(PULL),,--no-pull) $(if $(METRIC),--metric $(METRIC))
+	uv run scripts/class_analysis.py --lesson $(LESSON) --open $(if $(PULL),,--no-pull) $(if $(METRIC),--metric $(METRIC)) $(if $(ROSTER),--roster $(ROSTER))
 	uv run scripts/collect_runs.py --lesson $(LESSON) --no-pull --ui $(ARGS)
 
 # A rehearsal of the class on this machine: four students in clones of their own, six
@@ -114,7 +116,7 @@ help:
 	@echo "  study [LESSON=<N>]    run your study over your design (notebooks/<N>_*/exercises; lesson 1 by default)"
 	@echo "  page LESSON=<N>       open your page of lesson N: your ideas, design, search and results"
 	@echo "  share LESSON=<N>      submit your runs of lesson N (ARGS=--list to preview)"
-	@echo "  dashboard LESSON=<N>  open the class page of lesson N, and optuna-dashboard on the class's runs (METRIC=<name> to read another metric)"
+	@echo "  dashboard LESSON=<N>  open the class page of lesson N, and optuna-dashboard on the class's runs (METRIC=<name> to read another metric, ROSTER=<file> to name students)"
 	@echo "  rehearsal             rehearse the class here: four students, six studies, the class page (ARGS=\"--minutes <N>\")"
 	@echo "  optuna-dashboard      open optuna-dashboard on your Optuna studies (05_exercises)"
 	@echo "  list-caches      show the artefact folders these targets would pick"
