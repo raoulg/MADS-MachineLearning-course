@@ -141,6 +141,25 @@ def test_the_curves_have_a_panel_per_size_with_its_count():
     assert titles == ["small · 5 runs", "big · 5 runs"]
     assert {t.line.dash for t in fig.data} == {"solid", "dash"}
     assert not any(t.showlegend for t in fig.data)
+    trials = blocks.curves(
+        runs, title="learn", groups=[(0, 100, "small")], noun="trials"
+    )
+    assert trials.layout.annotations[0].text == "small · 5 trials"
+
+
+def test_a_block_names_the_columns_a_frame_lacks():
+    runs = runs_of_two_searches().drop(columns="student")
+    with pytest.raises(ValueError, match="front needs the columns score, flops, student; this frame has no student"):  # fmt: skip
+        blocks.front(runs, title="t", cost="flops", cost_label="FLOPs")
+    with pytest.raises(ValueError, match="curves needs the columns losses, n_params; this frame has no losses, n_params"):  # fmt: skip
+        blocks.curves(runs, title="t", groups=[(0, 1, "all")])
+    with pytest.raises(
+        ValueError, match="grid needs .* this frame has no gate, student"
+    ):
+        blocks.grid(runs, "gate", "p_depth", title="t", order={"gate": [], "p_depth": []},
+                    row_label="gate", col_label="depth")  # fmt: skip
+    with pytest.raises(ValueError, match="contrast needs the columns score, search; this frame has no search"):  # fmt: skip
+        blocks.contrast(runs, ["depth"], title="t", search="search")
 
 
 def test_the_grid_marks_its_best_cell_and_hatches_what_nobody_tried():

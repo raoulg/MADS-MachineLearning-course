@@ -1195,6 +1195,11 @@ def test_the_receptive_field_grows_with_the_kernel_and_the_depth():
     assert class_analysis.receptive_field(9, 2, "stride") == 9 + 8 + 2 + 2 * (8 + 2)
 
 
+def test_the_receptive_field_axis_has_ticks_at_one_two_and_five():
+    assert class_analysis.one_two_five([12, 180]) == [10, 20, 50, 100, 200, 500, 1000, 2000, 5000]  # fmt: skip
+    assert class_analysis.one_two_five([]) == []
+
+
 # ---- every block draws on the page -----------------------------------------------------
 
 

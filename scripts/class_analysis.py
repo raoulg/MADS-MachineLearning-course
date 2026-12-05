@@ -1323,7 +1323,7 @@ def curves_view(trials: pd.DataFrame, card: LessonCard) -> tuple[str, go.Figure]
     else:
         part, which = trials, "every finished trial"
     fig = blocks.curves(
-        part, title=f"Median loss per epoch, {which}", groups=card.sizes
+        part, title=f"Median loss per epoch, {which}", groups=card.sizes, noun="trials"
     )
     lead = (
         f"The median test loss (solid) and train loss (dashed) after every epoch of {which}, by the "
@@ -1529,6 +1529,15 @@ def receptive_field(k: float, depth: float, downsample: object) -> int:
     return field
 
 
+def one_two_five(values: Iterable[float]) -> list[float]:
+    """Ticks of a log axis at 1, 2 and 5 of every decade `values` span: 10, 20, 50, 100."""
+    v = [float(x) for x in values if float(x) > 0]
+    if not v:
+        return []
+    low, high = math.floor(math.log10(min(v))), math.ceil(math.log10(max(v)))
+    return [m * 10.0**e for e in range(low, high + 1) for m in (1, 2, 5)]
+
+
 def own_field(
     trials: pd.DataFrame, noise: Noise | None, metric: str
 ) -> tuple[str, str, go.Figure] | None:
@@ -1556,9 +1565,11 @@ def own_field(
     fig.add_annotation(x=math.log10(BEAT), yref="paper", y=0.04, xanchor="right", showarrow=False,
                        text=f"the whole beat, {BEAT} steps ", font={"size": 13, "color": ORANGE})  # fmt: skip
     page_style(fig, 360, "Receptive field against the score")
+    ticks = one_two_five(by.index)
     fig.update_xaxes(
-        type="log", dtick=1, title_text="steps one position sees (receptive field)"
-    )
+        type="log", tickvals=ticks, ticktext=[f"{t:g}" for t in ticks],
+        title_text="steps one position sees (receptive field)",
+    )  # fmt: skip
     fig.update_yaxes(
         title_text="points above the baseline" if noise is not None else metric
     )

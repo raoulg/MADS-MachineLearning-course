@@ -321,9 +321,10 @@ searched** (every finished trial, its score against its cost, the cheapest way t
 score as a black line; click a student to light their runs), **How the models learn**
 (the median train and test loss per epoch, per model size), **Two choices together**
 (grids of two axes over every search that tried both), **What a choice moved** (a dot per
-search that tried a choice both ways) and **Ideas to build on** (a card per idea with its
-name, `blissful-bee-18`, and the line to copy). The name the student picks goes in
-`builds_on`, and a new idea is a new `STUDY`: back to step 1. Look
+search that tried a choice both ways) and **Ideas to build on** (a card per idea: its
+tags and student, what it builds on, its question, what its final changed, its score and
+cost, and the line to copy, `builds_on = "blissful-bee-18"`). The line the student copies
+goes in `study.py`, and a new idea is a new `STUDY`: back to step 1. Look
 in `ToM.md` at what the student now does without help, and leave that to them in the
 next round. The page of a class rehearsal,
 `pages/huiswerk/lesson1-class-rehearsal.html`, shows what a class page looks like after

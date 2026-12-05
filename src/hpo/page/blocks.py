@@ -61,6 +61,17 @@ def _records(table: pd.DataFrame) -> list[Any]:
     return [SimpleNamespace(**r) for r in table.to_dict("records")]
 
 
+def _needs(block: str, runs: pd.DataFrame, *columns: str) -> None:
+    """Raise a ValueError naming the columns of `columns` that `runs` lacks."""
+    columns = tuple(dict.fromkeys(columns))
+    missing = [c for c in columns if c not in runs]
+    if missing:
+        raise ValueError(
+            f"{block} needs the columns {', '.join(columns)}; "
+            f"this frame has no {', '.join(missing)}"
+        )
+
+
 def _name(names: Mapping[str, str] | None, value: object) -> str:
     return (names or {}).get(str(value), str(value))
 
@@ -102,6 +113,7 @@ def front(
     carry their name. `detail` is a line more about a run, shown when it is pointed at.
     `baseline` (score, spread) is a band, or a line of text when it lies under the
     scores drawn."""
+    _needs("front", runs, score, cost, colour)
     pts = runs[(pd.to_numeric(runs[cost], errors="coerce") > 0) & runs[score].notna()]
     if pts.empty:
         return empty(title, f"no run with a known {cost_label} and {score_label}")
@@ -272,12 +284,15 @@ def curves(
     size: str = "n_params",
     losses: str = "losses",
     least: int = MIN_CURVES,
+    noun: str = "runs",
     height: int = 430,
 ) -> go.Figure:
     """The median test loss (solid) and train loss (dashed) after every epoch, one panel
     per group of `groups` (from, up to, its name) of the runs' `size`, with the number
-    of runs in its title; each line named at its end. `losses` holds a run's (train,
-    test) loss per epoch; an epoch that fewer than `least` runs reach is not drawn."""
+    of runs in its title (counted as `noun`); each line named at its end. `losses` holds
+    a run's (train, test) loss per epoch; an epoch that fewer than `least` runs reach is
+    not drawn."""
+    _needs("curves", runs, losses, size)
     has = runs[runs[losses].map(lambda v: isinstance(v, list | tuple) and len(v) == 2)]
     if has.empty or not groups:
         return empty(title, "no run logged its train and test loss")
@@ -285,7 +300,7 @@ def curves(
     parts = [has[(sizes >= lo) & (sizes < hi)] for lo, hi, _ in groups]
     fig = make_subplots(
         rows=1, cols=len(groups), shared_yaxes=True, horizontal_spacing=0.04,
-        subplot_titles=[plain(f"{w} · {len(p)} runs") for (_, _, w), p in zip(groups, parts, strict=True)],
+        subplot_titles=[plain(f"{w} · {len(p)} {noun}") for (_, _, w), p in zip(groups, parts, strict=True)],
     )  # fmt: skip
     for k, part in enumerate(parts):
         test = median_curve([list(v[1]) for v in part[losses]], least)
@@ -335,6 +350,7 @@ def grid(
     missing counts as no student). The darker a cell, the better; the
     best cell has an orange frame. A cell of fewer than `least` runs is grey with its
     count, a cell nobody tried is hatched."""
+    _needs("grid", runs, score, rows, cols, who)
     ys, xs = list(order[rows]), list(order[cols])
     if not ys or not xs:
         return empty(title, "no run has both axes")
@@ -449,6 +465,7 @@ def contrast(
     fewer than `LEAST` runs at one of its two levels is open. `band`, in `unit`, is a
     band around zero: how far one run moves when run again."""
     column = {a: (searches or {}).get(a, search) for a in axes}
+    _needs("contrast", runs, score, *column.values())
     found = [m for a in axes if not (m := moved(runs, a, column[a], score)).empty]
     if not found:
         return empty(title, "no search tried one of these choices both ways")
@@ -519,6 +536,7 @@ def chain(
 ) -> go.Figure:
     """A line of ideas, each built on the one before it, in the order of `ideas`: per
     idea its `score` with its `spread`, named by `label`."""
+    _needs("chain", ideas, score, label)
     has = ideas[pd.to_numeric(ideas[score], errors="coerce").notna()]
     if has.empty:
         return empty(title, "no idea with a score")
@@ -551,6 +569,7 @@ def space(
 ) -> go.Figure:
     """The runs of one search in parallel coordinates: an axis per param of `axes` the
     runs have, the score last, each line coloured by its score."""
+    _needs("space", runs, score)
     has = runs[runs[score].notna()]
     dims = []
     for a in axes:
