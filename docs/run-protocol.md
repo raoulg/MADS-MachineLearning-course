@@ -375,54 +375,28 @@ make dashboard LESSON=1                            # the class page and optuna-d
 make dashboard LESSON=1 PULL=1                     # the same, after fetching main
 ```
 
-The class page is one self-contained HTML file that fills one screen, for the teacher after
-the hand-in and on the projector in the lesson. Its header holds one sentence (students,
-ideas, the days they ran, how many ideas build on a classmate's, the trials) and the
-yardstick every comparison is read against: how far two scores must lie apart before they
-differ. Every picture reads one metric; scores of different datasets are never compared.
-One view at a time, each behind a tab that names the learning goal it shows:
+The class page is one self-contained HTML file, for the teacher after the hand-in and on
+the projector in the lesson. Its header gives the handed-out baseline's score and how far
+it moves when run again, one sentence on students, ideas and trials, and what the lesson
+sets: a lesson card (`CARDS` in the script) names the metric, the cost, the axes to colour
+by, the axis never pooled over (the encoder in lesson 1), the size groups, the grids and
+the choices. The five views are the same every lesson and stand in this order:
 
-- **What they investigated**: a rail of the lesson's learning goals (`THEMES` in the
-  script; for lesson 1 the encoder 1.5, the capacity of the head 1.6, overfitting 1.9 and
-  a more complex head against a simpler one 1.10). Per goal one picture of the class's
-  evidence beside the students whose ideas investigated it, each idea named with its
-  tags and its final; the question and the expectation are in the drawer. A click on a
-  student's name lights up that student's trials and finals (a star) in the picture and
-  greys out the rest; a student with no run the picture can hold is left off its list,
-  and a final on two encoders fused stands in 1.5 as an encoder of its own.
-  The pictures: accuracy per encoder (1.5); per encoder, accuracy against depth, width
-  or FLOPs, coloured by what is not on the x axis (1.6); the median train and test loss
-  after every epoch, per encoder, head size and dropout group (1.9); accuracy against
-  the FLOPs of training the head, coloured by the form of the head (1.10).
-- **Tags**: what an idea is about (encoder, depth, width, dropout, skip, gate, ...),
-  from the words of its question (Dutch or English), kept only where its study searched
-  that axis (`TAGS`, `idea_tags`). An idea that names none is tagged by its axes, or as
-  *whole head* when it searched five or more.
-- **Built on** (1.15): one row per student, their ideas in the order they ran, each
-  card with its day, tags and final against its parent or the baseline; a grey link
-  builds on the student's own idea, an orange one on a classmate's. A parent that is not
-  submitted, or of another lesson, is named on the card.
-- **Run again** (1.10): every run of the handed-out baseline's config. Their spread is
-  the noise every comparison on the page is read against.
-- **Search space** (1.14): every finished trial above the handed-out baseline in parallel
-  coordinates. The trials within the noise of the best are kept at first and the rest
-  fade; teal lines are within the noise of the best trial, brown ones further down. A
-  switch colours them by encoder, and a click on an encoder draws only its trials, those
-  within the noise of its own best kept.
-- **Two choices**: per encoder, grids of hidden layers × width, width × dropout, layers
-  × dropout, the form of the head × FLOPs and dropout × FLOPs; a cell is the median of
-  its trials in points above the baseline.
-- **Cost** (1.4): every finished trial above the baseline, its accuracy against the
-  compute of training its head (about 6 × parameters × train rows × epochs), and the
-  cheapest way the class found to each score. A click on a point sets it beside the
-  trials of about the same compute (within a factor 1.6), grouped by encoder and by the
-  tags of their ideas: what sets the best of them apart.
-- **Effort**: ideas, finished trials, trials the pruner stopped, runs of the handed-out
-  notebook and minutes of training, per student; the teacher's row last, for reference.
-
-A click on an idea, anywhere, opens it in a drawer: its words, its trials in the order
-they ran, its trials above the baseline in parallel coordinates, the learning curves of
-its five best trials, its search space, winner's config, budget and design script.
+1. **Where the class searched**: every finished trial, its score against its cost, with
+   the front of the best trials. Chips colour it by student or by a design axis of the
+   card, and split it by the axis never pooled over. Coloured by student, a strip under
+   the picture shows the cost each student's own studies covered; the teacher's
+   handed-out search has no strip and stands last in the list.
+2. **How the models learn**: the median train and test curves per size group.
+3. **Two choices together**: a grid per pair of axes on the card, of the searches that
+   tried both. A cell is the median of its trials above the baseline, with its count and
+   its students. A line under the grid says when the best cell lies at the edge of what
+   anyone in the class tried, or what was tried past it elsewhere.
+4. **What a choice moved**: per search, how far switching one choice moved the median,
+   a dot per search and per value of the axis never pooled over.
+5. **Ideas to build on**: a card per idea of a student: what it builds on, its question,
+   what its final changed against its parent or the handed-out design, its score, cost
+   and parameters, and the `builds_on` line to copy into `study.py`.
 
 `class_analysis.py` reads the files from `main` exactly as `collect_runs.py` does, and
 `--demo` writes the page on made-up data of eight invented students. It shows what
