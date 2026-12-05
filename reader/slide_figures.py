@@ -10,8 +10,8 @@ figure is one plotly chart of `artefacts/class-analysis/lesson<N>/index.html` (w
 `make dashboard LESSON=<N>`), drawn at print size without the annotations that label a
 point. The script reads the logins of the class from the runs repository
 (`$MADS_RUNS_REPO`, default `../mads-runs`) and the display names of the teacher's roster
-(`$MADS_ROSTER`, a TOML file of `login = "Name"` lines, under a `[names]` table or at the
-top), and stops, naming the login or name, when one is readable in a figure.
+(`--roster`, default `$MADS_ROSTER`; a TOML file of `login = "Name"` lines, under a
+`[names]` table or at the top), and stops, naming the login or name, when one is readable in a figure.
 
 The class figures exist for lesson 3. The figures of lessons 1 and 2 in `reader/img/lesson1`
 and `reader/img/lesson2` are kept as files.
@@ -20,12 +20,15 @@ and `reader/img/lesson2` are kept as files.
     uv run reader/slide_figures.py lesson3 class3     # only these
 """
 
+import argparse
 import base64
 import os
+import re
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import NamedTuple
 
 from playwright.sync_api import Page, sync_playwright
 
@@ -166,9 +169,10 @@ def deck_figures(page: Page, lesson: str, deck: str, ids: list[str]) -> None:
 
 
 # The views of the class page that are cut, per lesson: (view, chart, file name, plotly
-# relayout). A view is the id of its section (`view-<view>`), opened by its button in `nav.views`; the chart is its element. The
-# chart of view 1 is coloured by the first design axis of the lesson's card that the page
-# offers, on every trial, at the data share with the most points.
+# relayout). A view is the id of its section (`view-<view>`), opened by its button in
+# `nav.views`; the chart is its element. The chart of view 1
+# is coloured by the first design axis of the lesson's card that the page offers, on every
+# trial, at the data share with the most points.
 CLASS_FIGURES = {
     3: [
         ("front", "#front-fig", "class_front", {}),
@@ -202,20 +206,29 @@ async (el, a) => {
 """
 
 
-def roster_names() -> list[str]:
-    """The logins and display names of the roster `$MADS_ROSTER` names; empty without one."""
-    path = os.environ.get("MADS_ROSTER")
-    if not path or not Path(path).is_file():
-        return []
-    data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+def read_roster(path: Path | None) -> dict[str, str]:
+    """A roster: a TOML file of `login = "Name"` lines, under a `[names]` table or at the
+    top. Empty without a file."""
+    if path is None or not path.is_file():
+        return {}
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
     table = data.get("names", data)
-    return [x for k, v in table.items() if isinstance(v, str) for x in (str(k), v)]
+    return {str(k): v for k, v in table.items() if isinstance(v, str)}
 
 
-def class_logins(lesson: int) -> list[str]:
-    """The names to keep out of a figure: the directories of `lesson<N>/` on the main of
-    the runs repository, the logins and the display names of the roster."""
+class Keep(NamedTuple):
+    """What a figure must not show: logins, matched as substrings, and the display names of
+    the roster, matched as whole words."""
+
+    logins: list[str]
+    names: list[str]
+
+
+def class_logins(lesson: int, roster: Path | None) -> Keep:
+    """The logins of the class (the directories of `lesson<N>/` on the main of the runs
+    repository, with the roster's logins) and the roster's display names."""
     repo = Path(os.environ.get("MADS_RUNS_REPO", ROOT.parent / "mads-runs"))
+    named = read_roster(roster)
     for remote in ("upstream", "origin"):
         listed = subprocess.run(
             ["git", "-C", str(repo), "ls-tree", "-d", "--name-only", f"{remote}/main:lesson{lesson}"],
@@ -224,23 +237,27 @@ def class_logins(lesson: int) -> list[str]:
             encoding="utf-8",
         )
         if listed.returncode == 0:
-            return [*listed.stdout.split(), *roster_names()]
+            logins = [*listed.stdout.split(), *named]
+            return Keep([x for x in logins if x], [n for n in named.values() if n.strip()])
     sys.exit(f"cannot read the logins of lesson {lesson} from the runs repository {repo}")
 
 
-def cut_chart(page: Page, selector: str, path: Path, logins: list[str], relayout: dict) -> int:
+def cut_chart(page: Page, selector: str, path: Path, keep: Keep, relayout: dict) -> int:
     """Draw one plotly chart whole at print size and write it to `path`; returns its number of points.
 
     Annotations that label a point are left off. The visible text of the chart (title,
     annotations, legend, ticks, axis titles) is read before the image is written, and the
-    script stops when a name in `logins` (a login or a roster name) is in it."""
+    script stops when a login of `keep` is in it as a substring or a roster name as a word."""
     drawn = page.locator(selector).first.evaluate(
         CUT_JS, {"look": BACKGROUND, "relayout": relayout}
     )
-    visible = " ".join(drawn["texts"]).lower()
-    for login in logins:
-        if login.lower() in visible:
-            sys.exit(f"{path.name}: the name {login} is readable in the figure; nothing written")
+    visible = " ".join(drawn["texts"])
+    for login in keep.logins:
+        if login.lower() in visible.lower():
+            sys.exit(f"{path.name}: the login {login} is readable in the figure; nothing written")
+    for name in keep.names:
+        if re.search(rf"\b{re.escape(name)}\b", visible, re.I):
+            sys.exit(f"{path.name}: the name {name} is readable in the figure; nothing written")
     path.write_bytes(base64.b64decode(drawn["img"].split(",", 1)[1]))
     return drawn["points"]
 
@@ -259,11 +276,11 @@ def front_chips(page: Page) -> None:
     page.wait_for_timeout(800)
 
 
-def class_figures(page: Page, lesson: int) -> None:
+def class_figures(page: Page, lesson: int, roster: Path | None) -> None:
     page.set_viewport_size({"width": 1500, "height": 1300})
     page.goto((ROOT / "artefacts" / "class-analysis" / f"lesson{lesson}" / "index.html").as_uri())
     page.wait_for_timeout(2500)
-    logins = class_logins(lesson)
+    keep = class_logins(lesson, roster)
     out = OUT / f"lesson{lesson}"
     out.mkdir(parents=True, exist_ok=True)
     for view, selector, name, relayout in CLASS_FIGURES[lesson]:
@@ -273,7 +290,7 @@ def class_figures(page: Page, lesson: int) -> None:
         if page.locator(selector).count() == 0:
             print("class", name, "is not drawn by the page")
             continue
-        print("class", name, cut_chart(page, selector, out / f"{name}.png", logins, relayout))
+        print("class", name, cut_chart(page, selector, out / f"{name}.png", keep, relayout))
     for view, template in CLASS_PANELS[lesson]:
         open_view(page, view)
         grids = page.locator(f"#view-{view} .fig[data-name]").evaluate_all(
@@ -281,11 +298,20 @@ def class_figures(page: Page, lesson: int) -> None:
         )
         for grid, label in grids:
             name = template.format(name=label)
-            print("class", name, cut_chart(page, f"#{grid}", out / f"{name}.png", logins, {}))
+            print("class", name, cut_chart(page, f"#{grid}", out / f"{name}.png", keep, {}))
 
 
 def main() -> None:
-    lessons = sys.argv[1:] or [*SLIDES, *(f"class{n}" for n in CLASS_FIGURES)]
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("lessons", nargs="*", help="lesson3, class3, ... (default: all)")
+    parser.add_argument(
+        "--roster",
+        type=Path,
+        default=Path(os.environ["MADS_ROSTER"]) if os.environ.get("MADS_ROSTER") else None,
+        help="the teacher's roster, whose names no class figure may show (default: $MADS_ROSTER)",
+    )
+    args = parser.parse_args()
+    lessons = args.lessons or [*SLIDES, *(f"class{n}" for n in CLASS_FIGURES)]
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
         page = browser.new_page(viewport={"width": 1920, "height": 1080})
@@ -294,7 +320,7 @@ def main() -> None:
                 deck_figures(page, lesson, deck, ids)
         for n in CLASS_FIGURES:
             if f"class{n}" in lessons:
-                class_figures(page, n)
+                class_figures(page, n, args.roster)
         browser.close()
 
 
