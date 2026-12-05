@@ -1655,17 +1655,16 @@ def config_dict(run: Mapping[str, object]) -> dict[str, object]:
 
 def changed(new: Mapping[str, object], old: Mapping[str, object]) -> list[str]:
     """What `new` sets otherwise than `old`, as chips: `+ skip`, `− gate`, `depth 5 → 4`,
-    and `kernel size 9` for a param `old` does not have or holds at 0. A param only
-    `new` has, switched off, changed nothing. Axes tuned along the way stay out."""
+    and `kernel size 9` for a param `old` does not have. A param only `new` has,
+    switched off or at 0, changed nothing. Axes tuned along the way stay out."""
     out = []
     for axis in sorted(set(new) | set(old)):
         if axis in ALONG_THE_WAY:
             continue
         a = None if axis not in old else held_text(old[axis])
         b = "off" if axis not in new else held_text(new[axis])
-        if a == "0":
-            a = None
-        if a == b or (a is None and b in ("off", "none", "0")):
+        nothing = ("off", "none", "0")
+        if a == b or (b in nothing and (a is None or a in nothing)):
             continue
         name = axis_word(axis)
         if b == "on" and a in (None, "off", "0", "none"):

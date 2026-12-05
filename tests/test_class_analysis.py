@@ -958,11 +958,16 @@ def test_a_card_names_what_its_final_changed_against_its_parent():
         {"kernel_size": 9.0, "channels": 32.0, "steps": 4.0, "skip": True, "lr": 0.1},
         {},
     ) == ["channels 32", "kernel size 9", "+ skip", "steps 4"]
-    # a param held at 0 shows the same way, and a new param switched off changed nothing
+    # 0 is a value a parent can hold; a new param switched off or at 0 changed nothing
     assert class_analysis.changed(
-        {"class_weight": 0.728, "ecg_features": False, "dropout": 0.0},
-        {"class_weight": 0.0},
-    ) == ["class weight 0.728"]
+        {
+            "class_weight": 0.728,
+            "n_hidden_layers": 1.0,
+            "ecg_features": False,
+            "dropout": False,
+        },
+        {"class_weight": 0.0, "n_hidden_layers": 0.0, "dropout": 0.0},
+    ) == ["class weight 0 → 0.728", "hidden layers 0 → 1"]
 
 
 def with_params(s, **params):
