@@ -316,10 +316,10 @@ add?
 make dashboard LESSON=<N>
 ```
 
-The class page has five views, in the same order every lesson: **Where the class
-searched** (every finished trial, its score against its cost, the cheapest way to each
-score as a black line; click a student to light their runs), **How the models learn**
-(the train and test loss of every trial per epoch, per model size), **Two choices together**
+The class page has five views, in the same order every lesson: **Pareto curve**
+(every finished trial, its score against its cost, the cheapest way to each
+score as a black line; click a student to light their runs), **Learning curves**
+(the train and test loss of every trial per epoch, per model size), **Heatmaps**
 (grids of two axes over every search that tried both), **What a choice moved** (a dot per
 search that tried a choice both ways) and **Ideas to build on** (a card per idea: its
 tags and student, what it builds on, its question, what its final changed, its score and

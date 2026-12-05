@@ -636,7 +636,7 @@ def test_the_page_is_five_views_in_a_fixed_order_in_one_file():
     assert tuple(tabs) == VIEW_IDS
     names = re.findall(r"role='tab'[^>]*><b>\d</b>([^<]+)</button>", page)
     assert names == [
-        "Where the class searched", "How the models learn", "Two choices together",
+        "Pareto curve", "Learning curves", "Heatmaps",
         "What a choice moved", "Ideas to build on",
     ]  # fmt: skip
     # the first view opens; the others wait behind their tab
@@ -1617,3 +1617,12 @@ def test_without_out_the_page_over_the_lessons_is_written_beside_the_lesson_page
     assert "<title>Over the lessons</title>" in (
         folder / "course" / "index.html"
     ).read_text(encoding="utf-8")
+
+
+def test_a_grid_is_named_by_its_axes_and_its_part_of_the_class():
+    assert class_analysis.grid_name("depth", "width", "256") == "depth_width_256"
+    assert class_analysis.grid_name("input", "width", "all") == "input_width"
+    assert (
+        class_analysis.grid_name("encoder", "width", "dinov2-small/14")
+        == "encoder_width_dinov2-small-14"
+    )

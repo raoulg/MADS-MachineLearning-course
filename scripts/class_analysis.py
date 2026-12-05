@@ -11,9 +11,9 @@ repository's `main`; they are read with git exactly as `collect_runs.py` reads t
 result is one self-contained HTML page, `artefacts/class-analysis/lesson<N>/index.html`,
 with the yardstick every comparison is read against in its header, and five views:
 
-    1 Where the class searched   every finished trial as its score against its cost
-    2 How the models learn       the train and test loss of every trial per epoch, per size
-    3 Two choices together       grids of two axes over every search that tried both
+    1 Pareto curve               every finished trial as its score against its cost
+    2 Learning curves            the train and test loss of every trial per epoch, per size
+    3 Heatmaps                   grids of two axes over every search that tried both
     4 What a choice moved        a dot per search that tried a choice both ways
     5 Ideas to build on          a card per idea, with the line to copy into study.py
 
@@ -58,6 +58,7 @@ import tomllib
 import webbrowser
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -1157,7 +1158,9 @@ def front_view(
                 for s in splits:
                     if colour != "student" and colour != axis and axis and s == "all":
                         continue
-                    part = in_split(trials[handed] if pop == "handed" else trials, s)
+                    population = trials[handed] if pop == "handed" else trials
+                    part = in_split(population, s)
+                    rest = None if s == "all" else population.drop(part.index)
                     whose = (
                         "The handed-out search"
                         if pop == "handed"
@@ -1175,6 +1178,7 @@ def front_view(
                         label=label, detail=detail, baseline=baseline,
                         strips=part[(part.origin == "study") & ~part.student.map(is_teacher).astype(bool)]
                         if colour == "student" else None,
+                        context=rest, part_label=f"{axis_word(axis or '')} {s}",
                     )  # fmt: skip
     chips = "".join(
         f"<div class='chips' data-dim='{dim}'{hidden}><span class='lbl'>{esc(lbl)}</span>"
@@ -1222,7 +1226,9 @@ def front_view(
     out = (
         f"<p class='lead'>{plural(len(trials), 'finished trial')} of the class: the score against what the "
         "model costs. The black line is the cheapest way the class found to each score; a label names who "
-        "found it and what their idea was about. Coloured by a choice, every value has such a line of its own."
+        "found it and what their idea was about. Coloured by a choice, every value has such a line of its own. "
+        "A chip of a part of the class (a data share, an encoder) keeps the axes and shows the rest in grey, "
+        "with the line of the whole class and the dashed line of that part alone."
         + (
             f" Left out: {plural(left, 'trial')} that logged no {esc(costs[0][1])}."
             if left
@@ -1340,6 +1346,13 @@ def search_name(
     return f"{names.get(r.student, r.student)} · {what_of(part.iloc[:1], tags).iloc[0]}"
 
 
+def grid_name(rows: str, cols: str, facet: str) -> str:
+    """A grid's name as a file name takes it: its two axes and, when the grid is one part of
+    the class (a data share, an encoder), that part: `depth_width_256`."""
+    parts = [rows, cols] + ([] if facet == "all" else [facet])
+    return "_".join(re.sub(r"[^A-Za-z0-9.]+", "-", str(x)).strip("-") for x in parts)
+
+
 def grids_view(
     trials: pd.DataFrame,
     card: LessonCard,
@@ -1355,6 +1368,9 @@ def grids_view(
     figs: dict[str, go.Figure] = {}
     parts = []
     center = noise.center if noise is not None else None
+    # every grid, drawn once the lesson's scale is known
+    drawn: list[tuple[str, Callable[..., go.Figure]]] = []
+    seen: list[float] = []  # the value of every tried cell of the lesson's grids
     for i, (a, b) in enumerate(card.grids):
         tried = tried_both(trials, a, b)
         title = f"{axis_word(a)} × {axis_word(b)}"
@@ -1387,13 +1403,17 @@ def grids_view(
             ]
             for key, name, g in searches_:
                 fkey = f"grid{i}-{j}-{key}"
-                figs[fkey] = blocks.grid(
-                    g, "_a", "_b", title=f"{title}{where} · {name}", order=order,
+                drawn.append((fkey, partial(
+                    blocks.grid, g, "_a", "_b", title=f"{title}{where} · {name}", order=order,
                     row_label=axis_word(a), col_label=axis_word(b), baseline=center,
                     who="_student",
-                )  # fmt: skip
+                )))  # fmt: skip
                 chips.append((fkey, name))
             table = cells(part, "_a", "_b", order, who="_student")
+            tried_cells = table[table.n > 0]["median"]
+            seen += list(
+                tried_cells if center is None else 100 * (tried_cells - center)
+            )
             best = best_cell(table)
             lines = (
                 [
@@ -1426,10 +1446,15 @@ def grids_view(
                 )
                 + f"</div><p class='of'>{searches_text(part.experiment.nunique())} that tried both, "
                 f"{plural(len(part), 'trial')} of {plural(n_students, 'student')}</p>"
-                f"<div class='fig' id='grid{i}-{j}' data-fig='{chips[0][0]}'></div>"
+                f"<div class='fig' id='grid{i}-{j}' data-fig='{chips[0][0]}' data-name='{esc(grid_name(a, b, facet))}'></div>"
                 + "".join(f"<p class='callout'>{esc(t)}</p>" for t in lines if t)
                 + "</div>"
             )  # fmt: skip
+    # one scale for the lesson: pale at its median cell, as far as its farthest cell
+    mid = float(np.median(seen)) if seen else 0.0
+    around = (mid, max((abs(v - mid) for v in seen), default=1.0))
+    for fkey, draw_grid in drawn:
+        figs[fkey] = draw_grid(around=around)
     own = OWN.get(card.own)
     extra = ""
     if own is not None:
@@ -1444,8 +1469,9 @@ def grids_view(
     unit = "points above the baseline" if noise is not None else metric
     head = (
         f"<p class='lead'>Two choices crossed, as a map of where the class has been. A cell is the median "
-        f"of its trials in {unit}, with how many trials and students it holds; the orange frame is the best "
-        "cell, hatched is a cell nobody tried. Searches differ in what else they set: the chips narrow a "
+        f"of its trials in {unit}, with how many trials and students it holds; a cell of one or two trials "
+        f"says little on its own. Every heatmap of the lesson has one colour scale: pale is the lesson's median cell, blue lies under it, red above it. The black frame is the best cell of {LEAST} trials or more, hatched is a "
+        "cell nobody tried. Searches differ in what else they set: the chips narrow a "
         "grid to one search.</p>"
     )
     body = f"<div class='grids'>{''.join(parts)}</div>" if parts else "<p class='muted'>This lesson names no pair of axes to cross.</p>"  # fmt: skip
@@ -1852,9 +1878,9 @@ def ideas_view(
 # ---- the page --------------------------------------------------------------------------
 
 VIEWS = (
-    ("front", "Where the class searched"),
-    ("curves", "How the models learn"),
-    ("grids", "Two choices together"),
+    ("front", "Pareto curve"),
+    ("curves", "Learning curves"),
+    ("grids", "Heatmaps"),
     ("effects", "What a choice moved"),
     ("ideas", "Ideas to build on"),
 )
@@ -2322,11 +2348,17 @@ function drawIn(view) {
   view.querySelectorAll('.fig[data-fig]').forEach(d => { if (d.dataset.drawn !== d.dataset.fig) draw(d, d.dataset.fig); });
   if (view.id === 'view-front') front();
 }
-$$('nav.views button').forEach(b => b.onclick = () => {
+function openView(b) {
   $$('nav.views button').forEach(o => o.setAttribute('aria-selected', o === b));
   $$('section.view').forEach(s => s.hidden = s.id !== b.getAttribute('aria-controls'));
+  history.replaceState(null, '', '#' + b.getAttribute('aria-controls').replace('view-', ''));
   drawIn(document.getElementById(b.getAttribute('aria-controls')));
-});
+}
+$$('nav.views button').forEach(b => b.onclick = () => openView(b));
+// the open view goes along to the page of another lesson or metric
+$$('nav.lessons a, nav.metrics a').forEach(a => a.addEventListener('click', () => {
+  if (location.hash) a.href = a.href.split('#')[0] + location.hash;
+}));
 const st = {};
 $$('#view-front .chips[data-dim]').forEach(g => {
   const first = g.querySelector('button');
@@ -2394,7 +2426,10 @@ $$('#effort-of button').forEach(b => b.onclick = () => {
 $$('article.idea p.on a').forEach(a => a.addEventListener('click', () => {
   document.querySelector('#idea-chips button[data-who=""]').click();
 }));
-drawIn(document.querySelector('section.view:not([hidden])'));
+// a page opened with #<view> opens on that view
+const asked = location.hash && document.querySelector(`nav.views button[aria-controls="view-${location.hash.slice(1)}"]`);
+if (asked) openView(asked);
+else drawIn(document.querySelector('section.view:not([hidden])'));
 """
 
 

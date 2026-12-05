@@ -382,13 +382,13 @@ sets: a lesson card (`CARDS` in the script) names the metric, the cost, the axes
 by, the axis never pooled over (the encoder in lesson 1), the size groups, the grids and
 the choices. The five views are the same every lesson and stand in this order:
 
-1. **Where the class searched**: every finished trial, its score against its cost, with
+1. **Pareto curve**: every finished trial, its score against its cost, with
    the front of the best trials. Chips colour it by student or by a design axis of the
    card, and split it by the axis never pooled over. Coloured by student, a strip under
    the picture shows the cost each student's own studies covered; the teacher's
    handed-out search has no strip and stands last in the list.
-2. **How the models learn**: the train and test loss of every trial per epoch, per size group.
-3. **Two choices together**: a grid per pair of axes on the card, of the searches that
+2. **Learning curves**: the train and test loss of every trial per epoch, per size group.
+3. **Heatmaps**: a grid per pair of axes on the card, of the searches that
    tried both. A cell is the median of its trials above the baseline, with its count and
    its students. A line under the grid says when the best cell lies at the edge of what
    anyone in the class tried, or what was tried past it elsewhere.

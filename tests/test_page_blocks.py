@@ -2,6 +2,7 @@
 figure with the title it was handed."""
 
 import math
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -465,3 +466,63 @@ def test_effort_leaves_the_end_label_room_in_the_right_margin():
     big = effort_runs().assign(ideas=[2000000, 1, 3, 4])
     long = blocks.effort(big, title="t", value="ideas")
     assert long.layout.margin.r > short.layout.margin.r
+
+
+def test_a_part_against_the_rest_keeps_the_axes_and_draws_both_lines():
+    runs = runs_of_two_searches()
+    part, rest = runs[runs.student == "ann"], runs[runs.student != "ann"]
+    whole = blocks.front(
+        runs, title="t", cost="flops", cost_label="FLOPs", looks=looks(["ann", "ben"])
+    )
+    fig = blocks.front(
+        part, title="t", cost="flops", cost_label="FLOPs", looks=looks(["ann", "ben"]),
+        context=rest, part_label="data share 128",
+    )  # fmt: skip
+    grey = next(t for t in fig.data if t.name == "the rest of the class")
+    assert list(grey.x) == list(rest.flops) and list(grey.y) == list(rest.score)
+    assert list(fig.layout.yaxis.range) == list(whole.layout.yaxis.range)
+    [cls] = [t for t in fig.data if t.name == "the cheapest way, whole class"]
+    assert list(zip(cls.x, cls.y, strict=True)) == list(
+        zip(pareto(runs, "flops").flops, pareto(runs, "flops").score, strict=True)
+    )
+    [own] = [t for t in fig.data if t.name == "the cheapest way, data share 128"]
+    assert own.line.dash == "dash"
+    assert list(own.x) == list(pareto(part, "flops").flops)
+
+
+def test_a_grid_cell_of_one_run_shows_its_value_and_takes_no_frame():
+    runs = pd.DataFrame({
+        "depth": ["1", "1", "1", "2"], "width": ["8"] * 4,
+        "score": [0.70, 0.72, 0.74, 0.90], "student": ["ann", "ann", "ben", "ben"],
+    })  # fmt: skip
+    fig = blocks.grid(
+        runs, "depth", "width", title="t", order={"depth": ["1", "2"], "width": ["8"]},
+        row_label="depth", col_label="width", baseline=0.70,
+    )  # fmt: skip
+    [text] = [t for t in fig.data if t.type == "scatter" and t.mode == "text"]
+    assert (
+        list(text.text)[1]
+        == "<b>+20.0</b><br><span style='font-size:10.5px'>n 1 · 1 student</span>"
+    )
+    [heat] = [t for t in fig.data if t.type == "heatmap"]
+    assert heat.z[1][0] == pytest.approx(20.0)
+    [frame] = fig.layout.shapes
+    assert (frame.y0 + frame.y1) / 2 == pytest.approx(
+        0
+    )  # depth 1, the cell of three runs
+
+
+def test_a_grid_coloured_around_a_midpoint_given_reads_its_cells_on_that_scale():
+    runs = pd.DataFrame({
+        "depth": ["1", "2"], "width": ["8", "8"], "score": [0.80, 0.90], "student": ["ann", "ben"],
+    })  # fmt: skip
+    grid = partial(
+        blocks.grid, runs, "depth", "width", title="t",
+        order={"depth": ["1", "2"], "width": ["8"]}, row_label="d", col_label="w",
+    )  # fmt: skip
+    own = grid()
+    [heat] = [t for t in own.data if t.type == "heatmap"]
+    assert (heat.zmin + heat.zmax) / 2 == pytest.approx(0.85)  # its own median cell
+    lesson = grid(around=(0.95, 0.2))
+    [heat] = [t for t in lesson.data if t.type == "heatmap"]
+    assert (heat.zmin, heat.zmax) == pytest.approx((0.75, 1.15))

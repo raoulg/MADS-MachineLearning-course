@@ -26,15 +26,14 @@ from plotly.subplots import make_subplots
 from hpo.page.look import (
     BLUE,
     BLUE_WASH,
+    GREY,
     HUES,
     INK,
     MONO,
     MUTED,
     NOBODY,
-    ORANGE,
     PAPER,
     RULE,
-    SURFACE,
     Look,
     empty,
     lesson_colour,
@@ -54,6 +53,14 @@ from hpo.page.read import (
 )
 
 MAX_LABELS = 6  # models of the front that carry a label
+# a heatmap's scale: blue under its midpoint, red above it, pale at it
+COLD_HOT = [
+    [0, "#2166ac"],
+    [0.25, "#92c5de"],
+    [0.5, "#f7f4ee"],
+    [0.75, "#f4a582"],
+    [1, "#b2182b"],
+]
 
 
 def _records(table: pd.DataFrame) -> list[Any]:
@@ -99,10 +106,18 @@ def front(
     detail: pd.Series | None = None,
     baseline: tuple[float, float] | None = None,
     strips: pd.DataFrame | None = None,
+    context: pd.DataFrame | None = None,
+    part_label: str = "",
     height: int = 560,
 ) -> go.Figure:
     """Every run as its `score` against its `cost` (log), and the cheapest way to each
     score as a black step line.
+
+    With `context`, `runs` are a part of the class (`part_label` says which, as in "data
+    share 128") and `context` the rest of it: the rest is drawn in grey behind the part,
+    the axes are those of the whole class, the black line is the cheapest way of the
+    whole class, and a dashed black line the cheapest way of the part alone. The best
+    models of the part carry their name.
 
     With `looks`, a run is coloured and shaped by who ran it (`colour` holds the login),
     one trace per person whose `meta` is the login, named by `names`; `strips`, a frame
@@ -115,9 +130,22 @@ def front(
     scores drawn."""
     _needs("front", runs, score, cost, colour)
     pts = runs[(pd.to_numeric(runs[cost], errors="coerce") > 0) & runs[score].notna()]
-    if pts.empty:
+    rest = (
+        context[
+            (pd.to_numeric(context[cost], errors="coerce") > 0) & context[score].notna()
+        ]
+        if context is not None
+        else runs.iloc[:0]
+    )
+    if pts.empty and rest.empty:
         return empty(title, f"no run with a known {cost_label} and {score_label}")
     fig = go.Figure()
+    if not rest.empty:
+        fig.add_scatter(
+            x=rest[cost], y=rest[score], mode="markers", name="the rest of the class",
+            showlegend=True, hoverinfo="skip",
+            marker={"color": GREY, "size": 5.5, "opacity": 0.28},
+        )  # fmt: skip
     text = (
         label.reindex(pts.index).fillna("").map(plain)
         if label is not None
@@ -172,12 +200,28 @@ def front(
                 hovertext=ahead._hover, hoverinfo="text",
             )  # fmt: skip
     best = pareto(pts, cost, score)
-    fig.add_scatter(
-        x=best[cost], y=best[score], mode="lines+markers", name="the cheapest way to each score",
-        line={"shape": "hv", "color": INK, "width": 1.6}, marker={"size": 6, "color": INK},
-        hovertext=best._hover, hoverinfo="text", showlegend=looks is None,
-    )  # fmt: skip
-    lo, hi = _score_range(pts[score])
+    if context is None:
+        fig.add_scatter(
+            x=best[cost], y=best[score], mode="lines+markers", name="the cheapest way to each score",
+            line={"shape": "hv", "color": INK, "width": 1.6}, marker={"size": 6, "color": INK},
+            hovertext=best._hover, hoverinfo="text", showlegend=looks is None,
+        )  # fmt: skip
+    else:
+        whole = pareto(
+            pd.concat([pts[[cost, score]], rest[[cost, score]]]), cost, score
+        )
+        fig.add_scatter(
+            x=whole[cost], y=whole[score], mode="lines", name="the cheapest way, whole class",
+            line={"shape": "hv", "color": INK, "width": 1.6}, hoverinfo="skip",
+        )  # fmt: skip
+        if not best.empty:
+            fig.add_scatter(
+                x=best[cost], y=best[score], mode="lines+markers",
+                name=plain(f"the cheapest way, {part_label}" if part_label else "the cheapest way of these runs"),
+                line={"shape": "hv", "color": INK, "width": 2.4, "dash": "dash"},
+                marker={"size": 7, "color": INK}, hovertext=best._hover, hoverinfo="text",
+            )  # fmt: skip
+    lo, hi = _score_range(pd.concat([pts[score], rest[score]]))
     gap = 0.04 * (hi - lo or 1)
     notes: list[dict] = []
     seen: set[str] = set()
@@ -350,13 +394,16 @@ def grid(
     baseline: float | None = None,
     scale: float = 100,
     least: int = LEAST,
+    around: tuple[float, float] | None = None,
 ) -> go.Figure:
     """Two axes crossed: a cell per level of `rows` and of `cols` (columns of levels, in
     `order`), its median `score` (in points above `baseline` where there is one: times
     `scale`) with its number of runs and of students (`who`; a run whose `who` is
-    missing counts as no student). The darker a cell, the better; the
-    best cell has an orange frame. A cell of fewer than `least` runs is grey with its
-    count, a cell nobody tried is hatched."""
+    missing counts as no student). Every cell somebody tried shows its value and is
+    coloured by it on a scale from blue through pale to red, centred on `around` (the
+    midpoint and how far the scale reaches either way, in the cells' unit; by default the
+    median of this grid's cells and the farthest cell); the best cell of `least` runs or more has an
+    black frame. A cell nobody tried is hatched."""
     _needs("grid", runs, score, rows, cols, who)
     ys, xs = list(order[rows]), list(order[cols])
     if not ys or not xs:
@@ -368,24 +415,21 @@ def grid(
     table = table.assign(
         value=value, r=table.row.map(ys.index), c=table.col.map(xs.index)
     )
-    read = table[table.n >= least]
+    read = table[table.n > 0]
     lo, hi = (read.value.min(), read.value.max()) if len(read) else (0.0, 1.0)
+    if around is not None:
+        mid, reach = around
+    else:
+        mid = float(read.value.median()) if len(read) else 0.5
+        reach = max(abs(hi - mid), abs(lo - mid))
+    reach = reach or 1e-9
     z = np.full((len(ys), len(xs)), np.nan)
-    few = np.full((len(ys), len(xs)), np.nan)
-    for r in _records(table):
-        if r.n >= least:
-            z[r.r, r.c] = r.value
-        elif r.n > 0:
-            few[r.r, r.c] = 1
+    for r in _records(read):
+        z[r.r, r.c] = r.value
     fig = go.Figure()
     fig.add_heatmap(
-        z=few, x=list(range(len(xs))), y=list(range(len(ys))), showscale=False, xgap=3, ygap=3,
-        colorscale=[[0, SURFACE], [1, SURFACE]], hoverinfo="skip",
-    )  # fmt: skip
-    fig.add_heatmap(
         z=z, x=list(range(len(xs))), y=list(range(len(ys))), showscale=False, xgap=3, ygap=3,
-        zmin=lo, zmax=hi if hi > lo else lo + 1e-9,
-        colorscale=[[0, shade(0)], [0.5, shade(0.5)], [1, shade(1)]], hoverinfo="skip",
+        zmin=mid - reach, zmax=mid + reach, colorscale=COLD_HOT, hoverinfo="skip",
     )  # fmt: skip
     hatch_x: list[float | None] = []
     hatch_y: list[float | None] = []
@@ -405,13 +449,9 @@ def grid(
             if r.people
             else ""
         )
-        if r.n < least:
-            words.append(f"n {r.n}")
-            colours.append(MUTED)
-        else:
-            t = (r.value - lo) / (hi - lo) if hi > lo else 1.0
-            words.append(f"<b>{number(r.value)}</b><br><span style='font-size:10.5px'>n {r.n}{people}</span>")  # fmt: skip
-            colours.append("#ffffff" if t > 0.55 else INK)
+        t = min(1.0, abs(r.value - mid) / reach)
+        words.append(f"<b>{number(r.value)}</b><br><span style='font-size:10.5px'>n {r.n}{people}</span>")  # fmt: skip
+        colours.append("#ffffff" if t > 0.6 else INK)
         hover.append(
             f"{plain(r.row)} × {plain(r.col)}: median {r.median:.3f} of {r.n} runs{people}"
         )
@@ -430,7 +470,7 @@ def grid(
         r, c = ys.index(found[0]), xs.index(found[1])
         fig.add_shape(
             type="rect", x0=c - 0.47, x1=c + 0.47, y0=r - 0.47, y1=r + 0.47,
-            line={"color": ORANGE, "width": 3},
+            line={"color": INK, "width": 3},
         )  # fmt: skip
     style(
         fig, 110 + 62 * len(ys), title,
