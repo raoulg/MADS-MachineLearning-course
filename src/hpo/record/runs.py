@@ -20,8 +20,9 @@ Every trial carries, as user attrs, what the protocol asks of a run (`RunRecord`
 (`metrics`, `metrics_std`), the confusion over its repeats (`confusion`), and with an
 architecture the model's `n_params`, its `flops_per_image` and `latency_us` (the cost of
 one image's forward pass) and its one-line `architecture`. The layer table goes
-along as the trial's note and the artifact `architecture.json`, the design script as
-the artifact `design.py`.
+along as the trial's note; the artifact `architecture.json` holds the layer table and
+the graph of the model's blocks (`Graph`), and the design script goes along as the
+artifact `design.py`.
 """
 
 from __future__ import annotations

@@ -96,7 +96,8 @@ prints the JSON schema):
   - `attrs`: the trial's user attrs (below);
   - `study`: the study's direction and its own attrs, among them the search space;
   - `artifacts`: the small text artifacts, in practice `architecture.json` (the layer
-    table with input and output shapes) and `design.py` (the student's design script).
+    table with input and output shapes, and the graph of the model's blocks) and
+    `design.py` (the student's design script).
 
 Artifacts other than `.json`/`.txt`/`.md`/`.yaml`/`.py` files under 256 KB are never
 submitted, so weights cannot end up in git. A `.py` artifact is read, never run: CI only
@@ -224,8 +225,11 @@ def objective(trial):
   are the attrs `train_loss` and `test_loss`, one list per epoch.
 - **model** + **example**: the attrs `n_params` and the one-line `architecture`
   (`GaussianNoise > Linear(384->128) > GELU > Linear(128->47)`), and the artifact
-  `architecture.json`, traced by torchinfo through one example batch. The layer table is
-  also the trial's note, which optuna-dashboard renders.
+  `architecture.json`, traced through one example batch: the layer table, by torchinfo,
+  and the graph of the model's blocks, with the joins (a skip's `add`, a `cat`) and the
+  edges along which the tensors flow. A graph of more than 500 nodes is left out, so the
+  artifact stays small enough to submit. The layer table is also the trial's note, which
+  optuna-dashboard renders.
 - **cost**: the attrs `train_seconds` (training only, the mean over repeats) and `n_params`.
 - **session** attr: one value per execution of a notebook, so a rerun can be told apart
   from the first run. The class page keeps only a student's latest session of the

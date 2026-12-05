@@ -38,6 +38,9 @@ from vectormesh.types import Padded, TensorInput
 # the rows of the batch a forward pass is timed on, and how many passes are timed
 LATENCY_ROWS = 256
 LATENCY_CALLS = 20
+# the most nodes a graph keeps: a larger one would take `architecture.json` past the
+# size a submission carries, and the layers and the signature would go with it
+MAX_GRAPH_NODES = 500
 
 # the shape of one input, or of each input of a model with more than one stream
 Shape = list[int] | list[list[int]]
@@ -253,11 +256,11 @@ class Graph(BaseModel):
     `Dropout`), or a module of your own without modules inside it; the graph does not
     look inside a block. A form of vectormesh (`Serial`, `Parallel`, `Skip`, `Lift`) and
     a module that holds others (your design, `nn.Sequential`) are no nodes: the blocks
-    inside them are. An operation outside a block that takes two tensors of the graph
-    (`hidden + skip`, `torch.cat`) is a join node. An operation on one tensor (`flatten`,
-    `view`, `x[:, rows]`, `permute`, and so also a function such as `F.relu` called
-    outside a module) is no node: its edge runs from the block before it to the block
-    after it. A boolean tensor is a mask and draws no edge."""
+    inside them are. An operation outside a block that takes the tensors of two nodes or
+    more (`hidden + skip`, `torch.cat`) is a join node. An operation on the tensors of
+    one node (`flatten`, `view`, `x[:, rows]`, `permute`, `h * torch.sigmoid(h)`, and so
+    also a function such as `F.relu` called outside a module) is no node: its edge runs
+    from the block before it to the block after it. A boolean tensor is a mask and draws no edge."""
 
     nodes: list[Node]
     edges: list[Edge]
@@ -381,8 +384,8 @@ class _Tracer(TorchFunctionMode):
     """Builds the graph while the model runs. A hook on every block makes its node when
     the call starts and marks the tensors it gives as its output when it ends; inside a
     block nothing is traced. Outside the blocks every torch function passes by
-    `__torch_function__`: one that takes two tensors of the graph is a join, and the
-    tensors any other gives keep the node of the tensor it took."""
+    `__torch_function__`: one that takes the tensors of two nodes is a join, and the
+    tensors any other gives keep the node of the tensors it took."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -483,12 +486,14 @@ class _Tracer(TorchFunctionMode):
         if not given:
             return out
         taken = [t for t in _tensors((args, kwargs)) if id(t) in self.producer]
-        if len(taken) >= 2:
+        sources = {self.producer[id(t)] for t in taken}
+        if len(sources) >= 2:
             self.produced(
                 given, self.node(_join_kind(func), "", taken, _tensors(out), None, {})
             )
-        elif taken:
-            self.produced(given, self.producer[id(taken[0])])
+        elif sources:
+            # tensors of one node only (`h * torch.sigmoid(h)`): part of the edge
+            self.produced(given, sources.pop())
         return out
 
 
@@ -513,7 +518,8 @@ class Architecture(BaseModel):
         two streams. Two rows are enough; they are moved to the model's device. The
         FLOPs are counted on `example` and the time on a batch of `LATENCY_ROWS` rows
         like it, both in eval mode; the model's mode is restored afterwards. A model
-        whose graph cannot be traced gets none, with a warning; its run goes on."""
+        whose graph cannot be traced, or has more than `MAX_GRAPH_NODES` nodes, gets
+        none, with a warning; its run goes on."""
         device = next((p.device for p in model.parameters()), torch.device("cpu"))
         training = model.training
         try:
@@ -526,6 +532,12 @@ class Architecture(BaseModel):
             graph = Graph.of(model, _on(example, device))
         except Exception as error:  # noqa: BLE001 - the graph never fails a run
             logger.warning(f"no graph of {type(model).__name__}: {error!r}")
+            graph = None
+        if graph is not None and len(graph.nodes) > MAX_GRAPH_NODES:
+            logger.warning(
+                f"no graph of {type(model).__name__}: {len(graph.nodes)} nodes, more "
+                f"than the {MAX_GRAPH_NODES} architecture.json carries"
+            )
             graph = None
         padded = any(isinstance(part, Padded) for part in _parts(example))
         view = _Unpadded(model, example)

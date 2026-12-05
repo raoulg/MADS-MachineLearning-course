@@ -8,9 +8,10 @@ import torch
 from loguru import logger
 from torch import nn
 from vectormesh.components import MoE, SparseMoE
+from vectormesh.types import Padded
 
 from hpo.measure import Architecture
-from hpo.measure.architecture import Graph, Node
+from hpo.measure.architecture import MAX_GRAPH_NODES, Graph, Node
 
 P, K, N_EXPERTS, WIDTH = 64, 321, 8, 8
 
@@ -72,16 +73,14 @@ def test_a_model_with_two_streams_is_timed_on_both():
 
 # The graph of the blocks, on lesson 3's design as a student's run traces it.
 
-FOLDER = (
-    Path(__file__).resolve().parents[1] / "notebooks/3_scaling_and_search/exercises"
-)
+NOTEBOOKS = Path(__file__).resolve().parents[1] / "notebooks"
 SMALL = {"dim": 384, "height": 16, "breadth": 24, "n_classes": 321}
 
 
-def lesson3_design():
-    # under a name of its own: other lessons' folders have a module designs too
+def design_of(lesson: str):
+    # under a name of its own: every lesson's folder has a module designs
     spec = importlib.util.spec_from_file_location(
-        "architecture_lesson3_designs", FOLDER / "designs.py"
+        f"architecture_{lesson}_designs", NOTEBOOKS / lesson / "exercises/designs.py"
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -89,7 +88,7 @@ def lesson3_design():
     return module.DESIGN
 
 
-DESIGN = lesson3_design()
+DESIGN = design_of("3_scaling_and_search")
 
 
 def graph_of(config: dict, grid: bool = False) -> Graph:
@@ -207,6 +206,69 @@ def test_a_layer_that_gives_back_what_it_took_leaves_its_input_to_other_readers(
         "Identity",
         "Linear",
     ]
+
+
+def test_an_operation_on_the_tensors_of_one_node_is_no_join():
+    class Swish(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.layer = nn.Linear(4, 4)
+            self.head = nn.Linear(4, 2)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            h = self.layer(x)
+            return self.head(h * torch.sigmoid(h))
+
+    graph = Graph.of(Swish(), torch.zeros(2, 4))
+    assert chain(graph) == ["input", "Linear", "Linear", "output"]
+
+
+def test_a_shared_mask_draws_no_edge_between_the_streams():
+    # lesson 4: two padded streams with one mask; the regex stream reaches only its own
+    # aggregator, not the attention or the aggregator of the chunk stream
+    design = design_of("4_language")
+    mask = torch.tensor([[True] * 5, [True] * 3 + [False] * 2])
+    streams = (
+        Padded(torch.randn(2, 5, 1024), mask),
+        Padded(torch.randn(2, 5, 58), mask),
+    )
+    model = design.build(
+        {"attention": True, "regex": True}, dim=1024, n_patterns=58, n_classes=13
+    )
+    graph = Graph.of(model, streams)
+    chunks, patterns = [node for node in graph.nodes if node.kind == "input"]
+    assert (chunks.attrs["stream"], patterns.attrs["stream"]) == (0, 1)
+    assert [node.name for node in readers(graph, patterns)] == ["mean"]
+    assert [node.kind for node in readers(graph, chunks)] == ["Projection"]
+    (attention,) = [node for node in graph.nodes if node.kind == "Attention"]
+    by_id = {node.id: node for node in graph.nodes}
+    assert [by_id[e.source].kind for e in graph.edges if e.target == attention.id] == [
+        "Projection"
+    ]
+
+
+def test_a_graph_too_large_to_carry_is_left_out_and_its_run_goes_on():
+    class Loop(nn.Module):
+        """One small layer, run more times than a graph keeps nodes."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.layer = nn.Linear(4, 4)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            for _ in range(MAX_GRAPH_NODES):
+                x = self.layer(x)
+            return x
+
+    assert len(Graph.of(Loop(), torch.zeros(2, 4)).nodes) > MAX_GRAPH_NODES
+    warnings: list[str] = []
+    sink = logger.add(warnings.append, level="WARNING")
+    try:
+        arch = Architecture.of(Loop(), torch.zeros(2, 4))
+    finally:
+        logger.remove(sink)
+    assert arch.graph is None and arch.layers and arch.signature
+    assert any(f"than the {MAX_GRAPH_NODES}" in message for message in warnings)
 
 
 def test_two_streams_are_two_inputs_and_a_cat_joins_them():
