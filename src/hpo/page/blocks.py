@@ -320,6 +320,14 @@ def front(
                 marker={"symbol": "line-ns-open", "size": 11, "color": faces.get(person_, NOBODY).colour,
                         "opacity": 0.7, "line": {"width": 1.3}},
             )  # fmt: skip
+    # the front of a level rises from the foot of the axis at its cheapest run and runs on
+    # to the right edge after its best, so a front of one run is a corner and not a dot
+    foot = y0 - 0.04 * (hi - y0)
+    for t in fig.data:
+        if t.mode == "lines" and t.meta is not None and t.x is not None and len(t.x):
+            xs, ys = list(t.x), list(t.y)
+            edge = 10 ** x_range[1] if x_range else xs[-1]
+            t.x, t.y = [xs[0], *xs, edge], [foot, *ys, ys[-1]]
     style(
         fig, height, title,
         margin={"l": 110 if rows else 70, "r": 16, "t": top_px, "b": bottom_px},

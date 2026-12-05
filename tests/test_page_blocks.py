@@ -312,16 +312,29 @@ def test_the_front_by_a_choice_draws_the_cheapest_way_to_each_score_per_level():
         runs, title="t", cost="flops", cost_label="FLOPs", colour="kernel", colour_label="kernel size"
     )  # fmt: skip
     steps = {t.name: t for t in fig.data if t.line.shape == "hv"}
-    # a level's line passes the runs a cheaper run of the same level already beats
-    assert list(
-        zip(steps["kernel size 3"].x, steps["kernel size 3"].y, strict=True)
-    ) == [(1e5, 0.50), (3e5, 0.60)]
-    assert list(
-        zip(steps["kernel size 5"].x, steps["kernel size 5"].y, strict=True)
-    ) == [(1e5, 0.40), (2e5, 0.70)]
+    # a level's line passes the runs a cheaper run of the same level already beats; it
+    # rises from the foot of the axis and runs on to its right edge
+    three = list(zip(steps["kernel size 3"].x, steps["kernel size 3"].y, strict=True))
+    five = list(zip(steps["kernel size 5"].x, steps["kernel size 5"].y, strict=True))
+    assert three[1:-1] == [(1e5, 0.50), (3e5, 0.60)]
+    assert five[1:-1] == [(1e5, 0.40), (2e5, 0.70)]
+    low = fig.layout.yaxis.range[0]
+    assert three[0] == (1e5, low) and five[0] == (1e5, low)
+    assert three[-1][1] == 0.60 and three[-1][0] == 10 ** fig.layout.xaxis.range[1]
     assert steps["kernel size 3"].line.color != steps["kernel size 5"].line.color
     dots = [t for t in fig.data if t.mode == "markers"]
     assert sorted(len(t.x) for t in dots) == [3, 4]
+
+
+def test_a_level_with_one_run_has_a_front_of_a_corner():
+    runs = pd.DataFrame(
+        {"flops": [1e5, 2e5, 3e5], "score": [0.5, 0.6, 0.7], "depth": ["1", "1", "7"]}
+    )
+    fig = blocks.front(
+        runs, title="t", cost="flops", cost_label="FLOPs", colour="depth"
+    )
+    seven = next(t for t in fig.data if t.mode == "lines" and t.meta == "7")
+    assert len(seven.x) == 3 and seven.x[0] == seven.x[1] == 3e5 and seven.x[2] > 3e5
 
 
 def test_the_dots_of_a_level_lie_on_top_of_the_lines_of_the_front():

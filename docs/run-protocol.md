@@ -386,7 +386,8 @@ the choices. The five views are the same every lesson and stand in this order:
    the front of the best trials. Chips colour it by student or by a design axis of the
    card, and split it by the axis never pooled over. Coloured by a design axis, a chip per
    value shows one value at a time: its trials in its colour with their own front, the
-   rest grey. A strip under the picture shows, per person, the cost of every trial
+   rest grey. That front rises from the foot of the axis and runs on to its right edge,
+   so the front of a single trial is a corner. A strip under the picture shows, per person, the cost of every trial
    they ran. Every drawing keeps the same axes, legend frame and strip rows, so a chip
    changes what is drawn and not where. Pointing at a trial shows a card: who ran it,
    their idea, its choices, its score and its cost. A click on it opens the whole run

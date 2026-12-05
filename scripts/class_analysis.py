@@ -986,7 +986,8 @@ CARDS: dict[int, LessonCard] = {
         colour=("input", "width", "depth"),
         never_pooled=("encoder", "per_class"),
         sizes=((0, 2e4, "under 20k params"), (2e4, 1e5, "20k to 100k"), (1e5, math.inf, "over 100k")),
-        grids=(("depth", "width"), ("input", "width"), ("dropout", "width"),
+        grids=(("depth", "width"), ("depth", "n_params"), ("depth", "training_flops"),
+               ("input", "width"), ("dropout", "width"),
                ("dropout", "n_params"), ("dropout", "training_flops")),
         choices=("input", "kernel", "skip", "gate", "moe", "norm"),
         own="plain",
@@ -2476,9 +2477,11 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 function draw(div, key) {
   const f = FIGS[key];
   if (!div || !f) return;
+  // plotly draws a copy, so a restyle of the picture leaves the figure as built in FIGS;
   // a run of view 1 is told by a card of its own, not by plotly's label
-  const data = div.id === 'front-fig' ? f.data.map(t => t.customdata ? {...t, hoverinfo: 'none'} : t) : f.data;
-  Plotly.react(div, data, f.layout, CFG);
+  const data = structuredClone(f.data);
+  if (div.id === 'front-fig') data.forEach(t => { if (t.customdata) t.hoverinfo = 'none'; });
+  Plotly.react(div, data, structuredClone(f.layout), CFG);
   div.dataset.drawn = key;
   if (div.id === 'front-fig') hook(div);
 }
@@ -2672,6 +2675,7 @@ function focus() {
   Plotly.restyle(div, {
     'marker.color': dots.map(i => (on(i) ? hue[value(i)] : '#bdbfb8')),
     'marker.opacity': dots.map(i => (on(i) ? 0.9 : 0.3)),
+    'marker.size': dots.map(i => (on(i) ? 9 : 6)),
   }, dots);
   Plotly.restyle(div, {visible: lines.map(on)}, lines);
   const mine = dots.find(on);
