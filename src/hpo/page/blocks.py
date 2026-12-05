@@ -107,6 +107,7 @@ def front(
     label: pd.Series | None = None,
     detail: pd.Series | None = None,
     facts: pd.Series | None = None,
+    key: pd.Series | None = None,
     baseline: tuple[float, float] | None = None,
     strips: pd.DataFrame | None = None,
     strip_rows: Sequence[str] | None = None,
@@ -140,8 +141,9 @@ def front(
     legend in a frame of its own keep the picture the same size whatever is drawn in it.
 
     Every dot carries a card in its `customdata`: `[label, detail, facts, colour, symbol,
-    score, cost]`, `label` the name of who ran it, `detail` their idea, `facts` lines
-    about the run, colour and symbol those of the person in `people` (else `looks`); its
+    score, cost, key]`, `label` the name of who ran it, `detail` their idea, `facts` lines
+    about the run, colour and symbol those of the person in `people` (else `looks`), `key`
+    the run's `key` (empty without one), by which a page can open the whole run; its
     `hovertext` holds the same as plain text. `baseline` (score, spread) is a band, or a
     line of text when it lies under the scores drawn."""
     _needs("front", runs, score, cost, colour)
@@ -187,9 +189,14 @@ def front(
         if who in pts
         else pd.Series("", index=pts.index, dtype=object)
     )
+    keys = (
+        key.reindex(pts.index).fillna("").astype(str)
+        if key is not None
+        else pd.Series("", index=pts.index)
+    )
     card = [
-        [t, m, f, faces.get(p, NOBODY).colour, faces.get(p, NOBODY).symbol, float(s), float(c)]
-        for t, m, f, p, s, c in zip(text, more, lines, person, pts[score], pts[cost], strict=True)
+        [t, m, f, faces.get(p, NOBODY).colour, faces.get(p, NOBODY).symbol, float(s), float(c), k]
+        for t, m, f, p, s, c, k in zip(text, more, lines, person, pts[score], pts[cost], keys, strict=True)
     ]  # fmt: skip
     pts = pts.assign(_hover=hover, _card=card)
     rows: list[str] = []

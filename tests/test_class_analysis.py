@@ -1685,3 +1685,12 @@ def test_the_heatmaps_show_one_pair_at_a_time_over_every_part_first_then_per_par
     assert part.xaxis.ticktext == whole.xaxis.ticktext
     assert part.yaxis.ticktext == whole.yaxis.ticktext
     assert (part.width, part.height) == (whole.width, whole.height)
+
+
+def test_a_signature_reads_as_a_line_per_layer_that_shapes_the_numbers():
+    sig = "Linear(384->16) > Identity > GELU > Dropout > Linear(16->321)"
+    assert class_analysis.layer_lines(sig) == [
+        "Linear 384→16 · GELU · Dropout",
+        "Linear 16→321",
+    ]
+    assert class_analysis.layer_lines(None) == []

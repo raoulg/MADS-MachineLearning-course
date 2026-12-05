@@ -582,11 +582,15 @@ def test_a_dot_of_the_front_carries_its_card_and_no_name_is_written_on_the_pictu
         runs, title="t", cost="flops", cost_label="FLOPs", looks=looks(["ann", "ben"]),
         label=label, detail=pd.Series("moe + width", index=runs.index),
         facts=pd.Series("data share 128 · width 32", index=runs.index),
+        key=pd.Series([f"run{i}" for i in range(len(runs))], index=runs.index),
     )  # fmt: skip
     dots = next(t for t in fig.data if t.meta == "ann" and t.mode == "markers")
     card = list(dots.customdata[0])
     assert card[:3] == ["Ann", "moe + width", "data share 128 · width 32"]
     assert card[3] == looks(["ann", "ben"])["ann"].colour
+    # the key a page opens the whole run by
+    first = runs.index[runs.student == "ann"][0]
+    assert card[7] == f"run{list(runs.index).index(first)}"
     assert not [a for a in fig.layout.annotations if a.text in ("Ann", "Ben")]
     # the dots lie on top of the line of the front
     assert fig.data[-1].mode == "markers"

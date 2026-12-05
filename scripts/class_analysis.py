@@ -1081,6 +1081,68 @@ def what_of(trials: pd.DataFrame, tags: Mapping[str, list[str]]) -> pd.Series:
 # ---- view 1: where the class searched --------------------------------------------------
 
 
+# a layer of a signature that shapes the numbers; the rest (GELU, Dropout) acts on its output
+SHAPED = re.compile(r"^(\w+)\((\d+)->(\d+)\)$")
+
+
+def layer_lines(signature: object) -> list[str]:
+    """A run's `architecture` signature (`Linear(384->16) > Identity > GELU > ...`) as one
+    line per layer that shapes the numbers, with what acts on its output after it:
+    `Linear 384→16 · GELU · Dropout`. `Identity` is a part left out and is not shown."""
+    lines: list[list[str]] = []
+    for part in word(signature).split(" > "):
+        part = part.strip()
+        if not part or part == "Identity":
+            continue
+        shaped = SHAPED.match(part)
+        if shaped or not lines:
+            lines.append([f"{shaped[1]} {shaped[2]}→{shaped[3]}" if shaped else part])
+        else:
+            lines[-1].append(part)
+    return [" · ".join(line) for line in lines]
+
+
+def rounded(values: object, digits: int = 4) -> list[float | None] | None:
+    """A curve with its numbers rounded, so a page carries hundreds of them; None stays."""
+    if not isinstance(values, list | tuple):
+        return None
+    return [round(v, digits) if isinstance(v, int | float) and math.isfinite(v) else None for v in values]  # fmt: skip
+
+
+def run_details(
+    trials: pd.DataFrame,
+    names: Mapping[str, str],
+    tags: Mapping[str, list[str]],
+) -> dict[str, dict[str, object]]:
+    """Per run, keyed by its `ref`, what a click on it in view 1 opens: who ran it under
+    which idea, the idea's question and expectation, what it scores and costs, its layers
+    (`layer_lines`), every param it was run with, and its curves epoch by epoch."""
+    what = what_of(trials, tags)
+    params = [c for c in trials.columns if c.startswith("p_")]
+    out: dict[str, dict[str, object]] = {}
+    for i, r in trials.iterrows():
+        losses = r.get("losses")
+        train, test = losses if isinstance(losses, list | tuple) and len(losses) == 2 else (None, None)  # fmt: skip
+        out[str(r.ref)] = {
+            "who": "the handed-out search" if is_teacher(r.student) else names.get(r.student, r.student),
+            "what": what[i],
+            "idea": word(r.get("idea")) if r.origin != "notebook" else "",
+            "expects": word(r.get("expects")) if r.origin != "notebook" else "",
+            "builds_on": word(r.get("builds_on")),
+            "costs": {
+                k: number(r.get(k))
+                for k in ("flops_per_image", "training_flops", "n_params", "n_train")
+                if math.isfinite(number(r.get(k)))
+            },
+            "layers": layer_lines(r.get("architecture")),
+            "config": {c[2:]: chip_value(r[c]) for c in params if is_set(r[c])},
+            "curve": rounded(r.get("curve")),
+            "train": rounded(train),
+            "test": rounded(test),
+        }  # fmt: skip
+    return out
+
+
 def cost_text(value: object) -> str:
     """A cost short: `6.4 M`, a dash when there is none."""
     x = number(value)
@@ -1186,7 +1248,7 @@ def front_view(
                     colour="student" if colour == "student" else f"_level_{colour}",
                     colour_label=axis_word(colour), order=order_of.get(colour),
                     looks=people if colour == "student" else None, names=names,
-                    label=label, detail=idea, facts=facts, baseline=baseline,
+                    label=label, detail=idea, facts=facts, key=trials.ref, baseline=baseline,
                     strips=part, strip_rows=lined,
                     people=people, context=rest, part_label=f"{axis_word(axis or '')} {s}",
                 )  # fmt: skip
@@ -1244,7 +1306,13 @@ def front_view(
         + "</div><div class='fig' id='front-fig'></div></div><aside class='who'><div class='who-list'>"
         + whos
         + "</div><div class='detail'><p class='muted' data-who=''>Click a student to light up "
-        "their runs and list their ideas.</p>" + details + "</div></aside></div>"
+        "their runs and list their ideas.</p>"
+        + details
+        + "</div></aside></div>"
+        + "<section class='run' id='front-run' aria-live='polite' hidden></section>"
+        + "<script type='application/json' id='front-runs'>"
+        + json.dumps(run_details(trials, names, tags)).replace("</", "<\\/")
+        + "</script>"
     )
     return out, figs
 
@@ -2344,6 +2412,27 @@ aside.who{display:flex;flex-direction:column;gap:10px;min-width:0}
 .tip-facts dd{margin:0;font-family:var(--mono)}
 .tip-xy{display:flex;flex-wrap:wrap;gap:4px 16px;border-top:1px solid var(--rule);padding-top:6px;font-size:12.5px;color:var(--muted)}
 .tip-xy b{font-family:var(--mono);color:var(--ink);font-weight:600}
+.tip-click{margin-top:5px;font-size:11.5px;color:var(--muted);font-style:italic}
+#front-fig .nsewdrag{cursor:pointer}
+.run{margin-top:18px;background:var(--card);border:1px solid var(--rule);border-left:6px solid var(--c,var(--ink));border-radius:12px;padding:14px 18px 16px;scroll-margin:12px}
+.run header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.run .tip-head{font-size:17px;flex-wrap:wrap}
+.run-what{font-weight:400;color:var(--muted);font-size:14.5px}
+.run-close{border:none;background:none;font-size:22px;line-height:1;color:var(--muted);cursor:pointer;padding:2px 6px}
+.run-costs{display:flex;flex-wrap:wrap;gap:4px 20px;margin:8px 0 12px;padding-bottom:10px;border-bottom:1px solid var(--rule);font-size:13px;color:var(--muted)}
+.run-costs b{font-family:var(--mono);color:var(--ink);font-weight:600;font-size:14px}
+.run-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:8px 32px;align-items:start}
+.run h4{margin:12px 0 5px;font-size:14px;font-weight:600}
+.run-words{display:grid;grid-template-columns:78px minmax(0,1fr);gap:5px 12px;margin:0;font-size:14px}
+.run-words dt{color:var(--muted);font-size:13px;padding-top:1px}
+.run-words dd{margin:0}
+.run-layers{margin:0;padding-left:22px;font:12.5px/1.6 var(--mono)}
+.run-config{display:flex;flex-wrap:wrap;gap:4px 14px;font:12px var(--mono)}
+.run-config i{font-style:normal;color:var(--muted)}
+.run-note{margin:5px 0 0;font-size:12.5px;color:var(--muted)}
+.run details{margin-top:10px}
+.run summary{cursor:pointer;color:var(--muted);font-size:13px}
+@media (max-width:900px){.run-body{grid-template-columns:1fr}}
 .who-list{display:flex;flex-direction:column;gap:2px}
 .who-list button{display:grid;grid-template-columns:18px 1fr auto;gap:8px;align-items:center;text-align:left;border:1px solid transparent;background:none;border-radius:6px;padding:4px 8px}
 .who-list button[aria-pressed=true]{background:var(--card);border-color:var(--rule)}
@@ -2429,7 +2518,8 @@ function card(d, div) {
   return `<div class='tip-head'>${icon(symbol, colour)}<span>${html(name)}</span></div>`
     + (idea ? `<div class='tip-idea'>${html(idea)}</div>` : '')
     + (lines ? `<dl class='tip-facts'>${lines}</dl>` : '')
-    + `<div class='tip-xy'><span>${html(y)} <b>${Number(score).toFixed(3)}</b></span><span>${html(x)} <b>${sci(cost)}</b></span></div>`;
+    + `<div class='tip-xy'><span>${html(y)} <b>${Number(score).toFixed(3)}</b></span><span>${html(x)} <b>${sci(cost)}</b></span></div>`
+    + (d[7] ? `<div class='tip-click'>click to open the whole run</div>` : '');
 }
 // above and left of the mouse, where the front has already been read, with room around the mouse
 function place(ev) {
@@ -2451,6 +2541,56 @@ function hook(div) {
     place(e.event);
   });
   div.on('plotly_unhover', () => { tip.hidden = true; });
+  div.on('plotly_click', e => {
+    const p = e.points.find(q => q.customdata && q.customdata[7]);
+    if (p) openRun(p.customdata, div);
+  });
+}
+// a click on a run of view 1 opens it whole under the picture
+const RUNS = JSON.parse(document.getElementById('front-runs')?.textContent || '{}');
+const COST_WORDS = {flops_per_image: 'FLOPs per image', training_flops: 'FLOPs of training', n_params: 'parameters', n_train: 'train rows'};
+function openRun(d, div) {
+  const [, , , colour, symbol, score, , key] = d;
+  const r = RUNS[key], box = $('#front-run');
+  if (!r || !box) return;
+  tip.hidden = true;
+  const metric = div.layout.yaxis.title.text || 'score';
+  const costs = Object.entries(r.costs).map(([k, v]) =>
+    `<span><b>${k === 'n_train' ? Math.round(v).toLocaleString('en') : sci(v)}</b> ${COST_WORDS[k] || html(k)}</span>`).join('');
+  const words = [['Asked', r.idea], ['Expected', r.expects], ['Builds on', r.builds_on]]
+    .filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${html(v)}</dd>`).join('');
+  const layers = r.layers.map(l => `<li>${html(l)}</li>`).join('');
+  const config = Object.entries(r.config).map(([k, v]) => `<span><i>${html(k)}</i> ${html(v)}</span>`).join('');
+  box.style.setProperty('--c', colour);
+  box.innerHTML = `<header><div class='tip-head'>${icon(symbol, colour)}<span>${html(r.who)}</span>`
+    + `<span class='run-what'>${html(r.what)}</span></div>`
+    + `<button type='button' class='run-close' aria-label='close'>×</button></header>`
+    + `<p class='run-costs'><span><b>${Number(score).toFixed(3)}</b> ${html(metric)}</span>${costs}</p>`
+    + `<div class='run-body'><div>`
+    + (words ? `<dl class='run-words'>${words}</dl>` : '')
+    + (layers ? `<h4>The layers its forward pass ran, in order</h4><ol class='run-layers'>${layers}</ol>`
+      + `<p class='run-note'>A layer that reads the input's width again (a skip, a router) runs beside the line, `
+      + `not after it; of a mixture of experts only the expert that ran shows.</p>` : '')
+    + `<details><summary>every param of the run · ${Object.keys(r.config).length}</summary><p class='run-config'>${config}</p></details>`
+    + `</div><div><h4>Its run, epoch by epoch</h4><div class='run-curves'></div></div></div>`;
+  box.hidden = false;
+  box.querySelector('.run-close').onclick = () => { box.hidden = true; };
+  const ep = a => (a || []).map((_, i) => i + 1);
+  const lines = [
+    ...(r.train ? [{x: ep(r.train), y: r.train, name: 'train loss', line: {color: '#8a8d86', width: 2}}] : []),
+    ...(r.test ? [{x: ep(r.test), y: r.test, name: 'test loss', line: {color: colour, width: 2, dash: 'dot'}}] : []),
+    ...(r.curve ? [{x: ep(r.curve), y: r.curve, name: metric, yaxis: 'y2', line: {color: colour, width: 2.5}}] : []),
+  ].map(t => ({...t, type: 'scatter', mode: 'lines', hovertemplate: `%{y:.3f}<extra>${t.name}</extra>`}));
+  const curves = box.querySelector('.run-curves');
+  if (!lines.length) { curves.innerHTML = "<p class='muted'>This run logged no curve.</p>"; }
+  else Plotly.react(curves, lines, {
+    height: 260, margin: {l: 54, r: 58, t: 8, b: 40}, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: {family: getComputedStyle(document.body).fontFamily, size: 12},
+    xaxis: {title: {text: 'epoch'}, gridcolor: '#e6e6e1'}, yaxis: {title: {text: 'loss'}, gridcolor: '#e6e6e1'},
+    yaxis2: {title: {text: metric}, overlaying: 'y', side: 'right', showgrid: false, tickformat: '.2f'},
+    legend: {orientation: 'h', y: 1.12, x: 0},
+  }, CFG);
+  box.scrollIntoView({behavior: 'smooth', block: 'nearest'});
 }
 function drawIn(view) {
   view.querySelectorAll('.fig[data-fig]').forEach(d => { if (d.dataset.drawn !== d.dataset.fig) draw(d, d.dataset.fig); });
