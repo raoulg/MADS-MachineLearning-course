@@ -398,6 +398,12 @@ the choices. The five views are the same every lesson and stand in this order:
    what its final changed against its parent or the handed-out design, its score, cost
    and parameters, and the `builds_on` line to copy into `study.py`.
 
+A sixth page stands beside the lessons, `artefacts/class-analysis/course/index.html`, behind
+the chip "over the lessons" in the row of chips of every page: per student the ideas of
+their own, the trials of their own studies (the ones the pruner stopped as a lighter part)
+and the minutes of training, a bar per lesson in that lesson's colour. The handed-out
+search is left out of every number.
+
 `class_analysis.py` reads the files from `main` exactly as `collect_runs.py` does, and
 `--demo` writes the page on made-up data of eight invented students. It shows what
 optuna-dashboard cannot: the class pooled, and a student, a role or a dataset as the thing
