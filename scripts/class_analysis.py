@@ -17,6 +17,12 @@ with the yardstick every comparison is read against in its header, and five view
     4 What a choice moved        a dot per search that tried a choice both ways
     5 Ideas to build on          a card per idea, with the line to copy into study.py
 
+Beside the lesson pages stands one over the lessons, `artefacts/class-analysis/course/index.html`,
+written on every run: per student the ideas of their own, the trials of their own
+studies (the ones the pruner stopped as a lighter part) and the minutes of training, a bar
+per lesson in that lesson's colour (`effort_of`, `course_page`). The handed-out search is
+left out of every number. The row of chips on every page links the lessons and this page.
+
 The pictures are the blocks of `hpo.page`, the same a student's page draws. What differs
 per lesson is its card (`CARDS`, `LessonCard`): the metric, the cost, the axes to colour
 by, the axis never pooled over, the size groups, the pairs of the grids and the lesson's
@@ -61,7 +67,7 @@ import plotly.graph_objects as go
 from plotly.offline import get_plotlyjs, get_plotlyjs_version
 
 from hpo.page import blocks
-from hpo.page.look import BLUE, HUES, MUTED, NOBODY, ORANGE, Look, looks
+from hpo.page.look import BLUE, HUES, MUTED, NOBODY, ORANGE, Look, lesson_colour, looks
 from hpo.page.look import style as look_style
 from hpo.page.read import LEAST, best_cell, cells, levels
 from hpo.page.read import is_number as is_number_axis
@@ -1858,18 +1864,40 @@ def class_summary(df: pd.DataFrame, ids: pd.DataFrame) -> str:
     return f"<p class='lede'>{text}</p>"
 
 
-def lesson_chips(lesson: int, lessons: Iterable[int]) -> str:
-    """Links to the class page of each lesson with runs, this one pressed."""
-    shown = sorted({lesson, *lessons})
+COURSE_CHIP = "over the lessons"
+
+
+def lesson_chips(lesson: int | None, lessons: Iterable[int]) -> str:
+    """The row of chips on every page of the class: a link to the class page of each
+    lesson with runs, and a last one to the page over the lessons (`course_page`). The
+    chip of the page itself is pressed: `lesson`, or None for the page over the
+    lessons."""
+    shown = sorted({*([lesson] if lesson is not None else []), *lessons})
+
+    def chip(text: str, href: str, here: bool) -> str:
+        if here:
+            return f"<span class='chip' aria-current='page'>{text}</span>"
+        return f"<a class='chip' href='{href}'>{text}</a>"
+
     return (
         "<nav class='chips lessons' aria-label='Lessons'>"
         + "".join(
-            f"<span class='chip' aria-current='page'>lesson {n}</span>"
-            if n == lesson
-            else f"<a class='chip' href='../lesson{n}/index.html'>lesson {n}</a>"
-            for n in shown
+            chip(f"lesson {n}", f"../lesson{n}/index.html", n == lesson) for n in shown
         )
+        + chip(COURSE_CHIP, "../course/index.html", lesson is None)
         + "</nav>"
+    )
+
+
+def page_open(title: str, chips: str, course: str, plotly: str) -> str:
+    """The head of a class page, up to and with the row of the title and its chips: the
+    same on a lesson's page and on the page over the lessons."""
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        f"<title>{esc(title)}</title><style>{font_faces()}{CSS}</style>{plotly_script(plotly)}</head><body>"
+        f"<header class='top'>{course_link(course)}<div class='title-row'><h1>{esc(title)}</h1>"
+        f"{chips}</div>"
     )
 
 
@@ -1921,13 +1949,7 @@ def build_page(
             )
             + "</nav>"
         )  # fmt: skip
-    head = (
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-        f"<title>{esc(title)}</title><style>{font_faces()}{CSS}</style>{plotly_script(plotly)}</head><body>"
-        f"<header class='top'>{course_link(course)}<div class='title-row'><h1>{esc(title)}</h1>"
-        f"{lesson_chips(lesson, lessons)}</div>"
-    )
+    head = page_open(title, lesson_chips(lesson, lessons), course, plotly)
     if df.empty:
         return (
             head + "</header><main><p class='lead'>No runs of lesson "
@@ -2010,6 +2032,128 @@ def build_page(
     )
 
 
+# ---- over the lessons: what each student put in -----------------------------------------
+
+EFFORT_COLUMNS = ["student", "lesson", "ideas", "finished", "pruned", "minutes"]
+
+
+def effort_of(
+    by: Mapping[int, Iterable[Submission]],
+    teacher: str | None = None,
+    logins: Iterable[str] = (),
+) -> pd.DataFrame:
+    """What each student put in, one row per student and lesson they have runs in: the
+    `ideas` of their own (the ideas they are the author of, by login in any case), the
+    trials of their own studies that `finished` and those the pruner stopped (`pruned`),
+    and the `minutes` their machine trained on their own studies. The handed-out search
+    is the class's, not the student's, and counts for none of them. `by` holds the
+    submissions per lesson; the `teacher` is no student."""
+    skip = (teacher or "").lower()
+    canon = {login.lower(): login for login in logins}
+    out = []
+    for lesson, subs in sorted(by.items()):
+        df = runs_frame(subs)
+        if df.empty:
+            continue
+        canon |= {s.lower(): s for s in df.student.unique()}
+        own = df[df.origin == "study"]
+        trials = own[own.role == "trial"]
+        named = own[(own.idea_name != "") & (own.idea_author != COURSE)]
+        authors = named.drop_duplicates("idea_name").idea_author
+        ideas_by = Counter(canon.get(a.lower(), a) for a in authors)
+        for student in sorted({*df.student, *ideas_by}):
+            if student.lower() == skip:
+                continue
+            of = trials.student == student
+            out.append(
+                {
+                    "student": student,
+                    "lesson": lesson,
+                    "ideas": ideas_by.get(student, 0),
+                    "finished": int((of & (trials.status == "COMPLETE")).sum()),
+                    "pruned": int((of & (trials.status == "PRUNED")).sum()),
+                    "minutes": float(
+                        own.train_seconds[own.student == student].fillna(0).sum()
+                    )
+                    / 60,
+                }
+            )
+    return pd.DataFrame(out, columns=EFFORT_COLUMNS)
+
+
+# key, title, the column drawn, the column of its lighter part
+EFFORT_FIGURES = (
+    ("ideas", "Ideas of their own", "ideas", None),
+    ("trials", "Trials run to the end", "finished", "pruned"),
+    ("minutes", "Minutes of training", "minutes", None),
+)
+
+
+def effort_figures(
+    effort: pd.DataFrame, people: Iterable[str], names: Mapping[str, str]
+) -> dict[str, go.Figure]:
+    """The three pictures of the page over the lessons: `blocks.effort` drawn for ideas,
+    trials and minutes."""
+    return {
+        key: blocks.effort(
+            effort,
+            title=title,
+            value=value,
+            light=light,
+            names=names,
+            people=list(people),
+        )
+        for key, title, value, light in EFFORT_FIGURES
+    }
+
+
+def effort_legend(lessons: Iterable[int]) -> str:
+    """One legend for the three pictures: a swatch per lesson in its hue, and what the
+    lighter part of a bar of trials is."""
+    items = "".join(
+        f"<span class='key'><i style='background:{lesson_colour(n)}'></i>lesson {n}</span>"
+        for n in sorted(lessons)
+    )
+    return (
+        f"<p class='legend'>{items}<span class='key'>lighter part of a bar of trials: "
+        "stopped early by the pruner</span></p>"
+    )
+
+
+def course_page(
+    effort: pd.DataFrame,
+    lessons: Iterable[int],
+    logins: Iterable[str] = (),
+    roster: Mapping[str, str] | None = None,
+    plotly: str = "inline",
+    course: str = "",
+) -> str:
+    """The page over the lessons: what each student put in, ideas, trials and minutes of
+    training, as three pictures with a row per student in the same order and a bar per
+    lesson. `effort` is `effort_of`; `logins` are the course's, so a student on the
+    roster without runs keeps a row; `lessons` are the lessons whose class page the row
+    of chips links. The head and the row of chips are those of a lesson's page."""
+    people = list(dict.fromkeys([*logins, *effort.student]))
+    names = display_names(people, roster or {})
+    head = page_open("Over the lessons", lesson_chips(None, lessons), course, plotly)
+    lead = (
+        "<p class='lead'>What each student put in, lesson by lesson: the ideas they wrote, the "
+        "trials of their own studies and the minutes their machine trained on them. The "
+        "handed-out search is left out of every number.</p>"
+    )
+    if effort.empty:
+        none = "<p class='lead'>No runs were handed in yet.</p>"
+        return head + f"</header><main>{lead}{none}</main></body></html>"
+    figs = effort_figures(effort, people, names)
+    grid = "".join(f"<div class='fig' data-fig='{k}'></div>" for k in figs)
+    return (
+        head + f"</header><main><section class='view' id='view-effort'>{lead}"
+        f"{effort_legend(effort.lesson.unique())}<div class='effort-grid'>{grid}</div></section></main>"
+        f"<script type='application/json' id='figs'>{figures_json(figs)}</script>"
+        f"<script>{SCRIPT}</script></body></html>"
+    )
+
+
 CSS = """
 :root{--paper:#f2f3ef;--ink:#111;--muted:#5a544d;--rule:#d6d9d1;--surface:#e8eae3;--card:#fafaf7;
   --blue:#1d5a73;--blue-wash:#c9dde4;--orange:#c43a14;--orange-wash:#f3cdbf;
@@ -2073,7 +2217,11 @@ article.idea .found b{font-size:16px;font-weight:400}
 article.idea code.build{background:var(--surface);border-radius:4px;padding:3px 7px;align-self:flex-start;user-select:all}
 .changed{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 footer{max-width:1500px;margin:0 auto;padding:0 22px 30px;font-size:14px;color:var(--muted)}
-@media (max-width:900px){.front-wrap{grid-template-columns:1fr}}
+.effort-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:0 0 6px}
+.legend .key{display:inline-flex;align-items:center;gap:6px}
+.legend .key i{display:inline-block;width:14px;height:14px;border-radius:3px}
+@media (max-width:900px){.front-wrap,.effort-grid{grid-template-columns:1fr}}
 """
 
 SCRIPT = r"""
@@ -2365,6 +2513,7 @@ def main() -> None:
         subs = demo_submissions(args.lesson)
         source, elsewhere, teacher = "made-up data of a class", {}, DEMO_TEACHER
         course_subs: list[Submission] = subs
+        in_course = {args.lesson: subs}
         lessons: list[int] = []
     else:
         repo = args.runs_repo.resolve()
@@ -2376,6 +2525,7 @@ def main() -> None:
         others = [s for n, ss in by.items() if n != args.lesson for s in ss]
         elsewhere = ideas_elsewhere(others, args.lesson)
         course_subs = [s for ss in by.values() for s in ss]
+        in_course = by
         lessons = sorted(by)
         owner = class_repository(repo)
         teacher = owner[0] if owner else None
@@ -2418,6 +2568,13 @@ def main() -> None:
         (out if m == metric else folder / metric_file(m, family)).write_text(
             page, encoding="utf-8"
         )
+    effort = effort_of(in_course, teacher, logins)
+    over = folder.parent / "course" / "index.html"
+    over.parent.mkdir(parents=True, exist_ok=True)
+    over.write_text(
+        course_page(effort, built, logins, roster, args.plotly, args.course_link),
+        encoding="utf-8",
+    )
     if subs:
         who = people(as_teacher(df, teacher).student)
         trials, studies = (
@@ -2430,6 +2587,7 @@ def main() -> None:
     else:
         print(f"no runs of lesson {args.lesson} yet")
     print(f"page: {out}")
+    print(f"page over the lessons: {over}")
     if args.open:
         webbrowser.open(out.as_uri())
 

@@ -1260,3 +1260,204 @@ def test_a_block_replaced_by_a_no_op_is_caught(block, monkeypatch):
     drawn = what_is_drawn(drawn_page())
     assert not drawn[block]
     assert all(v for k, v in drawn.items() if k != block)
+
+
+# ---- over the lessons: what each student put in -------------------------------------------
+
+LESSON1_IDEA = idea_attrs("student-a", "does depth still help", [ROOT["idea_name"]])
+LESSON2_IDEA = idea_attrs("student-b", "does a gate help", [ROOT["idea_name"]])
+HANDED_OUT = idea_attrs("course", "the handed-out search")
+
+
+def trial(student, lesson, experiment, status="COMPLETE", seconds=60.0, idea=None):
+    """One trial of `experiment`, taking `seconds` to train."""
+    s = sub(
+        student, experiment, "trial", "trial", 0.8, lesson=lesson, train_seconds=seconds
+    )
+    s = s.model_copy(update={"run": s.run.model_copy(update={"status": status})})
+    return with_idea(s, idea) if idea else s
+
+
+def effort_class():
+    """Lesson 1: `Student-A` ran three trials and one the pruner stopped in a study of
+    their own (the idea is written under the login in lower case), and five trials of the
+    handed-out search, each ten times as long; `student-b` ran only the handed-out search;
+    the teacher ran a study. Lesson 2: `student-b` has a study of their own, `Student-A`
+    has no runs."""
+    study_a = "lesson1-study-a-depth"
+    teacher_idea = idea_attrs("tutor", "the teacher's idea")
+    return {
+        1: [
+            *[trial("Student-A", 1, study_a, idea=LESSON1_IDEA) for _ in range(3)],
+            trial("Student-A", 1, study_a, "PRUNED", 30.0, idea=LESSON1_IDEA),
+            *[trial("Student-A", 1, "lesson1-notebook", seconds=600.0, idea=HANDED_OUT) for _ in range(5)],
+            *[trial("student-b", 1, "lesson1-notebook", seconds=600.0, idea=HANDED_OUT) for _ in range(5)],
+            *[trial("tutor", 1, "lesson1-study-t-x", idea=teacher_idea) for _ in range(4)],
+        ],
+        2: [
+            *[trial("student-b", 2, "lesson2-study-b-gate", seconds=120.0, idea=LESSON2_IDEA) for _ in range(2)],
+            *[trial("student-b", 2, "lesson2-notebook", seconds=900.0, idea=HANDED_OUT) for _ in range(3)],
+        ],
+    }  # fmt: skip
+
+
+def effort_row(effort, student, lesson):
+    [row] = effort[(effort.student == student) & (effort.lesson == lesson)].itertuples()
+    return row
+
+
+def effort_page(**kwargs):
+    effort = class_analysis.effort_of(effort_class(), "tutor")
+    return class_analysis.course_page(effort, [1, 2], plotly="cdn", **kwargs)
+
+
+def chips_of(page):
+    found = re.search(r"<nav class='chips lessons'.*?</nav>", page, re.DOTALL)
+    assert found is not None
+    return found.group(0)
+
+
+def test_the_handed_out_search_counts_for_no_one_and_own_studies_do():
+    effort = class_analysis.effort_of(effort_class(), "tutor")
+    mine = effort_row(effort, "Student-A", 1)
+    assert (mine.ideas, mine.finished, mine.pruned) == (1, 3, 1)
+    assert mine.minutes == pytest.approx(3.5)  # 3 x 60 s and 30 s, not the 5 x 600 s
+    nothing = effort_row(effort, "student-b", 1)  # ran the handed-out search only
+    assert (nothing.ideas, nothing.finished, nothing.pruned, nothing.minutes) == (
+        0,
+        0,
+        0,
+        0,
+    )
+
+
+def test_an_idea_is_counted_for_its_author_whatever_the_case_of_the_login():
+    effort = class_analysis.effort_of(effort_class(), "tutor")
+    assert effort_row(effort, "Student-A", 1).ideas == 1
+    assert effort_row(effort, "student-b", 2).ideas == 1
+    assert effort.ideas.sum() == 2  # the handed-out idea is nobody's
+
+
+def test_the_teacher_has_no_row_and_no_number():
+    effort = class_analysis.effort_of(effort_class(), "tutor")
+    assert "tutor" not in set(effort.student)
+    assert "tutor" not in effort_page()
+
+
+def test_a_student_without_runs_in_a_lesson_has_no_bar_there_and_keeps_the_picture_row():
+    effort = class_analysis.effort_of(effort_class(), "tutor")
+    assert effort[(effort.student == "Student-A") & (effort.lesson == 2)].empty
+    ideas = figures(effort_page())["ideas"]
+    lesson2 = next(t for t in ideas["data"] if t["name"] == "lesson 2")
+    assert dict(zip(lesson2["y"], lesson2["x"], strict=True))["Student-A"] is None
+    assert "Student-A" in ideas["layout"]["yaxis"]["tickvals"]
+
+
+def test_a_student_of_the_roster_without_any_run_keeps_a_row_with_a_zero():
+    page = effort_page(
+        logins=["Student-A", "student-b", "student-z"], roster={"student-z": "Zed"}
+    )
+    figs = figures(page)
+    for fig in figs.values():
+        assert "Zed" in fig["layout"]["yaxis"]["ticktext"]
+    text = figs["ideas"]["data"][-1]
+    assert dict(zip(text["y"], text["text"], strict=True))["student-z"] == "0"
+
+
+def test_the_three_pictures_have_the_same_rows_in_alphabetical_order_by_shown_name():
+    roster = {"Student-A": "Zoe", "student-b": "Ann", "student-z": "Mia"}
+    figs = figures(
+        effort_page(logins=["Student-A", "student-b", "student-z"], roster=roster)
+    )
+    assert set(figs) == {"ideas", "trials", "minutes"}
+    for fig in figs.values():
+        assert fig["layout"]["yaxis"]["ticktext"] == ["Ann", "Mia", "Zoe"]
+        assert fig["layout"]["yaxis"]["categoryarray"] == [
+            "Student-A",
+            "student-z",
+            "student-b",
+        ]
+
+
+def bar_names(fig):
+    return [t["name"] for t in fig["data"] if t["type"] == "bar"]
+
+
+def test_the_trials_picture_has_the_pruned_part_lighter_and_the_other_two_have_none():
+    figs = figures(effort_page())
+    assert bar_names(figs["trials"]) == ["lesson 1", "lesson 1 (stopped early)", "lesson 2", "lesson 2 (stopped early)"]  # fmt: skip
+    assert (
+        bar_names(figs["ideas"])
+        == bar_names(figs["minutes"])
+        == ["lesson 1", "lesson 2"]
+    )
+    colours = {
+        t["name"]: t["marker"]["color"]
+        for t in figs["trials"]["data"]
+        if t["type"] == "bar"
+    }
+    assert colours["lesson 1"] != colours["lesson 1 (stopped early)"]
+    assert colours["lesson 1"] != colours["lesson 2"]
+
+
+def test_a_lesson_has_the_same_hue_in_the_three_pictures_and_one_legend():
+    page = effort_page()
+    figs = figures(page)
+    hue = {
+        k: {
+            t["name"]: t["marker"]["color"]
+            for t in f["data"]
+            if t["type"] == "bar" and "early" not in t["name"]
+        }
+        for k, f in figs.items()
+    }
+    assert hue["ideas"] == hue["trials"] == hue["minutes"]
+    assert all(not t.get("showlegend", True) for f in figs.values() for t in f["data"])
+    assert page.count("class='legend'") == 1
+
+
+def test_the_lead_says_what_is_counted_and_that_the_handed_out_search_is_left_out():
+    page = effort_page()
+    assert "handed-out search is left out" in page
+    assert "ideas" in page and "trials" in page and "minutes" in page
+
+
+def test_a_course_without_runs_says_so():
+    page = class_analysis.course_page(class_analysis.effort_of({}, None), [])
+    assert "No runs were handed in yet." in page
+
+
+def test_every_lesson_page_links_the_page_over_the_lessons_as_its_last_chip():
+    page = class_analysis.build_page(
+        class_analysis.runs_frame(effort_class()[1]), 1, lessons=[1, 2]
+    )
+    chips = chips_of(page)
+    assert re.findall(r"href='([^']+)'", chips) == [
+        "../lesson2/index.html",
+        "../course/index.html",
+    ]
+    assert chips.endswith("over the lessons</a></nav>")
+    assert "aria-current='page'>lesson 1<" in chips
+
+
+def test_the_page_over_the_lessons_has_the_same_chips_with_itself_as_the_current_one():
+    page = effort_page()
+    chips = chips_of(page)
+    assert re.findall(r"href='([^']+)'", chips) == [
+        "../lesson1/index.html",
+        "../lesson2/index.html",
+    ]
+    assert "aria-current='page'>over the lessons<" in chips
+    assert "<title>Over the lessons</title>" in page
+
+
+def test_the_effort_block_replaced_by_a_no_op_is_caught(monkeypatch):
+    assert {
+        k: bool(f["data"]) for k, f in figures(effort_page()).items()
+    } == dict.fromkeys(("ideas", "trials", "minutes"), True)
+    monkeypatch.setattr(
+        class_analysis.blocks, "effort", lambda *a, **k: class_analysis.go.Figure()
+    )
+    assert {
+        k: bool(f["data"]) for k, f in figures(effort_page()).items()
+    } == dict.fromkeys(("ideas", "trials", "minutes"), False)
