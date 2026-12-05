@@ -354,7 +354,7 @@ to `main`:
   them with `--actor <author of the pull request>`. Every changed path must be a valid
   `lesson<N>/<author>/<run_id>.json`, a regular file, with the author spelled exactly as
   their login; no run, by id or by content, may sit in another student's directory; and
-  a pull request changes at most 200 files. A failure is posted as one comment on the
+  a pull request changes at most 1000 files. A failure is posted as one comment on the
   pull request and fails the check; a pass is squash-merged, unless `AUTO_MERGE` is
   `false`.
 - **A push to `main`** (your own) is validated as a set of changed files under
@@ -436,7 +436,7 @@ this, what was the idea, what did you learn when it disappointed.
   `collect_runs.py` imports both; nothing else breaks.
 - **A file the check accepts can still be one Optuna refuses.** `collect_runs.py` skips
   such a run with one line and imports the rest.
-- **There is no cap on what one student submits over time**, beyond 200 files and 2 MB
+- **There is no cap on what one student submits over time**, beyond 1000 files and 2 MB
   per file in one pull request.
 
 ## Why not a tracking server

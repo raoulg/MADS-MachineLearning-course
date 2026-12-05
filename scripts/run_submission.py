@@ -58,7 +58,7 @@ MAX_FILE_BYTES = 2_000_000
 MAX_ARTIFACT_BYTES = 256_000
 # One user attr, measured as JSON: large enough for the confusion of 321 classes.
 MAX_ATTR_BYTES = 1_000_000
-MAX_CHANGED_FILES = 200
+MAX_CHANGED_FILES = 1000
 ARTIFACT_SUFFIXES = (".json", ".txt", ".md", ".yaml", ".yml", ".py")
 # Every pattern is used with fullmatch, so a trailing newline never slips through.
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", re.ASCII)  # GitHub's login rule

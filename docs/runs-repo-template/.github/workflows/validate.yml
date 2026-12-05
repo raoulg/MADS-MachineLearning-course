@@ -111,7 +111,7 @@ jobs:
           # than the validator accepts is not laid out: the validator refuses it by count.
           entries=$(( $(tr -cd '\0' < ../status.z | wc -c) / 2 ))
           lay_out=true
-          [ "$entries" -le 200 ] || lay_out=false
+          [ "$entries" -le 1000 ] || lay_out=false
 
           # base/ becomes main as it would be after the merge, so the validator also
           # sees the runs other students submitted. Only paths of the submission shape
@@ -181,7 +181,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      issues: write
+      # the comment goes on a pull request, so it needs write access to pull requests
+      pull-requests: write
     steps:
       - name: Post the problems on the pull request
         env:

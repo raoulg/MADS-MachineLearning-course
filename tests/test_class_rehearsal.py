@@ -346,13 +346,13 @@ def test_a_submitted_path_of_this_machine_is_found():
 def test_a_study_planned_over_the_check_s_file_limit_is_warned_about():
     seconds, repeats = 3.25, 3
     short = rehearsal.run_files(1, seconds, repeats)
-    long = rehearsal.run_files(15, seconds, repeats)
+    long = rehearsal.run_files(60, seconds, repeats)
     assert short < MAX_CHANGED_FILES < long
     assert rehearsal.file_warnings(rehearsal.PLAN, short, 128) == {}
     warned = rehearsal.file_warnings(rehearsal.PLAN, long, 128)
     assert sorted(warned) == ["a1", "b1", "b2", "c1", "c2", "d1"]
     assert str(MAX_CHANGED_FILES) in warned["a1"]
-    assert list(rehearsal.file_warnings(rehearsal.PLAN, short, 500)) == ["h0"]
+    assert list(rehearsal.file_warnings(rehearsal.PLAN, short, 1500)) == ["h0"]
 
 
 def test_a_step_output_is_read_as_github_writes_it(tmp_path):
