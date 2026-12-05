@@ -1,0 +1,574 @@
+"""The blocks: each draws one picture of a frame of runs and returns it as a plotly
+figure with the title its caller sets. A block reads no file and knows no lesson: what
+a lesson or a student wants drawn comes in as columns and arguments.
+
+    front     the score against the cost of every run, the cheapest way to each score
+    curves    the median train and test loss per epoch, a panel per size of the model
+    grid      two axes crossed: the median score per cell, a cell nobody tried hatched
+    contrast  what switching one choice moved, a dot per search that tried it both ways
+    chain     a line of ideas, each built on the one before it, with their scores
+    space     the runs of one search in parallel coordinates
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+from hpo.page.look import (
+    BLUE,
+    BLUE_WASH,
+    HUES,
+    INK,
+    MONO,
+    MUTED,
+    NOBODY,
+    ORANGE,
+    PAPER,
+    RULE,
+    SURFACE,
+    Look,
+    empty,
+    plain,
+    shade,
+    style,
+)
+from hpo.page.read import (
+    LEAST,
+    MIN_CURVES,
+    best_cell,
+    cells,
+    is_number,
+    levels,
+    median_curve,
+    moved,
+    pareto,
+)
+
+MAX_LABELS = 6  # models of the front that carry a label
+BIN = 0.34  # decades of cost in one step of a group's median line
+
+
+def _records(table: pd.DataFrame) -> list[Any]:
+    """The rows of `table`, each with its columns as attributes."""
+    return [SimpleNamespace(**r) for r in table.to_dict("records")]
+
+
+def _name(names: Mapping[str, str] | None, value: object) -> str:
+    return (names or {}).get(str(value), str(value))
+
+
+def _score_range(scores: pd.Series) -> tuple[float, float]:
+    """The lowest score a picture of many runs shows (the third percentile: a few runs
+    that learned nothing get no room) and the highest."""
+    ys = scores.sort_values().to_numpy()
+    return float(ys[int(0.03 * (len(ys) - 1))]), float(ys[-1])
+
+
+def front(
+    runs: pd.DataFrame,
+    *,
+    title: str,
+    cost: str,
+    cost_label: str,
+    score: str = "score",
+    score_label: str = "score",
+    colour: str = "student",
+    colour_label: str = "",
+    looks: Mapping[str, Look] | None = None,
+    names: Mapping[str, str] | None = None,
+    label: pd.Series | None = None,
+    detail: pd.Series | None = None,
+    baseline: tuple[float, float] | None = None,
+    strips: pd.DataFrame | None = None,
+    height: int = 560,
+) -> go.Figure:
+    """Every run as its `score` against its `cost` (log), and the cheapest way to each
+    score as a black step line.
+
+    With `looks`, a run is coloured and shaped by who ran it (`colour` holds the login),
+    one trace per person whose `meta` is the login, named by `names`; `strips`, a frame
+    of runs of the same people, adds a row per person under the picture with a tick at
+    the cost of each of those runs. Without `looks`, a run is coloured by its level of
+    `colour` (`levels`), named `colour_label` in the legend, and a thick line per level
+    runs through the median score of its runs at each step of cost. `label` names a run; the best models of the front
+    carry their name. `detail` is a line more about a run, shown when it is pointed at.
+    `baseline` (score, spread) is a band, or a line of text when it lies under the
+    scores drawn."""
+    pts = runs[(pd.to_numeric(runs[cost], errors="coerce") > 0) & runs[score].notna()]
+    if pts.empty:
+        return empty(title, f"no run with a known {cost_label} and {score_label}")
+    fig = go.Figure()
+    text = (
+        label.reindex(pts.index).fillna("").map(plain)
+        if label is not None
+        else pd.Series("", index=pts.index)
+    )
+    more = (
+        detail.reindex(pts.index).fillna("").map(plain)
+        if detail is not None
+        else pd.Series("", index=pts.index)
+    )
+    hover = [
+        "<br>".join(p for p in (t, m, f"{s:.3f} at {c:.3g}") if p)
+        for t, m, s, c in zip(text, more, pts[score], pts[cost], strict=True)
+    ]
+    pts = pts.assign(_hover=hover)
+    rows: list[str] = []
+    if looks is not None:
+        present = list(dict.fromkeys(pts[colour].astype(str)))
+        order = [p for p in looks if p in present] + sorted(
+            p for p in present if p not in looks
+        )
+        for who in order:
+            mine = pts[pts[colour].astype(str) == who]
+            look = looks.get(who, NOBODY)
+            fig.add_scatter(
+                x=mine[cost], y=mine[score], mode="markers", name=plain(_name(names, who)),
+                meta=who, showlegend=False, hovertext=mine._hover, hoverinfo="text",
+                marker={"color": look.colour, "symbol": look.symbol, "size": 7, "opacity": 0.62,
+                        "line": {"width": 0.5, "color": "#ffffff"}},
+            )  # fmt: skip
+        if strips is not None:
+            rows = [p for p in order if p in looks]
+    else:
+        named, order = levels(pts[colour])
+        pts = pts.assign(_level=named)
+        for k, value in enumerate(order):
+            mine = pts[pts._level == value]
+            if mine.empty:
+                continue
+            hue = HUES[k % len(HUES)]
+            group = f"{colour_label or colour} {value}"
+            fig.add_scatter(
+                x=mine[cost], y=mine[score], mode="markers", name=plain(group), legendgroup=group,
+                meta=value, hovertext=mine._hover, hoverinfo="text",
+                marker={"color": hue, "size": 6.5, "opacity": 0.42},
+            )  # fmt: skip
+            step = np.round(np.log10(mine[cost].astype(float)) / BIN)
+            by = mine.groupby(step)
+            mids = by[score].median()[by.size() >= LEAST]
+            if len(mids) > 1:
+                at = 10 ** by[cost].apply(
+                    lambda c: np.median(np.log10(c.astype(float)))
+                )
+                fig.add_scatter(
+                    x=at[mids.index], y=mids, mode="lines+markers", legendgroup=group,
+                    showlegend=False, line={"color": hue, "width": 3}, marker={"size": 7, "color": hue},
+                    hovertemplate=f"median of {plain(group)}: %{{y:.3f}}<extra></extra>",
+                )  # fmt: skip
+    best = pareto(pts, cost, score)
+    fig.add_scatter(
+        x=best[cost], y=best[score], mode="lines+markers", name="the cheapest way to each score",
+        line={"shape": "hv", "color": INK, "width": 1.6}, marker={"size": 6, "color": INK},
+        hovertext=best._hover, hoverinfo="text", showlegend=looks is None,
+    )  # fmt: skip
+    lo, hi = _score_range(pts[score])
+    gap = 0.04 * (hi - lo or 1)
+    notes: list[dict] = []
+    seen: set[str] = set()
+    last = math.inf
+    for i in reversed(best.index):
+        name = text.get(i, "")
+        if not name or name in seen or len(seen) >= MAX_LABELS:
+            continue
+        y = float(best.loc[i, score])
+        if last - y < gap:
+            continue
+        seen.add(name)
+        last = y
+        notes.append({
+            "x": math.log10(float(best.loc[i, cost])), "y": y, "text": name, "showarrow": True,
+            "arrowhead": 0, "arrowwidth": 1, "arrowcolor": INK, "ax": -14, "ay": -16,
+            "xanchor": "right", "font": {"size": 13, "color": INK}, "bgcolor": "rgba(242,243,239,.85)",
+        })  # fmt: skip
+    strip_px = 24 * len(rows) + 30 if rows else 0  # a row per person under the picture
+    height += strip_px
+    split = strip_px / (height - 106) if rows else 0.0
+    shapes: list[dict] = []
+    y0 = lo
+    if baseline is not None:
+        center, spread = baseline
+        if center < lo - 0.03:
+            notes.append({
+                "xref": "paper", "yref": "paper", "x": 1, "xanchor": "right", "y": split + 0.01,
+                "yanchor": "bottom", "showarrow": False, "font": {"size": 12.5, "color": BLUE},
+                "text": f"the handed-out baseline scores {center:.3f} ± {spread:.3f}, under this axis",
+            })  # fmt: skip
+        else:
+            y0 = min(lo, center - spread - 0.008)
+            shapes += [
+                {"type": "rect", "xref": "paper", "x0": 0, "x1": 1, "yref": "y", "y0": center - spread,
+                 "y1": center + spread, "fillcolor": BLUE, "opacity": 0.18, "line": {"width": 0}},
+                {"type": "line", "xref": "paper", "x0": 0, "x1": 1, "yref": "y", "y0": center,
+                 "y1": center, "line": {"color": BLUE, "width": 1.2, "dash": "dot"}},
+            ]  # fmt: skip
+            notes.append({
+                "xref": "paper", "x": 1, "xanchor": "right", "y": center, "yanchor": "bottom",
+                "text": f"the handed-out baseline {center:.3f} ± {spread:.3f}", "showarrow": False,
+                "font": {"size": 12, "color": BLUE},
+            })  # fmt: skip
+    if rows and strips is not None:
+        has = strips[pd.to_numeric(strips[cost], errors="coerce") > 0]
+        for k, who in enumerate(rows):
+            mine = has[has[colour].astype(str) == who]
+            look = looks.get(who, NOBODY) if looks else NOBODY
+            fig.add_scatter(
+                x=mine[cost], y=[k] * len(mine), yaxis="y2", mode="markers",
+                meta=who, showlegend=False, hoverinfo="skip",
+                marker={"symbol": "line-ns-open", "size": 11, "color": look.colour, "opacity": 0.7,
+                        "line": {"width": 1.3}},
+            )  # fmt: skip
+    style(
+        fig, height, title, margin={"l": 110 if rows else 70, "r": 16, "t": 56, "b": 50}
+    )
+    fig.update_layout(
+        shapes=shapes,
+        annotations=notes,
+        hovermode="closest",
+        xaxis={
+            "type": "log",
+            "title": {"text": plain(cost_label)},
+            "exponentformat": "SI",
+            "dtick": 1,
+            "anchor": "y2" if rows else "y",
+        },
+        yaxis={
+            "domain": [split, 1],
+            "title": {"text": plain(score_label)},
+            "range": [y0 - 0.04 * (hi - y0), hi + 0.09 * (hi - y0)],
+        },
+    )
+    if rows:
+        fig.update_layout(
+            yaxis2={
+                "domain": [0, split - 0.06],
+                "tickvals": list(range(len(rows))),
+                "ticktext": [plain(_name(names, w)) for w in rows],
+                "range": [len(rows) - 0.5, -0.5],
+                "zeroline": False,
+                "fixedrange": True,
+                "tickfont": {"size": 12},
+                "showline": False,
+                "gridcolor": "#e3e5de",
+            }
+        )
+    return fig
+
+
+def curves(
+    runs: pd.DataFrame,
+    *,
+    title: str,
+    groups: Sequence[tuple[float, float, str]],
+    size: str = "n_params",
+    losses: str = "losses",
+    least: int = MIN_CURVES,
+    height: int = 430,
+) -> go.Figure:
+    """The median test loss (solid) and train loss (dashed) after every epoch, one panel
+    per group of `groups` (from, up to, its name) of the runs' `size`, with the number
+    of runs in its title; each line named at its end. `losses` holds a run's (train,
+    test) loss per epoch; an epoch that fewer than `least` runs reach is not drawn."""
+    has = runs[runs[losses].map(lambda v: isinstance(v, list | tuple) and len(v) == 2)]
+    if has.empty or not groups:
+        return empty(title, "no run logged its train and test loss")
+    sizes = pd.to_numeric(has[size], errors="coerce")
+    parts = [has[(sizes >= lo) & (sizes < hi)] for lo, hi, _ in groups]
+    fig = make_subplots(
+        rows=1, cols=len(groups), shared_yaxes=True, horizontal_spacing=0.04,
+        subplot_titles=[plain(f"{w} · {len(p)} runs") for (_, _, w), p in zip(groups, parts, strict=True)],
+    )  # fmt: skip
+    for k, part in enumerate(parts):
+        test = median_curve([list(v[1]) for v in part[losses]], least)
+        train = median_curve([list(v[0]) for v in part[losses]], least)
+        ref = "" if k == 0 else str(k + 1)
+        if not test:
+            fig.add_annotation(
+                x=0.5, y=0.5, xref=f"x{ref} domain", yref=f"y{ref} domain", showarrow=False,
+                text=f"fewer than {least} curves", font={"size": 13, "color": MUTED},
+            )  # fmt: skip
+            continue
+        for name, values, dash, width in (("test", test, "solid", 2.8), ("train", train, "dash", 1.6)):  # fmt: skip
+            epochs = list(range(1, len(values) + 1))
+            fig.add_scatter(
+                x=epochs, y=values, mode="lines", name=name, showlegend=False,
+                line={"color": HUES[0], "width": width, "dash": dash}, row=1, col=k + 1,
+                hovertemplate=f"epoch %{{x}}: {name} loss %{{y:.3f}}<extra></extra>",
+            )  # fmt: skip
+            fig.add_annotation(
+                x=epochs[-1], y=values[-1], xref=f"x{ref}", yref=f"y{ref}", xanchor="right",
+                yanchor="bottom", yshift=4, showarrow=False, text=name,
+                font={"size": 13, "color": HUES[0]},
+            )  # fmt: skip
+        fig.update_xaxes(title_text="epoch", row=1, col=k + 1)
+    fig.update_yaxes(title_text="loss", rangemode="tozero", row=1, col=1)
+    return style(fig, height, title, margin={"l": 64, "r": 16, "t": 84, "b": 50})
+
+
+def grid(
+    runs: pd.DataFrame,
+    rows: str,
+    cols: str,
+    *,
+    title: str,
+    order: Mapping[str, list[str]],
+    row_label: str,
+    col_label: str,
+    score: str = "score",
+    who: str = "student",
+    baseline: float | None = None,
+    scale: float = 100,
+    least: int = LEAST,
+) -> go.Figure:
+    """Two axes crossed: a cell per level of `rows` and of `cols` (columns of levels, in
+    `order`), its median `score` (in points above `baseline` where there is one: times
+    `scale`) with its number of runs and of people. The darker a cell, the better; the
+    best cell has an orange frame. A cell of fewer than `least` runs is grey with its
+    count, a cell nobody tried is hatched."""
+    ys, xs = list(order[rows]), list(order[cols])
+    if not ys or not xs:
+        return empty(title, "no run has both axes")
+    table = cells(runs, rows, cols, {rows: ys, cols: xs}, score, who)
+    value = (
+        table["median"] if baseline is None else scale * (table["median"] - baseline)
+    )
+    table = table.assign(
+        value=value, r=table.row.map(ys.index), c=table.col.map(xs.index)
+    )
+    read = table[table.n >= least]
+    lo, hi = (read.value.min(), read.value.max()) if len(read) else (0.0, 1.0)
+    z = np.full((len(ys), len(xs)), np.nan)
+    few = np.full((len(ys), len(xs)), np.nan)
+    for r in _records(table):
+        if r.n >= least:
+            z[r.r, r.c] = r.value
+        elif r.n > 0:
+            few[r.r, r.c] = 1
+    fig = go.Figure()
+    fig.add_heatmap(
+        z=few, x=list(range(len(xs))), y=list(range(len(ys))), showscale=False, xgap=3, ygap=3,
+        colorscale=[[0, SURFACE], [1, SURFACE]], hoverinfo="skip",
+    )  # fmt: skip
+    fig.add_heatmap(
+        z=z, x=list(range(len(xs))), y=list(range(len(ys))), showscale=False, xgap=3, ygap=3,
+        zmin=lo, zmax=hi if hi > lo else lo + 1e-9,
+        colorscale=[[0, shade(0)], [0.5, shade(0.5)], [1, shade(1)]], hoverinfo="skip",
+    )  # fmt: skip
+    hatch_x: list[float | None] = []
+    hatch_y: list[float | None] = []
+    words, colours, hover = [], [], []
+    number = (lambda v: f"{v:+.1f}".replace("-", "−")) if baseline is not None else (lambda v: f"{v:.3f}")  # fmt: skip
+    for r in _records(table):
+        if r.n == 0:
+            d = 0.47
+            hatch_x += [r.c - d, r.c + d, r.c + d, r.c - d, r.c - d, None]
+            hatch_y += [r.r - d, r.r - d, r.r + d, r.r + d, r.r - d, None]
+            words.append("not tried")
+            colours.append(MUTED)
+            hover.append(f"{plain(r.row)} × {plain(r.col)}: nobody tried it")
+            continue
+        people = f" · {r.people} {'person' if r.people == 1 else 'people'}"
+        if r.n < least:
+            words.append(f"n {r.n}")
+            colours.append(MUTED)
+        else:
+            t = (r.value - lo) / (hi - lo) if hi > lo else 1.0
+            words.append(f"<b>{number(r.value)}</b><br><span style='font-size:10.5px'>n {r.n}{people}</span>")  # fmt: skip
+            colours.append("#ffffff" if t > 0.55 else INK)
+        hover.append(
+            f"{plain(r.row)} × {plain(r.col)}: median {r.median:.3f} of {r.n} runs{people}"
+        )
+    if hatch_x:
+        fig.add_scatter(
+            x=hatch_x, y=hatch_y, mode="lines", fill="toself", hoverinfo="skip", showlegend=False,
+            line={"width": 0}, fillcolor=PAPER,
+            fillpattern={"shape": "/", "fgcolor": RULE, "bgcolor": PAPER, "size": 8, "solidity": 0.35},
+        )  # fmt: skip
+    fig.add_scatter(
+        x=table.c, y=table.r, mode="text", text=words, showlegend=False, hovertext=hover,
+        hoverinfo="text", textfont={"family": MONO, "size": 12.5, "color": colours},
+    )  # fmt: skip
+    found = best_cell(table, least)
+    if found is not None:
+        r, c = ys.index(found[0]), xs.index(found[1])
+        fig.add_shape(
+            type="rect", x0=c - 0.47, x1=c + 0.47, y0=r - 0.47, y1=r + 0.47,
+            line={"color": ORANGE, "width": 3},
+        )  # fmt: skip
+    style(
+        fig, 110 + 62 * len(ys), title,
+        width=150 + 116 * len(xs), margin={"l": 100, "r": 10, "t": 56, "b": 54},
+    )  # fmt: skip
+    fig.update_xaxes(
+        tickvals=list(range(len(xs))), ticktext=[plain(x) for x in xs], range=[-0.5, len(xs) - 0.5],
+        title_text=plain(col_label), showgrid=False, showline=False, ticks="", fixedrange=True,
+    )  # fmt: skip
+    fig.update_yaxes(
+        tickvals=list(range(len(ys))), ticktext=[plain(y) for y in ys], range=[-0.5, len(ys) - 0.5],
+        title_text=plain(row_label), showgrid=False, showline=False, ticks="", fixedrange=True,
+    )  # fmt: skip
+    return fig
+
+
+def contrast(
+    runs: pd.DataFrame,
+    axes: Sequence[str],
+    *,
+    title: str,
+    search: str = "experiment",
+    who: str = "student",
+    score: str = "score",
+    looks: Mapping[str, Look] | None = None,
+    names: Mapping[str, str] | None = None,
+    distinct: Mapping[str, str] | None = None,
+    band: float | None = None,
+    scale: float = 100,
+    unit: str = "pt",
+) -> go.Figure:
+    """What switching one choice moved: a row per axis of `axes` (per level switched to,
+    for a choice), a dot per search that tried it both ways (`moved`) at the difference
+    of the medians, times `scale`. A dot has the colour and marker of who ran the search
+    (`looks`); a search of `distinct` is a black diamond named as it says. A dot of
+    fewer than `LEAST` runs at one of its two levels is open. `band`, in `unit`, is a
+    band around zero: how far one run moves when run again."""
+    found = [m for a in axes if not (m := moved(runs, a, search, score)).empty]
+    if not found:
+        return empty(title, "no search tried one of these choices both ways")
+    table = pd.concat(found, ignore_index=True)
+    owner = runs.groupby(search)[who].first().astype(str) if who in runs else pd.Series(dtype=str)  # fmt: skip
+    table["who"] = table.search.map(owner).fillna("")
+    numeric = {a: f"p_{a}" in runs and is_number(runs[f"p_{a}"]) for a in axes}
+    table["row"] = [
+        f"{a} up" if numeric[a] else f"{a} {to}"
+        for a, to in zip(table.axis, table.to, strict=True)
+    ]
+    order = list(dict.fromkeys(table.row))
+    distinct = distinct or {}
+    fig = go.Figure()
+    groups = [("search", s) for s in distinct if s in set(table.search)]
+    people = list(dict.fromkeys(table[~table.search.isin(list(distinct))].who))
+    groups += [("who", p) for p in [p for p in (looks or {}) if p in people] + sorted(p for p in people if p not in (looks or {}))]  # fmt: skip
+    for kind, key in groups:
+        mine = table[table.search == key] if kind == "search" else table[(table.who == key) & ~table.search.isin(list(distinct))]  # fmt: skip
+        if kind == "search":
+            look, name, size = Look(INK, "diamond"), distinct[key], 15
+        else:
+            look, name, size = (looks or {}).get(key, NOBODY), _name(names, key), 12
+        base = look.symbol.removesuffix("-open")
+        thin = base in ("x", "cross")
+        symbols = [base if e else (f"{base}-thin-open" if thin else f"{base}-open") for e in mine.enough]  # fmt: skip
+        fig.add_scatter(
+            x=scale * mine.moved, y=mine.row, mode="markers", name=plain(name), meta=key,
+            marker={"size": size, "symbol": symbols, "color": look.colour, "line": {"width": 1.6, "color": look.colour}},
+            hovertext=[
+                plain(f"{name} · {s}<br>{a} {f} → {t}: {scale * m:+.1f} {unit}")
+                for s, a, f, t, m in zip(mine.search, mine.axis, mine.start, mine.to, mine.moved, strict=True)
+            ],
+            hoverinfo="text",
+        )  # fmt: skip
+    if band:
+        fig.add_vrect(x0=-band, x1=band, fillcolor=BLUE_WASH, opacity=0.5, line_width=0, layer="below")  # fmt: skip
+    fig.add_vline(x=0, line_color=INK, line_width=1.3)
+    style(
+        fig, 120 + 38 * len(order), title, margin={"l": 190, "r": 20, "t": 84, "b": 52}
+    )
+    fig.update_yaxes(
+        type="category", categoryorder="array", categoryarray=order[::-1],
+        tickfont={"family": MONO, "size": 13},
+    )  # fmt: skip
+    fig.update_xaxes(
+        title_text=f"how far the change moved the median ({unit})",
+        ticksuffix=f" {unit}",
+    )
+    fig.update_layout(
+        legend={"orientation": "h", "y": 1.0, "yanchor": "bottom", "x": 0}
+    )
+    return fig
+
+
+def chain(
+    ideas: pd.DataFrame,
+    *,
+    title: str,
+    label: str = "label",
+    score: str = "final",
+    spread: str = "final_std",
+    height: int = 360,
+) -> go.Figure:
+    """A line of ideas, each built on the one before it, in the order of `ideas`: per
+    idea its `score` with its `spread`, named by `label`."""
+    has = ideas[pd.to_numeric(ideas[score], errors="coerce").notna()]
+    if has.empty:
+        return empty(title, "no idea with a score")
+    steps = list(range(1, len(has) + 1))
+    errors = (
+        pd.to_numeric(has[spread], errors="coerce").fillna(0) if spread in has else None
+    )
+    fig = go.Figure()
+    fig.add_scatter(
+        x=steps, y=has[score], mode="lines+markers+text", text=[plain(t) for t in has[label]],
+        textposition="top center", line={"color": INK, "width": 1.6},
+        marker={"size": 11, "color": HUES[0]}, showlegend=False,
+        error_y={"type": "data", "array": list(errors), "color": MUTED, "thickness": 1.2, "width": 4}
+        if errors is not None else None,
+        hovertemplate="%{text}: %{y:.3f}<extra></extra>",
+    )  # fmt: skip
+    style(fig, height, title)
+    fig.update_xaxes(tickvals=steps, title_text="step", range=[0.5, len(steps) + 0.5])
+    fig.update_yaxes(title_text=score)
+    return fig
+
+
+def space(
+    runs: pd.DataFrame,
+    axes: Sequence[str],
+    *,
+    title: str,
+    score: str = "score",
+    height: int = 440,
+) -> go.Figure:
+    """The runs of one search in parallel coordinates: an axis per param of `axes` the
+    runs have, the score last, each line coloured by its score."""
+    has = runs[runs[score].notna()]
+    dims = []
+    for a in axes:
+        col = has.get(f"p_{a}")
+        if col is None or col.isna().all():
+            continue
+        if is_number(col):
+            dims.append(
+                {
+                    "label": plain(a),
+                    "values": pd.to_numeric(col, errors="coerce").tolist(),
+                }
+            )
+            continue
+        named, order = levels(col)
+        dims.append({
+            "label": plain(a), "values": named.map({v: i for i, v in enumerate(order)}).tolist(),
+            "tickvals": list(range(len(order))), "ticktext": [plain(v) for v in order],
+        })  # fmt: skip
+    if has.empty or not dims:
+        return empty(title, "no run with these axes and a score")
+    dims.append({"label": plain(score), "values": has[score].tolist()})
+    fig = go.Figure(
+        go.Parcoords(
+            dimensions=dims,
+            line={
+                "color": has[score].tolist(),
+                "colorscale": [[0, shade(0.1)], [1, shade(1)]],
+                "showscale": False,
+            },
+            labelfont={"family": MONO, "size": 13},
+            tickfont={"family": MONO, "size": 11},
+        )
+    )
+    return style(fig, height, title, margin={"l": 60, "r": 60, "t": 84, "b": 30})

@@ -1,0 +1,205 @@
+"""The blocks of hpo.page and what they read: each takes a frame of runs and gives a
+figure with the title it was handed."""
+
+import math
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from hpo.page import blocks
+from hpo.page.look import HUES, NOBODY, SYMBOLS, looks
+from hpo.page.read import (
+    LEAST,
+    MIN_CURVES,
+    best_cell,
+    cells,
+    levels,
+    median_curve,
+    moved,
+    pareto,
+)
+
+
+def runs_of_two_searches():
+    """Two searches: one varied the gate and the depth, the other only the depth."""
+    return pd.DataFrame({
+        "experiment": ["a"] * 8 + ["b"] * 4,
+        "student": ["ann"] * 8 + ["ben"] * 4,
+        "score": [0.60, 0.61, 0.62, 0.70, 0.71, 0.72, 0.80, 0.81, 0.5, 0.5, 0.6, 0.6],
+        "flops": [1e6, 2e6, 3e6, 4e6, 5e6, 6e6, 7e6, 8e6, 1e5, 2e5, 3e5, 4e5],
+        "p_gate": pd.Series([False] * 3 + [True] * 3 + [False, True] + [False] * 4, dtype=object),
+        "p_depth": [1, 1, 2, 2, 1, 2, 2, 1, 1, 1, 2, 2],
+    })  # fmt: skip
+
+
+# ---- what the blocks read ---------------------------------------------------------------
+
+
+def test_the_front_keeps_the_cheapest_way_to_each_score():
+    points = pd.DataFrame({"cost": [1, 2, 3, 4, 5], "score": [0.5, 0.4, 0.7, 0.6, 0.8]})
+    assert list(pareto(points, "cost").score) == [0.5, 0.7, 0.8]
+
+
+def test_the_median_curve_stops_where_too_few_curves_reach():
+    curves = [[1.0, 0.5, 0.2]] * MIN_CURVES + [[3.0]]
+    # the first epoch has every curve, the next two have the long ones
+    assert median_curve(curves) == [1.0, 0.5, 0.2]
+    assert median_curve(curves[: MIN_CURVES - 1]) == []
+
+
+def test_an_axis_falls_in_levels_by_what_it_holds():
+    named, order = levels(pd.Series([True, False, None], dtype=object))
+    assert order == ["off", "on"] and named.isna().iloc[2]
+    _, order = levels(pd.Series([3, 5, 9, 3]))
+    assert order == ["3", "5", "9"]
+    # many values over a wide span fall at their nearest power of two
+    _, order = levels(pd.Series([8, 9, 15, 17, 31, 33, 60, 70, 120]))
+    assert order == ["8", "16", "32", "64", "128"]
+    # many values over a narrow span fall in ranges
+    _, order = levels(pd.Series(np.linspace(0.1, 0.5, 20)))
+    assert len(order) == 5
+
+
+def test_a_grid_holds_every_cell_and_counts_runs_and_people():
+    runs = runs_of_two_searches()
+    runs = runs.assign(gate=levels(runs.p_gate)[0], depth=levels(runs.p_depth)[0])
+    table = cells(
+        runs, "gate", "depth", {"gate": ["off", "on", "never"], "depth": ["1", "2"]}
+    )
+    assert len(table) == 6
+    at = table.set_index(["row", "col"])
+    assert at.loc[("off", "1"), "n"] == 4 and at.loc[("off", "1"), "people"] == 2
+    assert at.loc[("never", "2"), "n"] == 0 and math.isnan(
+        at.loc[("never", "2"), "median"]
+    )
+    assert best_cell(table) == ("off", "2")  # the "on" cells hold two runs each
+    assert best_cell(table, least=99) is None
+
+
+def test_a_choice_moved_is_read_per_search_from_off_and_a_number_from_low_to_high():
+    found = moved(runs_of_two_searches(), "gate")
+    # search b held the gate off: it has no row
+    [row] = found.to_dict("records")
+    assert (row["search"], row["start"], row["to"]) == ("a", "off", "on")
+    assert row["moved"] == pytest.approx(0.715 - 0.615)
+    assert row["enough"]
+    depth = moved(runs_of_two_searches(), "depth").set_index("search")
+    assert (depth.loc["b", "start"], depth.loc["b", "to"]) == ("1", "2")
+    assert depth.loc["b", "moved"] == pytest.approx(0.1)
+
+
+def test_a_student_keeps_a_look_whoever_else_ran():
+    course = ["ann", "ben", "cas", "dee", "eve", "fay", "gus"]
+    every = looks(course)
+    assert every["ann"].colour == HUES[0] and every["ann"].symbol == SYMBOLS[0]
+    # the seventh login comes round to the first hue with another marker
+    assert every["gus"].colour == HUES[0] and every["gus"].symbol != SYMBOLS[0]
+    assert len(set(every.values())) == len(course)
+    assert NOBODY not in every.values()
+
+
+# ---- the blocks ---------------------------------------------------------------------------
+
+
+def test_the_front_draws_one_trace_per_student_the_line_and_their_strips():
+    runs = runs_of_two_searches()
+    people = looks(["ann", "ben"])
+    fig = blocks.front(
+        runs, title="where", cost="flops", cost_label="FLOPs", looks=people,
+        names={"ann": "Ann"}, baseline=(0.65, 0.01), strips=runs,
+    )  # fmt: skip
+    assert fig.layout.title.text == "where"
+    dots = [t for t in fig.data if t.meta in people and t.yaxis != "y2"]
+    assert {t.meta for t in dots} == {"ann", "ben"}
+    assert {t.name for t in dots} == {"Ann", "ben"}
+    line = [t for t in fig.data if t.line.shape == "hv"]
+    assert len(line) == 1 and len(line[0].x) == len(pareto(runs, "flops"))
+    strips = [t for t in fig.data if t.yaxis == "y2"]
+    assert len(strips) == 2 and list(fig.layout.yaxis2.ticktext) == ["Ann", "ben"]
+    assert any(s.type == "rect" for s in fig.layout.shapes)  # the baseline band
+
+
+def test_a_baseline_under_the_scores_is_a_line_of_text():
+    fig = blocks.front(
+        runs_of_two_searches(), title="t", cost="flops", cost_label="FLOPs",
+        baseline=(0.30, 0.01), colour="p_depth",
+    )  # fmt: skip
+    assert not fig.layout.shapes
+    assert any("under this axis" in a.text for a in fig.layout.annotations)
+
+
+def test_the_curves_have_a_panel_per_size_with_its_count():
+    runs = pd.DataFrame({
+        "n_params": [10] * 5 + [1000] * 5,
+        "losses": [([1.0, 0.5], [1.1, 0.9])] * 10,
+    })  # fmt: skip
+    fig = blocks.curves(
+        runs, title="learn", groups=[(0, 100, "small"), (100, math.inf, "big")]
+    )
+    titles = [a.text for a in fig.layout.annotations if "runs" in a.text]
+    assert titles == ["small · 5 runs", "big · 5 runs"]
+    assert {t.line.dash for t in fig.data} == {"solid", "dash"}
+    assert not any(t.showlegend for t in fig.data)
+
+
+def test_the_grid_marks_its_best_cell_and_hatches_what_nobody_tried():
+    runs = runs_of_two_searches()
+    runs = runs.assign(gate=levels(runs.p_gate)[0], depth=levels(runs.p_depth)[0])
+    fig = blocks.grid(
+        runs, "gate", "depth", title="two", order={"gate": ["off", "on", "never"], "depth": ["1", "2"]},
+        row_label="gate", col_label="depth", baseline=0.5,
+    )  # fmt: skip
+    [text] = [t for t in fig.data if t.type == "scatter" and t.mode == "text"]
+    assert list(text.text).count("not tried") == 2
+    assert any(t.type == "scatter" and t.fill == "toself" for t in fig.data)
+    [frame] = fig.layout.shapes
+    assert (frame.x0 + frame.x1) / 2 == pytest.approx(1)  # depth 2
+    assert (frame.y0 + frame.y1) / 2 == pytest.approx(0)  # gate off
+
+
+def test_the_contrast_draws_a_dot_per_search_and_the_handed_out_one_apart():
+    runs = runs_of_two_searches()
+    fig = blocks.contrast(
+        runs, ["gate", "depth"], title="moved", looks=looks(["ann", "ben"]),
+        distinct={"a": "the handed-out search"}, band=0.5,
+    )  # fmt: skip
+    by = {t.meta: t for t in fig.data}
+    assert list(by["a"].marker.symbol) == ["diamond", "diamond"]
+    assert by["a"].name == "the handed-out search"
+    assert list(by["ben"].y) == ["depth up"]
+    open_ = runs.assign(experiment="c").iloc[:4]
+    few = blocks.contrast(open_, ["depth"], title="few")
+    assert all(s.endswith("-open") for s in few.data[0].marker.symbol)
+    assert len(open_) < 2 * LEAST
+
+
+def test_the_chain_and_the_space_take_their_title():
+    ideas = pd.DataFrame(
+        {"label": ["a", "b"], "final": [0.6, 0.7], "final_std": [0.01, 0.02]}
+    )
+    assert blocks.chain(ideas, title="chain").layout.title.text == "chain"
+    fig = blocks.space(runs_of_two_searches(), ["gate", "depth"], title="space")
+    assert [d.label for d in fig.data[0].dimensions] == ["gate", "depth", "score"]
+
+
+@pytest.mark.parametrize(
+    "name", ["front", "curves", "grid", "contrast", "chain", "space"]
+)
+def test_a_block_without_runs_says_so_under_its_title(name):
+    empty = pd.DataFrame({
+        "score": [], "flops": [], "losses": [], "n_params": [], "experiment": [],
+        "student": [], "final": [], "label": [], "p_depth": [], "a": [], "b": [],
+    })  # fmt: skip
+    call = {
+        "front": lambda: blocks.front(empty, title="x", cost="flops", cost_label="FLOPs"),
+        "curves": lambda: blocks.curves(empty, title="x", groups=[(0, 1, "all")]),
+        "grid": lambda: blocks.grid(empty, "a", "b", title="x", order={"a": [], "b": []},
+                                    row_label="a", col_label="b"),
+        "contrast": lambda: blocks.contrast(empty, ["depth"], title="x"),
+        "chain": lambda: blocks.chain(empty, title="x"),
+        "space": lambda: blocks.space(empty, ["depth"], title="x"),
+    }[name]  # fmt: skip
+    fig = call()
+    assert fig.layout.title.text == "x"
+    assert fig.layout.annotations and not fig.data
