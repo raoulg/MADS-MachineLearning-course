@@ -1417,9 +1417,15 @@ def test_a_lesson_has_the_same_hue_in_the_three_pictures_and_one_legend():
 
 
 def test_the_lead_says_what_is_counted_and_that_the_handed_out_search_is_left_out():
-    page = effort_page()
-    assert "handed-out search is left out" in page
-    assert "ideas" in page and "trials" in page and "minutes" in page
+    lead = re.search(r"<p class='lead'>(.*?)</p>", effort_page(), re.DOTALL)
+    assert lead is not None
+    text = lead.group(1)
+    assert "The handed-out search is left out of every number." in text
+    assert (
+        "every run of their own studies, the baseline and the final model included"
+        in text
+    )
+    assert "ideas" in text and "trials" in text and "minutes" in text
 
 
 def test_a_course_without_runs_says_so():
@@ -1461,3 +1467,126 @@ def test_the_effort_block_replaced_by_a_no_op_is_caught(monkeypatch):
     assert {
         k: bool(f["data"]) for k, f in figures(effort_page()).items()
     } == dict.fromkeys(("ideas", "trials", "minutes"), False)
+
+
+def test_the_minutes_are_every_run_of_an_own_study_and_none_of_the_handed_out_search():
+    own, handed = "lesson1-study-a-depth", "lesson1-notebook"
+    runs = [
+        trial("student-a", 1, own, seconds=60.0),
+        *[
+            with_attrs(
+                sub("student-a", f"{own}-runs", r, r, 0.8, train_seconds=120.0), role=r
+            )
+            for r in ("baseline", "final")
+        ],
+        *[
+            with_attrs(
+                sub("student-a", f"{handed}-runs", r, r, 0.8, train_seconds=6000.0),
+                role=r,
+            )
+            for r in ("baseline", "final")
+        ],
+    ]
+    effort = class_analysis.effort_of({1: runs})
+    assert effort_row(effort, "student-a", 1).minutes == pytest.approx(5.0)
+
+
+def test_an_idea_of_an_unknown_or_empty_author_makes_no_row():
+    study = "lesson1-study-a-depth"
+    stranger = idea_attrs("nobody", "an idea of an unknown author")
+    runs = [
+        trial("student-a", 1, study, idea=LESSON1_IDEA),
+        trial("student-a", 1, "lesson1-study-a-other", idea=stranger),
+        trial(
+            "student-a",
+            1,
+            "lesson1-study-a-third",
+            idea={**stranger, "idea_author": ""},
+        ),
+    ]
+    effort = class_analysis.effort_of({1: runs})
+    assert list(effort.student) == ["student-a"]
+    assert effort.ideas.sum() == 1
+
+
+def test_one_person_spelled_in_two_cases_is_one_row_in_the_first_spelling():
+    one = [trial("Student-A", 1, "lesson1-study-a-x", idea=LESSON1_IDEA)]
+    two = [trial("student-a", 2, "lesson2-study-a-y", idea=LESSON1_IDEA)]
+    effort = class_analysis.effort_of({1: one, 2: two})
+    assert set(effort.student) == {"Student-A"}
+    assert list(effort.lesson) == [1, 2]
+    spelled = class_analysis.effort_of({1: one, 2: two}, logins=["student-a"])
+    assert set(spelled.student) == {"student-a"}
+
+
+def test_the_teacher_is_left_out_whatever_the_case_of_the_login():
+    runs = [
+        trial("Tutor", 1, "lesson1-study-t-x"),
+        trial("student-a", 1, "lesson1-study-a-x"),
+    ]
+    assert list(class_analysis.effort_of({1: runs}, "tutor").student) == ["student-a"]
+    subs = [
+        sub("Tutor", "lesson1-notebook", "b", "baseline", 0.8),
+        sub("ann", "lesson1-notebook", "b", "baseline", 0.8),
+    ]
+    assert class_analysis.course_logins(subs, "tutor") == ["ann"]
+
+
+def test_the_legend_has_the_colours_of_the_bars_and_a_swatch_for_the_lighter_part():
+    page = effort_page()
+    legend = re.search(r"<p class='legend'>.*?</p>", page, re.DOTALL)
+    assert legend is not None
+    swatches = set(re.findall(r"background:(#[0-9a-fA-F]{6})", legend.group(0)))
+    bars = {
+        t["marker"]["color"]: t["name"]
+        for f in figures(page).values()
+        for t in f["data"]
+        if t["type"] == "bar"
+    }
+    full = {c for c, name in bars.items() if "early" not in name}
+    pale = {c for c, name in bars.items() if "early" in name}
+    assert full <= swatches
+    assert (
+        swatches & pale
+    )  # the pair for the lighter part is the first lesson's hue and its wash
+    assert legend.group(0).count("<i ") == len(full) + 2
+
+
+def test_the_page_over_the_lessons_says_where_its_runs_come_from():
+    effort = class_analysis.effort_of(effort_class(), "tutor")
+    page = class_analysis.course_page(
+        effort, [1, 2], source="a/b at main", submitted=7, plotly="cdn"
+    )
+    assert (
+        "Where these runs come from" in page
+        and "7 runs submitted to a/b at main." in page
+    )
+
+
+def run_main(monkeypatch, tmp_path, *extra):
+    monkeypatch.setattr(class_analysis, "COURSE_ROOT", tmp_path / "course-root")
+    argv = ["class_analysis.py", "--demo", "--plotly", "cdn", *extra]
+    monkeypatch.setattr("sys.argv", argv)
+    class_analysis.main()
+
+
+def test_a_page_written_at_out_writes_nothing_else_and_has_no_chip_to_the_page_over_the_lessons(
+    tmp_path, monkeypatch
+):
+    out = tmp_path / "lesson.html"
+    run_main(monkeypatch, tmp_path, "--out", str(out))
+    assert not (tmp_path / "course-root").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["lesson.html"]
+    assert "over the lessons" not in out.read_text(encoding="utf-8")
+
+
+def test_without_out_the_page_over_the_lessons_is_written_beside_the_lesson_pages(
+    tmp_path, monkeypatch
+):
+    run_main(monkeypatch, tmp_path)
+    folder = tmp_path / "course-root" / "artefacts" / "class-analysis"
+    lesson = (folder / "lesson1" / "index.html").read_text(encoding="utf-8")
+    assert "href='../course/index.html'>over the lessons</a>" in lesson
+    assert "<title>Over the lessons</title>" in (
+        folder / "course" / "index.html"
+    ).read_text(encoding="utf-8")
