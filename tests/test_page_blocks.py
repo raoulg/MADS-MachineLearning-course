@@ -623,7 +623,7 @@ def test_a_grid_cell_of_one_run_shows_its_value_and_takes_no_frame():
         list(text.text)[1]
         == "<b>+20.0</b><br><span style='font-size:10.5px'>n 1 · 1 student</span>"
     )
-    [heat] = [t for t in fig.data if t.type == "heatmap"]
+    [heat] = [t for t in fig.data if t.type == "heatmap" and t.xaxis != "x2"]
     assert heat.z[1][0] == pytest.approx(20.0)
     [frame] = fig.layout.shapes
     assert (frame.y0 + frame.y1) / 2 == pytest.approx(
@@ -640,8 +640,49 @@ def test_a_grid_coloured_around_a_midpoint_given_reads_its_cells_on_that_scale()
         order={"depth": ["1", "2"], "width": ["8"]}, row_label="d", col_label="w",
     )  # fmt: skip
     own = grid()
-    [heat] = [t for t in own.data if t.type == "heatmap"]
+    [heat] = [t for t in own.data if t.type == "heatmap" and t.xaxis != "x2"]
     assert (heat.zmin + heat.zmax) / 2 == pytest.approx(0.85)  # its own median cell
     lesson = grid(around=(0.95, 0.2))
-    [heat] = [t for t in lesson.data if t.type == "heatmap"]
+    [heat] = [t for t in lesson.data if t.type == "heatmap" and t.xaxis != "x2"]
     assert (heat.zmin, heat.zmax) == pytest.approx((0.75, 1.15))
+
+
+def test_a_grid_shows_its_colour_scale_with_a_bar_over_its_own_cells():
+    runs = pd.DataFrame({
+        "depth": ["1", "2"], "width": ["8", "8"], "score": [0.80, 0.90], "student": ["ann", "ben"],
+    })  # fmt: skip
+    fig = blocks.grid(
+        runs, "depth", "width", title="t", order={"depth": ["1", "2"], "width": ["8"]},
+        row_label="d", col_label="w", around=(0.95, 0.2), span=(0.75, 0.97),
+    )  # fmt: skip
+    [scale] = [t for t in fig.data if t.type == "heatmap" and t.xaxis == "x2"]
+    assert (min(scale.y), max(scale.y)) == pytest.approx((0.75, 0.97))
+    assert tuple(fig.layout.yaxis2.range) == pytest.approx((0.75, 0.97))
+    # the strip keeps the colours of the grid's scale
+    assert (scale.zmin, scale.zmax) == pytest.approx((0.75, 1.15))
+    [bar] = [t for t in fig.data if t.type == "scatter" and t.xaxis == "x2"]
+    assert list(bar.y) == pytest.approx([0.80, 0.90])
+
+
+def test_a_log_axis_has_five_to_seven_ticks_at_round_marks():
+    from hpo.page.read import log_ticks
+
+    assert [blocks.power_text(t) for t in log_ticks(1.5e4, 8e5)] == [
+        "2·10⁴", "5·10⁴", "10⁵", "2·10⁵", "5·10⁵",
+    ]  # fmt: skip
+    assert len(log_ticks(1e10, 1e13)) == 7
+    assert len(log_ticks(1e2, 1e14)) <= 7
+
+
+def test_the_cost_axis_of_a_front_sits_above_the_rows_of_strips():
+    runs = pd.DataFrame({
+        "flops": [1e4, 3e4, 1e5, 4e5], "score": [0.6, 0.7, 0.8, 0.85],
+        "student": ["ann", "ann", "ben", "ben"],
+    })  # fmt: skip
+    fig = blocks.front(
+        runs, title="t", cost="flops", cost_label="FLOPs", colour="student", strips=runs,
+        strip_rows=["ann", "ben"],
+    )  # fmt: skip
+    assert fig.layout.xaxis.anchor == "y"
+    assert fig.layout.yaxis2.domain[1] < fig.layout.yaxis.domain[0]
+    assert len(fig.layout.xaxis.tickvals) >= 5

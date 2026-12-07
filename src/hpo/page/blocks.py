@@ -13,6 +13,7 @@ a lesson or a student wants drawn comes in as columns and arguments.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -48,6 +49,7 @@ from hpo.page.read import (
     cells,
     is_number,
     levels,
+    log_ticks,
     moved,
     pareto,
 )
@@ -280,13 +282,14 @@ def front(
     pad = 0.05 * (costs.max() - costs.min() or 1)
     x_range = [costs.min() - pad, costs.max() + pad] if len(costs) else None
     notes: list[dict] = []
-    top_px, bottom_px = (
-        LEGEND_PX + 56,
-        50,
-    )  # the legend has a frame of its own above the picture
+    # the legend has a frame of its own above the picture; the cost axis sits under the
+    # picture, above the rows of strips, and nothing stands under those
+    top_px, bottom_px = LEGEND_PX + 56, 14 if rows else 50
     strip_px = 24 * len(rows) + 30 if rows else 0  # a row per person under the picture
-    height += strip_px + LEGEND_PX
-    split = strip_px / (height - top_px - bottom_px) if rows else 0.0
+    axis_px = 56 if rows else 0
+    height += strip_px + axis_px + LEGEND_PX + (bottom_px - 50)
+    inner = height - top_px - bottom_px
+    split = (strip_px + axis_px) / inner if rows else 0.0
     shapes: list[dict] = []
     y0 = lo
     if baseline is not None:
@@ -333,6 +336,7 @@ def front(
         margin={"l": 110 if rows else 70, "r": 16, "t": top_px, "b": bottom_px},
         legend={"orientation": "h", "y": 1.0, "yanchor": "bottom", "x": 0, "font": {"size": 12.5}},
     )  # fmt: skip
+    ticks = log_ticks(10 ** x_range[0], 10 ** x_range[1]) if x_range else []
     fig.update_layout(
         shapes=shapes,
         annotations=notes,
@@ -340,9 +344,9 @@ def front(
         xaxis={
             "type": "log",
             "title": {"text": plain(cost_label)},
-            "exponentformat": "power",
-            "dtick": 1,
-            "anchor": "y2" if rows else "y",
+            "tickvals": ticks,
+            "ticktext": [power_text(t) for t in ticks],
+            "anchor": "y",
             "range": x_range,
         },
         yaxis={
@@ -354,7 +358,7 @@ def front(
     if rows:
         fig.update_layout(
             yaxis2={
-                "domain": [0, split - 0.06],
+                "domain": [0, strip_px / inner],
                 "tickvals": list(range(len(rows))),
                 "ticktext": [plain(_name(names, w)) for w in rows],
                 "range": [len(rows) - 0.5, -0.5],
@@ -434,6 +438,17 @@ def curves(
     return style(fig, height, title, margin={"l": 64, "r": 16, "t": 96, "b": 50})
 
 
+def power_text(value: float) -> str:
+    """A tick of a log axis as a power of ten: `10⁴`, `3·10⁴`."""
+    e = math.floor(math.log10(value) + 1e-9)
+    m = round(value / 10**e)
+    ten = "10" + str(e).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
+    return ten if m == 1 else f"{m}·{ten}"
+
+
+SCALE_PX = 96  # the width the colour scale beside a grid takes
+
+
 def grid(
     runs: pd.DataFrame,
     rows: str,
@@ -449,6 +464,7 @@ def grid(
     scale: float = 100,
     least: int = LEAST,
     around: tuple[float, float] | None = None,
+    span: tuple[float, float] | None = None,
     min_width: int = 0,
 ) -> go.Figure:
     """Two axes crossed: a cell per level of `rows` and of `cols` (columns of levels, in
@@ -458,8 +474,11 @@ def grid(
     coloured by it on a scale from blue through pale to red, centred on `around` (the
     midpoint and how far the scale reaches either way, in the cells' unit; by default the
     median of this grid's cells and the farthest cell); the best cell of `least` runs or more has an
-    black frame. A cell nobody tried is hatched. The picture is at least `min_width` wide,
-    so grids of one pair can share one size."""
+    black frame. A cell nobody tried is hatched. Beside the grid stands its colour scale
+    over `span` (the lowest and highest cell of the lesson; by default the reach of the
+    colours), with a black bar along it from this grid's lowest cell to its highest, so a part of
+    the class on the lesson's scale shows where its own cells lie. The picture is at least
+    `min_width` wide, so grids of one pair can share one size."""
     _needs("grid", runs, score, rows, cols, who)
     ys, xs = list(order[rows]), list(order[cols])
     if not ys or not xs:
@@ -528,17 +547,41 @@ def grid(
             type="rect", x0=c - 0.47, x1=c + 0.47, y0=r - 0.47, y1=r + 0.47,
             line={"color": INK, "width": 3},
         )  # fmt: skip
+    # wide enough for its title, which names the part of the class on a grid of one column
+    width = max(150 + 116 * len(xs), 24 + TITLE_EM * len(title), min_width) + SCALE_PX
     style(
-        fig, 110 + 62 * len(ys), title,
-        # wide enough for its title, which names the part of the class on a grid of one column
-        width=max(150 + 116 * len(xs), 24 + TITLE_EM * len(title), min_width),
+        fig, 110 + 62 * len(ys), title, width=width,
         margin={"l": 100, "r": 10, "t": 56, "b": 54},
     )  # fmt: skip
-    fig.update_xaxes(
+    # the colour scale: a strip from the bottom of the scale to its top, the bar of this
+    # grid's cells to its left, the numbers to its right
+    inner = width - 110
+    bottom, top = span if span is not None else (mid - reach, mid + reach)
+    steps = np.linspace(bottom, top, 65)
+    fig.add_heatmap(
+        z=[[v] for v in steps], x=[0], y=steps, xaxis="x2", yaxis="y2", showscale=False,
+        zmin=mid - reach, zmax=mid + reach, colorscale=COLD_HOT, hoverinfo="skip",
+    )  # fmt: skip
+    if len(read):
+        fig.add_scatter(
+            x=[-1.1, -1.1], y=[lo, hi], xaxis="x2", yaxis="y2", mode="lines+markers",
+            line={"color": INK, "width": 3}, marker={"symbol": "line-ew", "size": 9, "line": {"width": 2.5, "color": INK}},
+            showlegend=False, hovertext=[f"lowest cell {number(lo)}", f"highest cell {number(hi)}"], hoverinfo="text",
+        )  # fmt: skip
+    fig.update_layout(
+        xaxis={"domain": [0, 1 - SCALE_PX / inner]},
+        xaxis2={"domain": [1 - 76 / inner, 1 - 42 / inner], "range": [-1.6, 0.5], "visible": False, "fixedrange": True},
+        yaxis2={
+            "anchor": "x2", "side": "right", "range": [bottom, top], "showgrid": False,
+            "zeroline": False, "ticks": "outside", "ticklen": 3, "fixedrange": True, "nticks": 6,
+            "tickformat": "+.0f" if baseline is not None else ".2f", "tickfont": {"size": 11},
+        },
+    )  # fmt: skip
+    fig.layout.xaxis.update(
         tickvals=list(range(len(xs))), ticktext=[plain(x) for x in xs], range=[-0.5, len(xs) - 0.5],
         title_text=plain(col_label), showgrid=False, showline=False, ticks="", fixedrange=True,
     )  # fmt: skip
-    fig.update_yaxes(
+    fig.layout.yaxis.update(
         tickvals=list(range(len(ys))), ticktext=[plain(y) for y in ys], range=[-0.5, len(ys) - 0.5],
         title_text=plain(row_label), showgrid=False, showline=False, ticks="", fixedrange=True,
     )  # fmt: skip

@@ -32,6 +32,23 @@ def pareto(points: pd.DataFrame, cost: str, score: str = "score") -> pd.DataFram
     return points.loc[keep]
 
 
+def log_ticks(lo: float, hi: float, least: int = 5, most: int = 7) -> list[float]:
+    """Ticks of a log axis from `lo` to `hi`: the coarsest marks of every power of ten
+    (10ⁿ; then 1 and 3; 1, 2 and 5; 1, 2, 3, 5 and 7; every digit) that give `least`
+    ticks or more. Powers of ten alone over a wide span keep every k-th, at most `most`."""
+    if not (0 < lo < hi):
+        return []
+    first, last = math.floor(math.log10(lo)), math.ceil(math.log10(hi))
+    ticks: list[float] = []
+    for marks in ((1,), (1, 3), (1, 2, 5), (1, 2, 3, 5, 7), tuple(range(1, 10))):
+        ticks = [m * 10.0**e for e in range(first, last + 1) for m in marks if lo <= m * 10.0**e <= hi]  # fmt: skip
+        if len(ticks) > most and marks == (1,):
+            return ticks[:: math.ceil(len(ticks) / most)]
+        if len(ticks) >= least:
+            return ticks
+    return ticks
+
+
 def is_number(values: pd.Series) -> bool:
     """Whether a param is a number and not a choice (a switch counts as a choice)."""
     kind = pd.api.types.infer_dtype(values.dropna(), skipna=True)

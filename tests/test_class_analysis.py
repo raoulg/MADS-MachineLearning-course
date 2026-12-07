@@ -1624,6 +1624,10 @@ def test_a_grid_is_named_by_its_axes_and_its_part_of_the_class():
     assert class_analysis.grid_name("depth", "width", "256") == "depth_width_256"
     assert class_analysis.grid_name("input", "width", "all") == "input_width"
     assert (
+        class_analysis.grid_name("depth", "width", "dinov2-small", "all")
+        == "depth_width_dinov2-small"
+    )
+    assert (
         class_analysis.grid_name("encoder", "width", "dinov2-small/14")
         == "encoder_width_dinov2-small-14"
     )
@@ -1680,7 +1684,8 @@ def test_the_heatmaps_show_one_pair_at_a_time_over_every_part_first_then_per_par
     assert figs["grid0-0"].layout.title.text == "depth × width"
     assert figs["grid0-1"].layout.title.text == "depth × width · data share 16"
     assert page.count("id='grid-fig'") == 1
-    assert "data-facet='all' data-key='grid0-0'" in page
+    assert "data-axis='per_class'" in page
+    assert "&quot;all&quot;: {&quot;key&quot;: &quot;grid0-0&quot;" in page
     # a part keeps the rows, columns and size of the grid over every part
     whole, part = figs["grid0-0"].layout, figs["grid0-1"].layout
     assert part.xaxis.ticktext == whole.xaxis.ticktext
@@ -1728,3 +1733,47 @@ def test_a_graph_of_a_run_is_drawn_small_with_a_label_per_block():
     ]
     assert graph["edges"] == [[0, 1], [1, 5]]
     assert class_analysis.graph_of({"signature": "Linear(4->2)"}) is None
+
+
+def test_the_front_under_the_heatmaps_carries_the_card_and_click_of_the_pareto_curve():
+    trials = grid_trials().assign(
+        flops_per_image=lambda t: 1e6 * t.p_width,
+        p_skip=lambda t: t.p_depth > 1,
+        ref=lambda t: [f"run{k}" for k in range(len(t))],
+    )
+    card = class_analysis.LessonCard(
+        title="t", grids=(("depth", "width"),), own="plain"
+    )
+    names = {"a": "Ada"}
+    cards = class_analysis.run_cards(trials, card, names, {}, {})
+    page, figs = class_analysis.grids_view(trials, card, None, "accuracy", cards)
+    # the page hooks the picture's cards and opens a clicked run in the panel under it
+    assert "data-fig='own' data-runs" in page
+    assert "<section class='run'" in page
+    dots = [t for t in figs["own"].data if t.customdata is not None]
+    keys = {d[7] for t in dots for d in t.customdata}
+    assert keys == set(trials.ref)
+    assert "Ada" in {d[0] for t in dots for d in t.customdata}
+
+
+def test_every_axis_never_pooled_over_has_its_own_row_and_the_rows_combine():
+    trials = grid_trials(False)
+    n = len(trials)
+    trials = trials.assign(
+        p_per_class=[16 if k % 2 else 32 for k in range(n)],
+        # one encoder only: its row is there all the same
+        p_encoder=["dinov2-small"] * n,
+    )
+    card = class_analysis.LessonCard(
+        title="t", grids=(("depth", "width"),), never_pooled=("encoder", "per_class")
+    )
+    page, figs = class_analysis.grids_view(trials, card, None, "accuracy")
+    assert "data-axis='encoder'" in page
+    assert "data-axis='per_class'" in page
+    assert (
+        figs["grid0-5"].layout.title.text
+        == "depth × width · encoder dinov2-small · data share 32"
+    )
+    # each part knows how many trials it holds, for the count on its chip
+    assert "&quot;dinov2-small|16&quot;" in page
+    assert f"&quot;n&quot;: {n // 2}" in page

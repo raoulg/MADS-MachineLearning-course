@@ -49,6 +49,7 @@ import argparse
 import base64
 import hashlib
 import html
+import itertools
 import json
 import math
 import os
@@ -61,7 +62,7 @@ from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict
 
 import numpy as np
 import pandas as pd
@@ -1138,6 +1139,53 @@ def what_of(trials: pd.DataFrame, tags: Mapping[str, list[str]]) -> pd.Series:
     )
 
 
+class RunCards(TypedDict, total=False):
+    """The arguments of `blocks.front` that give each run its card and its click."""
+
+    names: Mapping[str, str]
+    label: pd.Series
+    detail: pd.Series
+    facts: pd.Series | None
+    key: pd.Series
+    people: Mapping[str, Look]
+
+
+def run_cards(
+    trials: pd.DataFrame,
+    card: LessonCard,
+    names: Mapping[str, str],
+    tags: Mapping[str, list[str]],
+    people: Mapping[str, Look],
+) -> RunCards:
+    """What the card of each run says, as the arguments of `blocks.front` that carry it:
+    who ran it, its idea, where it lies on the axes no view pools over and on the axes the
+    card colours by, and its `ref`, by which a click opens the whole run."""
+    point = list(
+        dict.fromkeys(
+            a for a in (*card.never_pooled, *card.colour) if f"p_{a}" in trials
+        )
+    )
+    facts = (
+        pd.Series(
+            [
+                " · ".join(f"{axis_word(a)} {chip_value(v)}" for a, v in zip(point, vals, strict=True) if is_set(v))
+                for vals in zip(*(trials[f"p_{a}"] for a in point), strict=True)
+            ],
+            index=trials.index,
+        )
+        if point
+        else None
+    )  # fmt: skip
+    return {
+        "names": names,
+        "label": trials.student.map(lambda s: names.get(s, s)),
+        "detail": what_of(trials, tags),
+        "facts": facts,
+        "key": trials.ref,
+        "people": people,
+    }
+
+
 # ---- view 1: where the class searched --------------------------------------------------
 
 
@@ -1211,12 +1259,13 @@ def cost_text(value: object) -> str:
     return "–" if math.isnan(x) or x <= 0 else flops_text(float(f"{x:.2g}"))
 
 
-def split_levels(trials: pd.DataFrame, axis: str | None) -> list[str]:
-    """The values view 1 can be split by, of `axis`; an encoder from small to large."""
+def split_levels(trials: pd.DataFrame, axis: str | None, least: int = 2) -> list[str]:
+    """The values a view can be split by, of `axis`, when the trials take `least` of them
+    or more; an encoder from small to large."""
     if axis is None or f"p_{axis}" not in trials:
         return []
     values = trials[f"p_{axis}"].dropna()
-    if values.astype(str).nunique() < 2:
+    if values.astype(str).nunique() < least:
         return []
     if axis == "encoder":
         return encoder_order(values.astype(str))
@@ -1228,14 +1277,17 @@ def split_axis(trials: pd.DataFrame, card: LessonCard) -> str | None:
     return next((a for a in card.never_pooled if split_levels(trials, a)), None)
 
 
+def split_value(trials: pd.DataFrame, axis: str) -> pd.Series:
+    """Each trial's value of `axis` as the split chips name it."""
+    col = trials[f"p_{axis}"]
+    return col.astype(str) if axis == "encoder" else levels(col)[0]
+
+
 def with_split(trials: pd.DataFrame, axis: str | None) -> pd.DataFrame:
     """`trials` with `_split`, each trial's value of `axis` as the split chips name it."""
     if axis is None:
         return trials.assign(_split="all")
-    col = trials[f"p_{axis}"]
-    return trials.assign(
-        _split=col.astype(str) if axis == "encoder" else levels(col)[0]
-    )
+    return trials.assign(_split=split_value(trials, axis))
 
 
 def in_split(trials: pd.DataFrame, value: str) -> pd.DataFrame:
@@ -1272,26 +1324,7 @@ def front_view(
     for a in colours[1:]:
         named, order_of[a] = levels(trials[f"p_{a}"])
         trials = trials.assign(**{f"_level_{a}": named})
-    label = trials.student.map(lambda s: names.get(s, s))
-    idea = what_of(trials, tags)
-    # what a run is, as lines of its card: where it lies on the axes no view pools over
-    # and on the axes the view colours by
-    point = list(
-        dict.fromkeys(
-            a for a in (*card.never_pooled, *card.colour) if f"p_{a}" in trials
-        )
-    )
-    facts = (
-        pd.Series(
-            [
-                " · ".join(f"{axis_word(a)} {chip_value(v)}" for a, v in zip(point, vals, strict=True) if is_set(v))
-                for vals in zip(*(trials[f"p_{a}"] for a in point), strict=True)
-            ],
-            index=trials.index,
-        )
-        if point
-        else None
-    )  # fmt: skip
+    cards = run_cards(trials, card, names, tags, people)
     # a row under every drawing for each student who ran a trial of the class, in every part
     lined = [p for p in people if (trials.student == p).any() and not is_teacher(p)]
     figs: dict[str, go.Figure] = {}
@@ -1309,10 +1342,9 @@ def front_view(
                     part, title=title, cost=cost, cost_label=cost_label, score_label=metric,
                     colour="student" if colour == "student" else f"_level_{colour}",
                     colour_label=axis_word(colour), order=order_of.get(colour),
-                    looks=people if colour == "student" else None, names=names,
-                    label=label, detail=idea, facts=facts, key=trials.ref, baseline=baseline,
-                    strips=part, strip_rows=lined,
-                    people=people, context=rest, part_label=f"{axis_word(axis or '')} {s}",
+                    looks=people if colour == "student" else None, baseline=baseline,
+                    strips=part, strip_rows=lined, context=rest,
+                    part_label=f"{axis_word(axis or '')} {s}", **cards,
                 )  # fmt: skip
     chips = "".join(
         f"<div class='chips' data-dim='{dim}' data-busy='{esc(busiest)}'{hidden}><span class='lbl'>{esc(lbl)}</span>"
@@ -1365,13 +1397,13 @@ def front_view(
         + "<div class='front-wrap'><div><div class='controls'>"
         + chips
         + "<div class='chips' id='front-level' hidden></div>"
-        + "</div><div class='fig' id='front-fig'></div></div><aside class='who'><div class='who-list'>"
+        + "</div><div class='fig' id='front-fig' data-runs></div></div><aside class='who'><div class='who-list'>"
         + whos
         + "</div><div class='detail'><p class='muted' data-who=''>Click a student to light up "
         "their runs and list their ideas.</p>"
         + details
         + "</div></aside></div>"
-        + "<section class='run' id='front-run' aria-live='polite' hidden></section>"
+        + "<section class='run' aria-live='polite' hidden></section>"
         + "<script type='application/json' id='front-runs'>"
         + json.dumps(run_details(trials, names, tags)).replace("</", "<\\/")
         + "</script>"
@@ -1529,10 +1561,10 @@ def tried_both(trials: pd.DataFrame, a: str, b: str) -> pd.DataFrame:
     return trials[(varied > 1).all(axis=1)]
 
 
-def grid_name(rows: str, cols: str, facet: str) -> str:
+def grid_name(rows: str, cols: str, *facets: str) -> str:
     """A grid's name as a file name takes it: its two axes and, when the grid is one part of
-    the class (a data share, an encoder), that part: `depth_width_256`."""
-    parts = [rows, cols] + ([] if facet == "all" else [facet])
+    the class (a data share, an encoder, or both), that part: `depth_width_256`."""
+    parts = [rows, cols, *(f for f in facets if f != "all")]
     return "_".join(re.sub(r"[^A-Za-z0-9.]+", "-", str(x)).strip("-") for x in parts)
 
 
@@ -1541,13 +1573,17 @@ def grids_view(
     card: LessonCard,
     noise: Noise | None,
     metric: str,
+    cards: RunCards | None = None,
 ) -> tuple[str, dict[str, go.Figure]]:
     """View 3: one grid at a time. A chip per pair of the card, a grid over every search
-    that tried both axes (a cost of the run, `COSTS`, may be one of the two); a chip per
-    value of the axis never pooled over narrows it to that part, `all` reads every part.
-    Every part keeps the rows, columns and size of `all`, so a part shows what is not
-    tried in it as hatched cells. Grid `grid<i>-<k>` is pair `i` at its `k`-th part, `all`
-    first. Then the lesson's own picture."""
+    that tried both axes (a cost of the run, `COSTS`, may be one of the two). Every axis
+    never pooled over that is not one of the two has a row of chips, also when the class
+    tried one value of it: a chip per value narrows the grid to that part, `all` reads
+    every part, and the rows combine (encoder and data share at once). A chip carries how
+    many trials its part holds; the page hides a chip whose part holds none. Every part
+    keeps the rows, columns and size of `all`, so a part shows what is not tried in it as
+    hatched cells. Grid `grid<i>-<k>` is pair `i` at its `k`-th combination of the rows,
+    `all` first; a combination no trial holds has no grid. Then the lesson's own picture, whose runs carry `cards` where it has them."""
     figs: dict[str, go.Figure] = {}
     pairs, facets, missing = [], [], []
     center = noise.center if noise is not None else None
@@ -1562,8 +1598,8 @@ def grids_view(
         if tried.empty:
             missing.append(title)
             continue
-        axis = next((x for x in card.never_pooled if x not in (a, b) and split_levels(tried, x)), None)  # fmt: skip
-        tried = with_split(tried, axis)
+        axes = [x for x in card.never_pooled if x not in (a, b) and split_levels(tried, x, least=1)]  # fmt: skip
+        tried = tried.assign(**{f"_split_{x}": split_value(tried, x) for x in axes})
         # the levels of the grid over every part, which every part keeps
         ra, rb = class_range(crossed, a), class_range(crossed, b)
         tried = tried.assign(
@@ -1575,19 +1611,24 @@ def grids_view(
             "_a": [v for v in ra.order if v in set(tried._a)],
             "_b": [v for v in rb.order if v in set(tried._b)],
         }
-        facets_ = ["all", *split_levels(tried, axis)]
-        where = {
-            f: "" if f == "all" else f" · {axis_word(axis or '')} {f}" for f in facets_
-        }
-        widest = max(24 + blocks.TITLE_EM * len(title + w) for w in where.values())
-        chips = []
-        for k, facet in enumerate(facets_):
-            part = in_split(tried, facet)
+        values = {x: ["all", *split_levels(tried, x, least=1)] for x in axes}
+        combos = list(itertools.product(*values.values()))
+        where = [
+            "".join(f" · {axis_word(x)} {v}" for x, v in zip(axes, combo, strict=True) if v != "all")
+            for combo in combos
+        ]  # fmt: skip
+        widest = max(24 + blocks.TITLE_EM * len(title + w) for w in where)
+        parts: dict[str, dict[str, object]] = {}
+        for k, combo in enumerate(combos):
+            part = tried
+            for x, v in zip(axes, combo, strict=True):
+                if v != "all":
+                    part = part[part[f"_split_{x}"] == v]
             if part.empty:
                 continue
             fkey = f"grid{i}-{k}"
             drawn.append((fkey, partial(
-                blocks.grid, part, "_a", "_b", title=f"{title}{where[facet]}", order=order,
+                blocks.grid, part, "_a", "_b", title=f"{title}{where[k]}", order=order,
                 row_label=axis_word(a), col_label=axis_word(b), baseline=center,
                 who="_student", min_width=widest,
             )))  # fmt: skip
@@ -1600,38 +1641,47 @@ def grids_view(
                 f"{searches_text(part.experiment.nunique())} that tried both, "
                 f"{plural(len(part), 'trial')} of {plural(part._student.nunique(), 'student')}"
             )
-            chips.append(
-                f"<button type='button' class='chip' data-facet='{esc(facet)}' data-key='{fkey}' "
-                f"data-name='{esc(grid_name(a, b, facet))}' data-of='{esc(of)}'>{esc(facet)}</button>"
-            )
+            parts["|".join(combo)] = {
+                "key": fkey, "name": grid_name(a, b, *combo), "of": of, "n": len(part),
+            }  # fmt: skip
         pairs.append(
             f"<button type='button' class='chip' data-pair='{i}'>{esc(title)}</button>"
         )
-        facets.append(
-            f"<div class='chips grid-facet' data-pair='{i}' hidden><span class='lbl'>{esc(axis_word(axis or ''))}</span>"
-            + "".join(chips) + "</div>"
+        rows_ = "".join(
+            f"<div class='chips' data-axis='{esc(x)}'><span class='lbl'>{esc(axis_word(x))}</span>"
+            + "".join(
+                f"<button type='button' class='chip' data-value='{esc(v)}'>{esc(v)} <small class='n'></small></button>"
+                for v in vs
+            )
+            + "</div>"
+            for x, vs in values.items()
         )  # fmt: skip
+        facets.append(
+            f"<div class='grid-facets' data-pair='{i}' data-parts='{esc(json.dumps(parts))}' hidden>{rows_}</div>"
+        )
     # one scale for the lesson: pale at its median cell, as far as its farthest cell
     mid = float(np.median(seen)) if seen else 0.0
     around = (mid, max((abs(v - mid) for v in seen), default=1.0))
+    span = (min(seen), max(seen)) if seen else None
     for fkey, draw_grid in drawn:
-        figs[fkey] = draw_grid(around=around)
+        figs[fkey] = draw_grid(around=around, span=span)
     own = OWN.get(card.own)
     extra = ""
     if own is not None:
-        found = own(trials, noise, metric)
+        found = own(trials, noise, metric, cards or RunCards())
         if found is not None:
             title, lead, fig = found
             figs["own"] = fig
             extra = (
                 f"<h3 class='own'>The lesson’s own picture: {esc(title)}</h3><p class='of'>{esc(lead)}</p>"
-                "<div class='fig' id='own' data-fig='own'></div>"
+                "<div class='fig' id='own' data-fig='own' data-runs></div>"
+                "<section class='run' aria-live='polite' hidden></section>"
             )
     unit = "points above the baseline" if noise is not None else metric
     head = (
         f"<p class='lead'>Two choices crossed, as a map of where the class has been. A cell is the median "
         f"of its trials in {unit}, with how many trials and students it holds; a cell of one or two trials "
-        f"says little on its own. Every heatmap of the lesson has one colour scale: pale is the lesson's median cell, blue lies under it, red above it. The black frame is the best cell of {LEAST} trials or more, hatched is a "
+        f"says little on its own. Every heatmap of the lesson has one colour scale, drawn beside it: pale is the lesson's median cell, blue lies under it, red above it; the black bar along the scale runs from the lowest cell of the grid on show to its highest. The black frame is the best cell of {LEAST} trials or more, hatched is a "
         "cell nobody tried. A cost (parameters, FLOPs) is read per half a power of ten (10ⁿ, 3·10ⁿ), a width at its nearest power of two, dropout in steps of 0.05.</p>"
     )
     body = (
@@ -1671,7 +1721,7 @@ def one_two_five(values: Iterable[float]) -> list[float]:
 
 
 def own_field(
-    trials: pd.DataFrame, noise: Noise | None, metric: str
+    trials: pd.DataFrame, noise: Noise | None, metric: str, cards: RunCards
 ) -> tuple[str, str, go.Figure] | None:
     """Lesson 2: the receptive field in steps against the score, over the trials of the
     handed-out search, with a line at the length of a beat."""
@@ -1714,7 +1764,7 @@ def own_field(
 
 
 def own_encoder(
-    trials: pd.DataFrame, noise: Noise | None, metric: str
+    trials: pd.DataFrame, noise: Noise | None, metric: str, cards: RunCards
 ) -> tuple[str, str, go.Figure] | None:
     """Lesson 1: the score of every trial per encoder, from the small to the large."""
     if "p_encoder" not in trials or trials.p_encoder.dropna().empty:
@@ -1743,10 +1793,11 @@ LESSON3_OPTIONS = ("kernel", "skip", "gate", "moe")
 
 
 def own_plain(
-    trials: pd.DataFrame, noise: Noise | None, metric: str
+    trials: pd.DataFrame, noise: Noise | None, metric: str, cards: RunCards
 ) -> tuple[str, str, go.Figure] | None:
     """Lesson 3: the front of the trials with an option on against that of a plain head,
-    every option off, at the same FLOPs per image."""
+    every option off, at the same FLOPs per image; a run carries its card, as on the
+    Pareto curve."""
     if (
         "flops_per_image" not in trials
         or not (column(trials, "flops_per_image") > 0).any()
@@ -1761,7 +1812,7 @@ def own_plain(
     part = trials.assign(p_head=np.where(on, "with an option", "plain head"))
     fig = blocks.front(
         part, title="A plain head against a head with an option", cost="flops_per_image",
-        cost_label="FLOPs per image", score_label=metric, colour="p_head",
+        cost_label="FLOPs per image", score_label=metric, colour="p_head", **cards,
     )  # fmt: skip
     lead = (
         "Every finished trial, a plain head (every option off) against one with an option on. A "
@@ -1772,7 +1823,11 @@ def own_plain(
 
 
 OWN: dict[
-    str, Callable[[pd.DataFrame, Noise | None, str], tuple[str, str, go.Figure] | None]
+    str,
+    Callable[
+        [pd.DataFrame, Noise | None, str, RunCards],
+        tuple[str, str, go.Figure] | None,
+    ],
 ] = {
     "encoder": own_encoder,
     "field": own_field,
@@ -2219,7 +2274,9 @@ def build_page(
     figs |= front_figs
     curves_html, curves_fig = curves_view(trials, card)
     figs["curves"] = curves_fig
-    grids_html, grid_figs = grids_view(trials, card, noise, metric)
+    grids_html, grid_figs = grids_view(
+        trials, card, noise, metric, run_cards(trials, card, names, tags, people)
+    )
     figs |= grid_figs
     effects_html, effects_fig = effects_view(trials, card, noise, people, names)
     figs["effects"] = effects_fig
@@ -2455,6 +2512,7 @@ header.top{padding:14px 22px 0;max-width:1500px;margin:0 auto}
 .chips .lbl{font-size:13px;color:var(--muted);margin-right:2px}
 .chip{border:1px solid var(--rule);background:var(--card);border-radius:6px;padding:4px 10px;font-size:14px;text-decoration:none;color:var(--ink)}
 .chip[aria-pressed=true],.chip[aria-current=page]{background:var(--blue-wash);border-color:var(--blue)}
+.chip .n{color:var(--muted);font-size:12px;font-family:var(--mono)}
 .chips.metrics{margin-top:8px}
 .tag{font-family:var(--mono);font-size:11.5px;border-radius:4px;padding:2px 7px;background:var(--surface);white-space:nowrap}
 nav.views{display:flex;flex-wrap:wrap;gap:2px;border-bottom:1px solid var(--rule);margin-top:14px}
@@ -2475,7 +2533,7 @@ aside.who{display:flex;flex-direction:column;gap:10px;min-width:0}
 .tip-xy{display:flex;flex-wrap:wrap;gap:4px 16px;border-top:1px solid var(--rule);padding-top:6px;font-size:12.5px;color:var(--muted)}
 .tip-xy b{font-family:var(--mono);color:var(--ink);font-weight:600}
 .tip-click{margin-top:5px;font-size:11.5px;color:var(--muted);font-style:italic}
-#front-fig .nsewdrag{cursor:pointer}
+.fig[data-runs] .nsewdrag{cursor:pointer}
 .run{margin-top:18px;background:var(--card);border:1px solid var(--rule);border-left:6px solid var(--c,var(--ink));border-radius:12px;padding:14px 18px 16px;scroll-margin:12px}
 .run header{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .run .tip-head{font-size:17px;flex-wrap:wrap}
@@ -2548,12 +2606,13 @@ function draw(div, key) {
   const f = FIGS[key];
   if (!div || !f) return;
   // plotly draws a copy, so a restyle of the picture leaves the figure as built in FIGS;
-  // a run of view 1 is told by a card of its own, not by plotly's label
+  // a run of a figure marked data-runs is told by a card of its own, not by plotly's label
+  const runs = 'runs' in div.dataset;
   const data = structuredClone(f.data);
-  if (div.id === 'front-fig') data.forEach(t => { if (t.customdata) t.hoverinfo = 'none'; });
+  if (runs) data.forEach(t => { if (t.customdata) t.hoverinfo = 'none'; });
   Plotly.react(div, data, structuredClone(f.layout), CFG);
   div.dataset.drawn = key;
-  if (div.id === 'front-fig') hook(div);
+  if (runs) hook(div);
 }
 const tip = document.createElement('div');
 tip.className = 'tip';
@@ -2670,12 +2729,12 @@ function graphSvg(g, colour) {
     + `<defs><marker id='gh' viewBox='0 0 8 8' refX='7' refY='4' markerWidth='7' markerHeight='7' orient='auto'><path d='M0,0 L8,4 L0,8 z'/></marker></defs>`
     + `<g class='ge'>${edges}</g>${boxes}</svg>`;
 }
-// a click on a run of view 1 opens it whole under the picture
+// a click on a run opens it whole in the run panel of its view
 const RUNS =JSON.parse(document.getElementById('front-runs')?.textContent || '{}');
 const COST_WORDS = {flops_per_image: 'FLOPs per image', training_flops: 'FLOPs of training', n_params: 'parameters', n_train: 'train rows'};
 function openRun(d, div) {
   const [, , , colour, symbol, score, , key] = d;
-  const r = RUNS[key], box = $('#front-run');
+  const r = RUNS[key], box = div.closest('section.view')?.querySelector('section.run');
   if (!r || !box) return;
   tip.hidden = true;
   const metric = div.layout.yaxis.title.text || 'score';
@@ -2806,25 +2865,41 @@ function focus() {
   const mine = dots.find(on);
   if (mine !== undefined && mine !== div.data.length - 1) Plotly.moveTraces(div, mine);
 }
-// view 3: one grid at a time, its pair and its part kept as the reader moves between them
-const gst = {pair: null, facet: 'all'};
+// view 3: one grid at a time, its pair and its part kept as the reader moves between them;
+// a row of chips per axis never pooled over, the rows combined into one part
+const gst = {pair: null, at: {}, last: null};
 function gridShow(pair) {
-  const div = document.getElementById('grid-fig'), box = $(`.grid-facet[data-pair='${pair}']`);
+  const div = document.getElementById('grid-fig'), box = $(`.grid-facets[data-pair='${pair}']`);
   if (!div || !box) return;
   gst.pair = pair;
   $$('#grid-pair button').forEach(b => b.setAttribute('aria-pressed', b.dataset.pair === pair));
-  const chips = [...box.querySelectorAll('button')];
-  $$('.grid-facet').forEach(g => { g.hidden = g !== box || chips.length < 2; });
-  const b = chips.find(x => x.dataset.facet === gst.facet) || chips[0];
-  gst.facet = b.dataset.facet;
-  chips.forEach(x => x.setAttribute('aria-pressed', x === b));
-  $('#grid-of').textContent = b.dataset.of;
-  div.dataset.fig = b.dataset.key;
-  div.dataset.name = b.dataset.name;
-  if (!div.closest('section.view').hidden) draw(div, b.dataset.key);
+  $$('.grid-facets').forEach(g => { g.hidden = g !== box || !g.children.length; });
+  const parts = JSON.parse(box.dataset.parts), rows = [...box.querySelectorAll('.chips[data-axis]')];
+  const axes = rows.map(r => r.dataset.axis), at = c => parts[c.join('|')];
+  const asked = axes.map(x => gst.at[x] ?? 'all');
+  // a part no trial holds gives way: the axis chosen last keeps its value, the others go to all
+  const combo = [asked, asked.map((v, j) => (axes[j] === gst.last ? v : 'all')), asked.map(() => 'all')].find(at);
+  axes.forEach((x, j) => { gst.at[x] = combo[j]; });
+  // a chip says how many trials its part holds beside the other rows' choice; with none it hides
+  rows.forEach((r, j) => r.querySelectorAll('button').forEach(b => {
+    const p = at(combo.map((w, i) => (i === j ? b.dataset.value : w)));
+    b.hidden = !p;
+    b.querySelector('.n').textContent = p ? `(${p.n})` : '';
+    b.setAttribute('aria-pressed', b.dataset.value === combo[j]);
+  }));
+  const part = at(combo);
+  $('#grid-of').textContent = part.of;
+  div.dataset.fig = part.key;
+  div.dataset.name = part.name;
+  if (!div.closest('section.view').hidden) draw(div, part.key);
 }
 $$('#grid-pair button').forEach(b => b.onclick = () => gridShow(b.dataset.pair));
-$$('.grid-facet button').forEach(b => b.onclick = () => { gst.facet = b.dataset.facet; gridShow(gst.pair); });
+$$('.grid-facets .chips[data-axis] button').forEach(b => b.onclick = () => {
+  const x = b.closest('.chips').dataset.axis;
+  gst.at[x] = b.dataset.value;
+  gst.last = x;
+  gridShow(gst.pair);
+});
 gridShow($('#grid-pair button')?.dataset.pair);
 function light() {
   const div = document.getElementById('front-fig');

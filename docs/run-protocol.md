@@ -401,11 +401,19 @@ the choices. The five views are the same every lesson and stand in this order:
    forward pass ran), every param, and its loss and score epoch by epoch.
 2. **Learning curves**: the train and test loss of every trial per epoch, per size group.
 3. **Heatmaps**: one grid at a time. A chip per pair of axes on the card shows its grid
-   over every search that tried both, every data share together; a chip per data share
-   narrows it to that share, on the rows, columns and size of the whole grid, so what the
-   share did not try shows as hatched cells. A cell is the median of its trials above the baseline, with its count and
+   over every search that tried both, every part of the class together. Every axis the
+   card never pools over (lesson 3: encoder and data share) has a row of chips, also when
+   the class tried one value of it; a chip narrows the grid to that value, and the rows
+   combine, so one grid can be a single encoder at a single data share. A chip says in
+   brackets how many trials its part holds and hides when that part holds none. A part
+   keeps the rows, columns and size of the whole grid, so what it did not try shows as
+   hatched cells. Beside every grid stands the lesson's colour scale, with a black bar
+   from the lowest cell of that grid to its highest. A cell is the median of its trials above the baseline, with its count and
    its students. One of the two axes may be a cost (parameters, FLOPs), read per half a
    power of ten (10ⁿ, 3·10ⁿ); a width at its nearest power of two, dropout in steps of 0.05.
+   Under the heatmaps stands the lesson's own picture; where it draws trials (lesson 3: a
+   plain head against a head with an option), a trial has the card and the click of the
+   Pareto curve, and opens the whole run under that picture.
 4. **What a choice moved**: per search, how far switching one choice moved the median,
    a dot per search and per value of the axis never pooled over.
 5. **Ideas to build on**: a card per idea of a student: what it builds on, its question,
