@@ -1150,6 +1150,13 @@ class RunCards(TypedDict, total=False):
     people: Mapping[str, Look]
 
 
+def params_per_image(trials: pd.DataFrame) -> pd.Series:
+    """Parameters per training image of every trial, NaN where the parameters or the
+    training rows are unknown."""
+    params, rows_ = column(trials, "n_params"), column(trials, "n_train")
+    return (params / rows_.where(rows_ > 0)).where(params > 0)
+
+
 def run_cards(
     trials: pd.DataFrame,
     card: LessonCard,
@@ -1165,15 +1172,29 @@ def run_cards(
             a for a in (*card.never_pooled, *card.colour) if f"p_{a}" in trials
         )
     )
-    facts = (
-        pd.Series(
-            [
-                " · ".join(f"{axis_word(a)} {chip_value(v)}" for a, v in zip(point, vals, strict=True) if is_set(v))
-                for vals in zip(*(trials[f"p_{a}"] for a in point), strict=True)
-            ],
-            index=trials.index,
-        )
+    per_image = params_per_image(trials)
+
+    def facts_of(i: int, vals: tuple[object, ...]) -> str:
+        parts = [
+            f"{axis_word(a)} {chip_value(v)}"
+            for a, v in zip(point, vals, strict=True)
+            if is_set(v)
+        ]
+        v = per_image.iloc[i]
+        if math.isfinite(v):
+            parts.append(
+                f"params per image {v:.0f}" if v >= 10 else f"params per image {v:.1f}"
+            )
+        return " · ".join(parts)
+
+    rows_of = (
+        zip(*(trials[f"p_{a}"] for a in point), strict=True)
         if point
+        else [()] * len(trials)
+    )
+    facts = (
+        pd.Series([facts_of(i, vals) for i, vals in enumerate(rows_of)], index=trials.index)
+        if point or per_image.notna().any()
         else None
     )  # fmt: skip
     return {
@@ -1422,16 +1443,33 @@ def final_cost(finals: pd.DataFrame, idea: SimpleNamespace, cost: str) -> float:
 # ---- view 2: how the models learn ------------------------------------------------------
 
 
+# the groups of view 2 by data share (images per class) and by parameters per training image,
+# a decade each
+BY_SHARE = (
+    (0, 100, "under 100 per class"),
+    (100, 1000, "100 to 1000"),
+    (1000, math.inf, "over 1000"),
+)
+BY_IMAGE = (
+    (0, 10, "under 10 params per image"),
+    (10, 100, "10 to 100"),
+    (100, math.inf, "over 100"),
+)
+
+
 def curves_view(
     trials: pd.DataFrame,
     card: LessonCard,
     metric: str,
     cards: RunCards | None = None,
-) -> tuple[str, go.Figure]:
-    """View 2: the train and test loss of every trial per epoch, a panel per size of the card,
-    on the runs the card names, or the handed-out search, or every trial. Hovering a line
-    shows the card of its trial and a click opens the trial in the run panel under the
-    picture (`cards`, as `run_cards` gives them; the cost on the card is the card's first)."""
+) -> tuple[str, dict[str, go.Figure]]:
+    """View 2: the train and test loss of every trial per epoch, on the runs the card names,
+    or the handed-out search, or every trial, in panels by the size of the model (the card's
+    `sizes`). Where the trials carry a data share or know their parameters and training rows,
+    a chip regroups the same curves by data share or by parameters per training image. One
+    figure per grouping, keyed `curves|<column>`. Hovering a line shows the card of its
+    trial and a click opens the trial in the run panel under the picture (`cards`, as
+    `run_cards` gives them; the cost on the card is the card's first)."""
     axis, value = card.curves_of or ("", "")
     on = trials[f"p_{axis}"].astype(str) == value if f"p_{axis}" in trials else None
     if on is not None and on.any():
@@ -1440,25 +1478,55 @@ def curves_view(
         part, which = trials[trials.origin == "notebook"], "the handed-out search"
     else:
         part, which = trials, "every finished trial"
+    part = part.assign(_per_image=params_per_image(part))
     cost, cost_label = next(
         ((c, w) for c, w in card.costs if (column(trials, c) > 0).any()), card.costs[0]
     )
     have = cards or RunCards()
-    fig = blocks.curves(
-        part, title=f"Loss per epoch, {which}", groups=card.sizes, noun="trials",
-        cost=cost, label=have.get("label"), detail=have.get("detail"),
-        facts=have.get("facts"), key=have.get("key"), people=have.get("people"),
-    )  # fmt: skip
+    groupings = [("n_params", "parameters", card.sizes, "n_params")]
+    if "p_per_class" in part and column(part, "p_per_class").notna().any():
+        groupings.append(("per_class", axis_word("per_class"), BY_SHARE, "p_per_class"))
+    if part._per_image.notna().any():
+        groupings.append(("per_image", "parameters per image", BY_IMAGE, "_per_image"))
+    figs = {
+        f"curves|{by}": blocks.curves(
+            part,
+            title=f"Loss per epoch, {which}",
+            groups=groups,
+            size=size,
+            noun="trials",
+            cost=cost,
+            label=have.get("label"),
+            detail=have.get("detail"),
+            facts=have.get("facts"),
+            key=have.get("key"),
+            people=have.get("people"),
+        )
+        for by, _, groups, size in groupings
+    }
     lead = (
         f"The test loss and the train loss after every epoch of {which}, a line per trial, by the size of "
         "the model. A test loss that turns up while the train loss keeps falling is a model learning "
         "its training set by heart."
     )
+    chips = ""
+    if len(groupings) > 1:
+        names = [name for _, name, _, _ in groupings[1:]]
+        lead += f" The panels can also be grouped by {' and by '.join(names)}."
+        chips = (
+            "<div class='chips' id='curves-by'><span class='lbl'>panels by</span>"
+            + "".join(
+                f"<button type='button' class='chip' data-fig='curves|{by}' "
+                f"aria-pressed='{str(k == 0).lower()}'>{esc(name)}</button>"
+                for k, (by, name, _, _) in enumerate(groupings)
+            )
+            + "</div>"
+        )
     return (
-        f"<p class='lead'>{esc(lead)}</p><div class='fig' id='curves' data-fig='curves' data-runs "
+        f"<p class='lead'>{esc(lead)}</p>{chips}<div class='fig' id='curves' data-fig='curves|n_params' data-runs "
         f"data-score='{esc(metric)}' data-cost='{esc(cost_label)}'></div>"
         "<section class='run' aria-live='polite' hidden></section>"
-    ), fig
+    ), figs
 
 
 # ---- view 3: two choices together ------------------------------------------------------
@@ -2300,8 +2368,8 @@ def build_page(
     )
     figs |= front_figs
     cards = run_cards(trials, card, names, tags, people)
-    curves_html, curves_fig = curves_view(trials, card, metric, cards)
-    figs["curves"] = curves_fig
+    curves_html, curves_figs = curves_view(trials, card, metric, cards)
+    figs |= curves_figs
     grids_html, grid_figs = grids_view(trials, card, noise, metric, cards)
     figs |= grid_figs
     effects_html, effects_fig = effects_view(
@@ -2958,6 +3026,12 @@ $$('.who-list button').forEach(b => b.onclick = () => { st.who = st.who === b.da
 $$('#idea-chips button').forEach(b => b.onclick = () => {
   $$('#idea-chips button').forEach(o => o.setAttribute('aria-pressed', o === b));
   $$('article.idea').forEach(a => a.hidden = !!b.dataset.who && a.dataset.who !== b.dataset.who);
+});
+$$('#curves-by button').forEach(b => b.onclick = () => {
+  $$('#curves-by button').forEach(o => o.setAttribute('aria-pressed', o === b));
+  const div = document.getElementById('curves');
+  div.dataset.fig = b.dataset.fig;
+  draw(div, b.dataset.fig);
 });
 $$('#effort-of button').forEach(b => b.onclick = () => {
   $$('#effort-of button').forEach(o => o.setAttribute('aria-pressed', o === b));

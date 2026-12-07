@@ -401,7 +401,8 @@ the choices. The five views are the same every lesson and stand in this order:
    forward pass ran), every param, and its loss and score epoch by epoch.
 2. **Learning curves**: the train and test loss of every trial per epoch, per size group.
    Pointing at a line shows the card of its trial; a click opens the whole run under the
-   picture.
+   picture. A row of chips regroups the same curves into panels by parameters, by data share
+   (lesson 3) and by parameters per training image, a decade each.
 3. **Heatmaps**: one grid at a time. A chip per pair of axes on the card shows its grid
    over every search that tried both, every part of the class together. Every axis the
    card never pools over (lesson 3: encoder and data share) has a row of chips, also when

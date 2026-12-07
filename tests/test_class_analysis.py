@@ -1201,11 +1201,80 @@ def test_the_effects_and_curves_views_carry_the_run_panel_and_the_cards():
     # the best trial on the side that scored higher, so a ref that exists in the page
     assert all(c[7] in set(trials.ref) for c in skip)
     assert skip[0][5] == pytest.approx(trials[trials.ref == skip[0][7]].score.iloc[0])
-    html, fig = class_analysis.curves_view(trials, card, "score", cards)
-    assert "data-fig='curves' data-runs" in html and "<section class='run'" in html
+    html, figs = class_analysis.curves_view(trials, card, "score", cards)
+    assert (
+        "data-fig='curves|n_params' data-runs" in html
+        and "<section class='run'" in html
+    )
+    fig = figs["curves|n_params"]
     lines = [t for t in fig.data if t.customdata is not None]
     assert lines and all(len(t.customdata) == len(t.x) for t in lines)
     assert {t.customdata[0][7] for t in lines} <= set(trials.ref)
+
+
+def curve_trials(share: bool):
+    people = class_analysis.looks(["a"])
+    n = 6
+    trials = (
+        encoder_trials()
+        .iloc[:n]
+        .assign(
+            ref=[f"r{i}" for i in range(n)],
+            n_params=[1e4, 1e4, 1e5, 1e5, 1e6, 1e6],
+            n_train=[2000.0] * 4 + [1000.0] * 2,
+            losses=[([1.0, 0.5], [1.1, 0.9])] * n,
+        )
+    )
+    if share:
+        trials = trials.assign(p_per_class=[16, 100, 100, 500, 2400, 2400])
+    return trials, people
+
+
+def test_curves_regroup_by_data_share_and_parameters_per_image():
+    card = class_analysis.card_of(3)
+    trials, people = curve_trials(share=True)
+    cards = class_analysis.run_cards(trials, card, {}, {}, people)
+    html, figs = class_analysis.curves_view(trials, card, "score", cards)
+    assert list(figs) == ["curves|n_params", "curves|per_class", "curves|per_image"]
+    assert html.count("<button type='button' class='chip' data-fig='curves|") == 3
+    assert (
+        "panels by" in html and "data share" in html and "parameters per image" in html
+    )
+    assert "grouped by data share and by parameters per image" in html
+    assert "id='curves' data-fig='curves|n_params'" in html
+    titles = [a.text for a in figs["curves|per_class"].layout.annotations]
+    assert any("under 100 per class · 1 trials" in t for t in titles)
+    assert any("100 to 1000 · 3 trials" in t for t in titles)
+    assert any("over 1000 · 2 trials" in t for t in titles)
+    titles = [a.text for a in figs["curves|per_image"].layout.annotations]
+    assert any("under 10 params per image · 2 trials" in t for t in titles)
+    assert any("10 to 100 · 2 trials" in t for t in titles)
+    assert any("over 100 · 2 trials" in t for t in titles)
+
+
+def test_curves_without_a_data_share_have_two_groupings_and_none_without_rows():
+    card = class_analysis.card_of(1)
+    trials, _ = curve_trials(share=False)
+    html, figs = class_analysis.curves_view(trials, card, "score", None)
+    assert list(figs) == ["curves|n_params", "curves|per_image"]
+    assert html.count("<button type='button' class='chip' data-fig='curves|") == 2
+    html, figs = class_analysis.curves_view(
+        trials.drop(columns="n_train"), card, "score", None
+    )
+    assert list(figs) == ["curves|n_params"] and "panels by" not in html
+
+
+def test_a_run_card_says_its_parameters_per_image():
+    card = class_analysis.card_of(1)
+    trials, people = curve_trials(share=False)
+    cards = class_analysis.run_cards(trials, card, {}, {}, people)
+    assert "params per image 5.0" in cards["facts"].iloc[0]
+    assert "params per image 1000" in cards["facts"].iloc[-1]
+    small = trials.assign(n_train=1e5)
+    assert (
+        "params per image 0.1"
+        in class_analysis.run_cards(small, card, {}, {}, people)["facts"].iloc[0]
+    )
 
 
 def test_a_login_that_joins_later_shifts_nobody_and_the_grey_is_the_teachers():
@@ -1266,7 +1335,7 @@ def what_is_drawn(page):
     figs = figures(page)
     return {
         "front": all(figs[k]["data"] for k in figs if k.count("|") == 2),
-        "curves": bool(figs["curves"]["data"]),
+        "curves": bool(figs["curves|n_params"]["data"]),
         "grid": any(figs[k]["data"] for k in figs if k.startswith("grid")),
         "contrast": bool(figs["effects"]["data"]),
     }
