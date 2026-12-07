@@ -400,6 +400,8 @@ the choices. The five views are the same every lesson and stand in this order:
    components, a circle where two paths join; a run without a graph lists the layers its
    forward pass ran), every param, and its loss and score epoch by epoch.
 2. **Learning curves**: the train and test loss of every trial per epoch, per size group.
+   Pointing at a line shows the card of its trial; a click opens the whole run under the
+   picture.
 3. **Heatmaps**: one grid at a time. A chip per pair of axes on the card shows its grid
    over every search that tried both, every part of the class together. Every axis the
    card never pools over (lesson 3: encoder and data share) has a row of chips, also when
@@ -415,7 +417,9 @@ the choices. The five views are the same every lesson and stand in this order:
    plain head against a head with an option), a trial has the card and the click of the
    Pareto curve, and opens the whole run under that picture.
 4. **What a choice moved**: per search, how far switching one choice moved the median,
-   a dot per search and per value of the axis never pooled over.
+   a dot per search and per value of the axis never pooled over. Pointing at a dot shows
+   who ran the search, its idea and how far the median moved; a click opens, under the
+   picture, the best trial of that search on the side of the switch that scored higher.
 5. **Ideas to build on**: a card per idea of a student: what it builds on, its question,
    what its final changed against its parent or the handed-out design, its score, cost
    and parameters, and the `builds_on` line to copy into `study.py`.

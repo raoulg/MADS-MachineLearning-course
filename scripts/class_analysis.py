@@ -1422,9 +1422,16 @@ def final_cost(finals: pd.DataFrame, idea: SimpleNamespace, cost: str) -> float:
 # ---- view 2: how the models learn ------------------------------------------------------
 
 
-def curves_view(trials: pd.DataFrame, card: LessonCard) -> tuple[str, go.Figure]:
+def curves_view(
+    trials: pd.DataFrame,
+    card: LessonCard,
+    metric: str,
+    cards: RunCards | None = None,
+) -> tuple[str, go.Figure]:
     """View 2: the train and test loss of every trial per epoch, a panel per size of the card,
-    on the runs the card names, or the handed-out search, or every trial."""
+    on the runs the card names, or the handed-out search, or every trial. Hovering a line
+    shows the card of its trial and a click opens the trial in the run panel under the
+    picture (`cards`, as `run_cards` gives them; the cost on the card is the card's first)."""
     axis, value = card.curves_of or ("", "")
     on = trials[f"p_{axis}"].astype(str) == value if f"p_{axis}" in trials else None
     if on is not None and on.any():
@@ -1433,15 +1440,25 @@ def curves_view(trials: pd.DataFrame, card: LessonCard) -> tuple[str, go.Figure]
         part, which = trials[trials.origin == "notebook"], "the handed-out search"
     else:
         part, which = trials, "every finished trial"
-    fig = blocks.curves(
-        part, title=f"Loss per epoch, {which}", groups=card.sizes, noun="trials"
+    cost, cost_label = next(
+        ((c, w) for c, w in card.costs if (column(trials, c) > 0).any()), card.costs[0]
     )
+    have = cards or RunCards()
+    fig = blocks.curves(
+        part, title=f"Loss per epoch, {which}", groups=card.sizes, noun="trials",
+        cost=cost, label=have.get("label"), detail=have.get("detail"),
+        facts=have.get("facts"), key=have.get("key"), people=have.get("people"),
+    )  # fmt: skip
     lead = (
         f"The test loss and the train loss after every epoch of {which}, a line per trial, by the size of "
         "the model. A test loss that turns up while the train loss keeps falling is a model learning "
         "its training set by heart."
     )
-    return f"<p class='lead'>{esc(lead)}</p>", fig
+    return (
+        f"<p class='lead'>{esc(lead)}</p><div class='fig' id='curves' data-fig='curves' data-runs "
+        f"data-score='{esc(metric)}' data-cost='{esc(cost_label)}'></div>"
+        "<section class='run' aria-live='polite' hidden></section>"
+    ), fig
 
 
 # ---- view 3: two choices together ------------------------------------------------------
@@ -1850,11 +1867,19 @@ def effects_view(
     noise: Noise | None,
     people: Mapping[str, Look],
     names: Mapping[str, str],
+    metric: str,
+    cards: RunCards | None = None,
 ) -> tuple[str, go.Figure]:
     """View 4: per axis a dot per search that tried it both ways, and per value of the
     axis never pooled over, so no dot mixes two encoders; the never-pooled axis itself
     is one dot per search. The handed-out search is a black diamond. Under it a line
-    for a number whose best value lies at an edge (`edge_line`)."""
+    for a number whose best value lies at an edge (`edge_line`).
+
+    Hovering a dot shows who ran the search, its idea, what was switched and how far the
+    median moved. A click opens the best finished trial of that search on the side of the
+    switch whose median is higher, in the run panel under the picture (`cards`, as
+    `run_cards` gives them). A dot with no trial that has a `ref` shows its card without
+    the click."""
     axes = choices_of(trials, card)
     split = split_axis(trials, card)
     trials = with_split(trials, split)
@@ -1872,6 +1897,7 @@ def effects_view(
     fig = blocks.contrast(
         trials, axes, title="What a choice moved", searches=searches, looks=people,
         names=names, distinct=distinct, band=100 * noise.spread if noise is not None else None,
+        detail=(cards or {}).get("detail"), key=(cards or {}).get("key"),
     )  # fmt: skip
     lines = []
     for a in axes:
@@ -1907,7 +1933,8 @@ def effects_view(
         )
     )
     return (
-        f"<p class='lead'>{esc(lead)}</p><div class='fig' id='effects' data-fig='effects'></div>"
+        f"<p class='lead'>{esc(lead)}</p><div class='fig' id='effects' data-fig='effects' data-runs "
+        f"data-score='{esc(metric)}'></div><section class='run' aria-live='polite' hidden></section>"
         + "".join(f"<p class='callout'>{esc(t)}</p>" for t in lines if t)
     ), fig
 
@@ -2272,17 +2299,18 @@ def build_page(
         trials, card, noise, metric, people, names, tags, ids, finals
     )
     figs |= front_figs
-    curves_html, curves_fig = curves_view(trials, card)
+    cards = run_cards(trials, card, names, tags, people)
+    curves_html, curves_fig = curves_view(trials, card, metric, cards)
     figs["curves"] = curves_fig
-    grids_html, grid_figs = grids_view(
-        trials, card, noise, metric, run_cards(trials, card, names, tags, people)
-    )
+    grids_html, grid_figs = grids_view(trials, card, noise, metric, cards)
     figs |= grid_figs
-    effects_html, effects_fig = effects_view(trials, card, noise, people, names)
+    effects_html, effects_fig = effects_view(
+        trials, card, noise, people, names, metric, cards
+    )
     figs["effects"] = effects_fig
     bodies = {
         "front": front_html,
-        "curves": curves_html + "<div class='fig' id='curves' data-fig='curves'></div>",
+        "curves": curves_html,
         "grids": grids_html,
         "effects": effects_html,
         "ideas": ideas_view(
@@ -2639,18 +2667,28 @@ function icon(symbol, c) {
   const shape = SHAPES[(symbol || 'circle').replace(/-open$/, '')] || SHAPES.circle;
   return `<svg width='16' height='16' viewBox='0 0 16 16' fill='${open ? 'none' : c}' stroke='${c}' stroke-width='${open ? 1.6 : 0}' aria-hidden='true'>${shape}</svg>`;
 }
+// the words for the two numbers of a card: a picture names them itself or its axes do
+function axisWords(div) {
+  return {
+    score: div.dataset.score || div.layout.yaxis?.title?.text || 'score',
+    cost: div.dataset.cost || div.layout.xaxis?.title?.text || 'cost',
+  };
+}
 function card(d, div) {
   const [name, idea, facts, colour, symbol, score, cost] = d;
   const lines = (facts || '').split(' · ').filter(Boolean).map(f => {
     const at = f.lastIndexOf(' ');
     return `<dt>${html(f.slice(0, at))}</dt><dd>${html(f.slice(at + 1))}</dd>`;
   }).join('');
-  const y = div.layout.yaxis.title.text || 'score', x = div.layout.xaxis.title.text || 'cost';
+  const w = axisWords(div);
+  const nums = [[score, w.score, v => Number(v).toFixed(3)], [cost, w.cost, sci]]
+    .filter(([v]) => v != null && Number.isFinite(Number(v)))
+    .map(([v, t, f]) => `<span>${html(t)} <b>${f(v)}</b></span>`).join('');
   tip.style.setProperty('--c', colour);
   return `<div class='tip-head'>${icon(symbol, colour)}<span>${html(name)}</span></div>`
     + (idea ? `<div class='tip-idea'>${html(idea)}</div>` : '')
     + (lines ? `<dl class='tip-facts'>${lines}</dl>` : '')
-    + `<div class='tip-xy'><span>${html(y)} <b>${Number(score).toFixed(3)}</b></span><span>${html(x)} <b>${sci(cost)}</b></span></div>`
+    + (nums ? `<div class='tip-xy'>${nums}</div>` : '')
     + (d[7] ? `<div class='tip-click'>click to open the whole run</div>` : '');
 }
 // above and left of the mouse, where the front has already been read, with room around the mouse
@@ -2737,7 +2775,7 @@ function openRun(d, div) {
   const r = RUNS[key], box = div.closest('section.view')?.querySelector('section.run');
   if (!r || !box) return;
   tip.hidden = true;
-  const metric = div.layout.yaxis.title.text || 'score';
+  const metric = axisWords(div).score;
   const costs = Object.entries(r.costs).map(([k, v]) =>
     `<span><b>${k === 'n_train' ? Math.round(v).toLocaleString('en') : sci(v)}</b> ${COST_WORDS[k] || html(k)}</span>`).join('');
   const words = [['Asked', r.idea], ['Expected', r.expects], ['Builds on', r.builds_on]]

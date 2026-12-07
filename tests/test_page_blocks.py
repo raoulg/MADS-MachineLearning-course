@@ -148,6 +148,47 @@ def test_the_curves_draw_every_run_in_a_panel_per_size_with_its_count():
     assert trials.layout.annotations[0].text == "small · 3 trials"
 
 
+def test_a_curve_carries_the_card_of_its_run_at_every_point():
+    runs = pd.DataFrame({
+        "n_params": [10, 10], "score": [0.7, 0.8], "flops": [1e6, 2e6], "student": ["ann", "ben"],
+        "losses": [([1.0, 0.5], [1.1, 0.9]), ([0.8, 0.4, 0.2], [0.9, 0.7, 0.8])],
+    })  # fmt: skip
+    fig = blocks.curves(
+        runs, title="t", groups=[(0, 100, "small")], cost="flops",
+        label=pd.Series(["Ann", "Ben"]), detail=pd.Series(["wide", "deep"]),
+        key=pd.Series(["r0", "r1"]), people=looks(["ann", "ben"]),
+    )  # fmt: skip
+    lines = [t for t in fig.data if t.customdata is not None]
+    assert len(lines) == 4  # a train and a test line per run
+    ben = [t for t in lines if t.customdata[0][7] == "r1"]
+    assert len(ben) == 2 and all(len(t.customdata) == len(t.x) == 3 for t in ben)
+    label, detail, _, colour, _, score, cost, key = ben[0].customdata[0]
+    assert (label, detail, score, cost, key) == ("Ben", "deep", 0.8, 2e6, "r1")
+    assert colour == looks(["ann", "ben"])["ben"].colour
+    plain_ = blocks.curves(runs, title="t", groups=[(0, 100, "small")])
+    assert all(t.customdata is None for t in plain_.data)
+
+
+def test_a_contrast_dot_carries_the_best_run_of_the_higher_side():
+    runs = runs_of_two_searches()
+    keyed = pd.Series([f"r{i}" for i in range(len(runs))], index=runs.index)
+    fig = blocks.contrast(
+        runs, ["depth"], title="moved", looks=looks(["ann", "ben"]),
+        detail=pd.Series("an idea", index=runs.index), key=keyed,
+    )  # fmt: skip
+    dots = [t for t in fig.data if t.customdata is not None]
+    assert dots
+    for t in dots:
+        for card in t.customdata:
+            assert card[7] in set(keyed) and card[1] == "an idea"
+            assert runs.score[keyed[keyed == card[7]].index[0]] == card[5]
+            assert "depth" in card[2] and "moved" in card[2]
+    nokey = blocks.contrast(
+        runs, ["depth"], title="moved", detail=pd.Series("x", index=runs.index)
+    )
+    assert all(c[7] == "" for t in nokey.data for c in t.customdata)
+
+
 def test_the_loss_axis_of_the_curves_passes_a_run_that_blew_up():
     calm = [([1.0, 0.5], [1.0, 0.6])] * 200
     runs = pd.DataFrame(

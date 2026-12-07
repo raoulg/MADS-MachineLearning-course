@@ -93,6 +93,45 @@ def _score_range(scores: pd.Series) -> tuple[float, float]:
     return float(ys[int(0.03 * (len(ys) - 1))]), float(ys[-1])
 
 
+def _text_of(series: pd.Series | None, index: pd.Index) -> pd.Series:
+    """`series` at `index` as plain text, empty where it has nothing."""
+    if series is None:
+        return pd.Series("", index=index, dtype=object)
+    return series.reindex(index).fillna("").map(plain)
+
+
+def _cards(
+    runs: pd.DataFrame,
+    *,
+    label: pd.Series | None,
+    detail: pd.Series | None,
+    facts: pd.Series | None,
+    key: pd.Series | None,
+    people: Mapping[str, Look] | None,
+    who: str,
+    score: str,
+    cost: str | None,
+) -> dict[Any, list[Any]]:
+    """The card of every run, by its index in `runs`: `[label, detail, facts, colour,
+    symbol, score, cost, key]`, as `front` carries it in a dot's `customdata`. A score or
+    cost the run does not have is NaN."""
+    idx = runs.index
+    faces = people or {}
+    person = runs[who].astype(str) if who in runs else pd.Series("", index=idx, dtype=object)  # fmt: skip
+    keys = key.reindex(idx).fillna("").astype(str) if key is not None else pd.Series("", index=idx)  # fmt: skip
+    scores = pd.to_numeric(runs[score], errors="coerce") if score in runs else pd.Series(np.nan, index=idx)  # fmt: skip
+    costs = pd.to_numeric(runs[cost], errors="coerce") if cost and cost in runs else pd.Series(np.nan, index=idx)  # fmt: skip
+    text, more, lines = (
+        _text_of(label, idx),
+        _text_of(detail, idx),
+        _text_of(facts, idx),
+    )
+    return {
+        i: [t, m, f, faces.get(p, NOBODY).colour, faces.get(p, NOBODY).symbol, float(s), float(c), k]
+        for i, t, m, f, p, s, c, k in zip(idx, text, more, lines, person, scores, costs, keys, strict=True)
+    }  # fmt: skip
+
+
 def front(
     runs: pd.DataFrame,
     *,
@@ -381,12 +420,27 @@ def curves(
     losses: str = "losses",
     noun: str = "runs",
     height: int = 460,
+    score: str = "score",
+    cost: str | None = None,
+    label: pd.Series | None = None,
+    detail: pd.Series | None = None,
+    facts: pd.Series | None = None,
+    key: pd.Series | None = None,
+    people: Mapping[str, Look] | None = None,
+    who: str = "student",
 ) -> go.Figure:
     """The loss of every run after every epoch, a line per run, test in one hue and train in
     another, one panel per group of `groups` (from, up to, its name) of the runs' `size`, with the
     number of runs in its title (counted as `noun`). `losses` holds a run's (train, test)
     loss per epoch. The loss axis ends just above what all but a few points reach, so a
-    run that blew up does not flatten the others."""
+    run that blew up does not flatten the others.
+
+    With a `key`, every point of a run's two lines carries the run's card in its
+    `customdata`, as `front` does for a dot: `[label, detail, facts, colour, symbol, score,
+    cost, key]`, `score` and `cost` the run's columns of those names (`cost` None: no
+    cost), colour and symbol those of its `who` in `people`; its `hovertext` holds the
+    same as plain text. A page can then show the card on hover and open the whole run on
+    a click."""
     _needs("curves", runs, losses, size)
     has = runs[runs[losses].map(lambda v: isinstance(v, list | tuple) and len(v) == 2)]
     if has.empty or not groups:
@@ -398,6 +452,12 @@ def curves(
         subplot_titles=[plain(f"{w} · {len(p)} {noun}") for (_, _, w), p in zip(groups, parts, strict=True)],
     )  # fmt: skip
     seen: list[float] = []
+    cards = None
+    if key is not None:
+        cards = _cards(
+            has, label=label, detail=detail, facts=facts, key=key,
+            people=people, who=who, score=score, cost=cost,
+        )  # fmt: skip
     for k, part in enumerate(parts):
         ref = "" if k == 0 else str(k + 1)
         if part.empty:
@@ -408,13 +468,18 @@ def curves(
             continue
         for at, name, hue in ((0, "train loss", HUES[1]), (1, "test loss", HUES[0])):
             # a trace per run, so that lines lying over each other show as a darker band
-            for n, pair in enumerate(part[losses]):
+            for i, pair in part[losses].items():
                 values = [float(v) for v in pair[at]]
                 seen += values
+                card = {} if cards is None else {
+                    "customdata": [cards[i]] * len(values), "hoverinfo": "text",
+                    "hovertext": "<br>".join(p for p in cards[i][:2] if p),
+                }  # fmt: skip
                 fig.add_scatter(
                     x=list(range(1, len(values) + 1)), y=values, mode="lines", name=name, legendgroup=name,
                     showlegend=False, line={"color": hue, "width": 1}, opacity=0.22,
-                    row=1, col=k + 1, hovertemplate=f"epoch %{{x}}: {name} %{{y:.3f}}<extra></extra>",
+                    row=1, col=k + 1,
+                    **(card or {"hovertemplate": f"epoch %{{x}}: {name} %{{y:.3f}}<extra></extra>"}),
                 )  # fmt: skip
         fig.update_xaxes(title_text="epoch", row=1, col=k + 1)
     for name, hue in (("train loss", HUES[1]), ("test loss", HUES[0])):
@@ -603,6 +668,8 @@ def contrast(
     band: float | None = None,
     scale: float = 100,
     unit: str = "pt",
+    detail: pd.Series | None = None,
+    key: pd.Series | None = None,
 ) -> go.Figure:
     """What switching one choice moved: a row per axis of `axes` (per level switched to,
     for a choice), a dot per search that tried it both ways (`moved`) at the difference
@@ -611,7 +678,17 @@ def contrast(
     axis but the encoder itself). A dot has the colour and marker of who ran the search
     (`looks`); a search of `distinct` is a black diamond named as it says. A dot of
     fewer than `LEAST` runs at one of its two levels is open. `band`, in `unit`, is a
-    band around zero: how far one run moves when run again."""
+    band around zero: how far one run moves when run again.
+
+    With `detail` (the idea of each run) or `key` (the key of each run), every dot carries
+    a card in its `customdata`, `[label, detail, facts, colour, symbol, score, cost, key]`
+    as `front` does: `label` who ran the search, `detail` the idea of the run shown,
+    `facts` what was switched and how far the median moved, colour and symbol those of the
+    dot, `score` the score of the run shown and `cost` NaN. The run shown is the best
+    scoring run of that search with a `key`, on the side of the switch whose median is
+    higher (the level switched to when they are level); `key` is empty and `score` NaN
+    for a dot without such a run, so a page can open the run on a click only where there
+    is one."""
     column = {a: (searches or {}).get(a, search) for a in axes}
     _needs("contrast", runs, score, *column.values())
     found = [m for a in axes if not (m := moved(runs, a, column[a], score)).empty]
@@ -632,30 +709,48 @@ def contrast(
     order = list(dict.fromkeys(table.row))
     distinct = distinct or {}
     fig = go.Figure()
+    carded = detail is not None or key is not None
+    named = {a: levels(runs[f"p_{a}"])[0] for a in axes if f"p_{a}" in runs}
+    keys = key.reindex(runs.index).fillna("").astype(str) if key is not None else pd.Series("", index=runs.index)  # fmt: skip
+    scores = pd.to_numeric(runs[score], errors="coerce")
+    text = _text_of(detail, runs.index)
     groups = [("search", s) for s in distinct if s in set(table.search)]
     people = list(dict.fromkeys(table[~table.search.isin(list(distinct))].who))
     groups += [("who", p) for p in [p for p in (looks or {}) if p in people] + sorted(p for p in people if p not in (looks or {}))]  # fmt: skip
     legend: set[str] = (
         set()
     )  # a name stands once in the legend, however many searches it has
-    for kind, key in groups:
-        mine = table[table.search == key] if kind == "search" else table[(table.who == key) & ~table.search.isin(list(distinct))]  # fmt: skip
+    for kind, which in groups:
+        mine = table[table.search == which] if kind == "search" else table[(table.who == which) & ~table.search.isin(list(distinct))]  # fmt: skip
         if kind == "search":
-            look, name, size = Look(INK, "diamond"), distinct[key], 15
+            look, name, size = Look(INK, "diamond"), distinct[which], 15
         else:
-            look, name, size = (looks or {}).get(key, NOBODY), _name(names, key), 12
+            look, name, size = (looks or {}).get(which, NOBODY), _name(names, which), 12
         base = look.symbol.removesuffix("-open")
         thin = base in ("x", "cross")
         symbols = [base if e else (f"{base}-thin-open" if thin else f"{base}-open") for e in mine.enough]  # fmt: skip
+        shown: dict[str, Any] = {}
+        if carded:
+            cards = []
+            for sym, d in zip(symbols, _records(mine), strict=True):
+                pool = (runs[column[d.axis]].astype(str) == d.search) & (named[d.axis] == (d.to if d.moved >= 0 else d.start)) & scores.notna() & (keys != "")  # fmt: skip
+                best = scores[pool].idxmax() if pool.any() else None
+                facts = f"{d.axis} {str(d.start).replace(' ', chr(160))}→{str(d.to).replace(' ', chr(160))} · moved {scale * d.moved:+.1f}{unit}"  # fmt: skip
+                cards.append([
+                    plain(name), text[best] if best is not None else "", plain(facts), look.colour, sym,
+                    float(scores[best]) if best is not None else float("nan"), float("nan"),
+                    keys[best] if best is not None else "",
+                ])  # fmt: skip
+            shown = {"customdata": cards}
         fig.add_scatter(
-            x=scale * mine.moved, y=mine.row, mode="markers", name=plain(name), meta=key,
+            x=scale * mine.moved, y=mine.row, mode="markers", name=plain(name), meta=which,
             legendgroup=name, showlegend=name not in legend,
             marker={"size": size, "symbol": symbols, "color": look.colour, "line": {"width": 1.6, "color": look.colour}},
             hovertext=[
                 plain(f"{name} · {s}<br>{a} {f} → {t}: {scale * m:+.1f} {unit}")
                 for s, a, f, t, m in zip(mine.search, mine.axis, mine.start, mine.to, mine.moved, strict=True)
             ],
-            hoverinfo="text",
+            hoverinfo="text", **shown,
         )  # fmt: skip
         legend.add(name)
     if band:

@@ -1170,7 +1170,7 @@ def encoder_trials():
 def test_a_choice_moved_is_read_per_encoder_and_the_encoder_per_search():
     people = class_analysis.looks(["a"])
     _, fig = class_analysis.effects_view(
-        encoder_trials(), class_analysis.card_of(1), None, people, {}
+        encoder_trials(), class_analysis.card_of(1), None, people, {}, "score"
     )
     [dots] = [t for t in fig.data if t.meta == "a"]
     rows = list(dots.y)
@@ -1181,6 +1181,31 @@ def test_a_choice_moved_is_read_per_encoder_and_the_encoder_per_search():
     assert skip == pytest.approx([1.0, 5.0])
     hover = " ".join(dots.hovertext)
     assert "encoder dinov2-small" in hover and "encoder dinov2-large" in hover
+
+
+def test_the_effects_and_curves_views_carry_the_run_panel_and_the_cards():
+    people = class_analysis.looks(["a"])
+    trials = encoder_trials().assign(
+        ref=lambda t: [f"r{i}" for i in range(len(t))],
+        n_params=100.0,
+        losses=[([1.0, 0.5], [1.1, 0.9])] * 12,
+    )
+    card = class_analysis.card_of(1)
+    cards = class_analysis.run_cards(trials, card, {}, {}, people)
+    html, fig = class_analysis.effects_view(
+        trials, card, None, people, {}, "score", cards
+    )
+    assert "data-fig='effects' data-runs" in html and "<section class='run'" in html
+    [dots] = [t for t in fig.data if t.meta == "a"]
+    skip = [c for c, y in zip(dots.customdata, dots.y, strict=True) if y == "skip on"]
+    # the best trial on the side that scored higher, so a ref that exists in the page
+    assert all(c[7] in set(trials.ref) for c in skip)
+    assert skip[0][5] == pytest.approx(trials[trials.ref == skip[0][7]].score.iloc[0])
+    html, fig = class_analysis.curves_view(trials, card, "score", cards)
+    assert "data-fig='curves' data-runs" in html and "<section class='run'" in html
+    lines = [t for t in fig.data if t.customdata is not None]
+    assert lines and all(len(t.customdata) == len(t.x) for t in lines)
+    assert {t.customdata[0][7] for t in lines} <= set(trials.ref)
 
 
 def test_a_login_that_joins_later_shifts_nobody_and_the_grey_is_the_teachers():
