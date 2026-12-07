@@ -785,6 +785,7 @@ def test_a_card_reads_its_final_against_its_parent_with_its_spread():
     assert arrow.spread_pt == pytest.approx(1.0)
     page = class_analysis.build_page(df, 1)
     assert "+1.5 ± 1.0 pt on what it builds on" in page
+    assert "<span class='gain num plus'>+1.5<small> ± 1.0</small></span>" in page
     assert "changed against what it builds on" not in page  # the same config: no chips
     assert f'builds_on = "{b["idea_name"]}"' in page
 
@@ -989,9 +990,84 @@ def test_a_root_idea_is_read_against_the_handed_out_design_the_class_ran():
     page = class_analysis.build_page(class_analysis.runs_frame(runs + own), 1)
     [card] = re.findall(r"<article class='idea'.*?</article>", page, re.DOTALL)
     assert "changed against the handed-out design" in card
-    assert "<span class='tag'>depth 3 → 4</span>" in card
+    # a change is a button that filters the list on what the final holds afterwards
+    assert (
+        "<button type='button' class='tag f' data-f='ch' data-v='depth 4'>depth 3 → 4</button>"
+        in card
+    )
+    assert "data-ch='depth 4'" in card
     assert "kernel size" not in card and "0 →" not in card
     assert "builds on the handed-out baseline" in card
+
+
+def test_a_change_filters_on_what_the_final_holds_after_it():
+    new = {"bottleneck_dim": 64.0, "skip": True, "gate": False, "form": "flat grid"}
+    old = {"bottleneck_dim": 32.0, "gate": True, "form": "a b"}
+    assert class_analysis.changes(new, old) == [
+        ("bottleneck dim 32 → 64", "bottleneck dim 64"),
+        ("form a b → flat grid", "form flat grid"),
+        ("− gate", "− gate"),
+        ("+ skip", "+ skip"),
+    ]
+    assert class_analysis.changes({"bottleneck_dim": 64.0}, {}) == [
+        ("bottleneck dim 64", "bottleneck dim 64")
+    ]
+
+
+def test_the_lineage_counts_the_whole_chain_up_and_every_idea_below():
+    # root ← a ← b ← c, a ← d, and e on both b and d; x builds on a parent not submitted
+    parents = {
+        "root": [], "a": ["root"], "b": ["a"], "c": ["b"], "d": ["a"],
+        "e": ["b", "d"], "x": ["lost"],
+    }  # fmt: skip
+    lines = class_analysis.lineage(parents)
+    assert lines["c"].up == ["b", "a", "root"]
+    assert sorted(lines["e"].up) == ["a", "b", "d", "root"]
+    assert lines["x"].up == ["lost"]
+    assert lines["root"].up == [] and lines["root"].down == ["a"]
+    assert sorted(lines["a"].down) == ["b", "d"]
+    assert sorted(lines["a"].tree) == ["b", "c", "d", "e"]
+    assert lines["c"].tree == [] and lines["c"].down == []
+
+
+def row_of(page, name):
+    """The opening tag of the row of idea `name` on `page`, as a dict of its attrs."""
+    [tag] = re.findall(
+        rf"<article class='idea' id='{class_analysis.card_id(name)}'[^>]*>", page
+    )
+    return dict(re.findall(r"(data-[a-z]+)='([^']*)'", tag))
+
+
+def test_a_row_carries_its_score_gain_and_lineage_to_sort_and_filter_by():
+    # the handed-out idea ← a ← b ← c, and a ← d
+    a = idea_attrs("ann", "a deeper head", [ROOT["idea_name"]])
+    b = idea_attrs("ben", "deeper and wider", [a["idea_name"]])
+    c = idea_attrs("cas", "wider still", [b["idea_name"]])
+    d = idea_attrs("dee", "a gate", [a["idea_name"]])
+    runs = study_runs("ann", "ann-a", a, 0.7, 0.75)
+    runs += study_runs("ben", "ben-b", b, 0.7, 0.80)
+    runs += study_runs("cas", "cas-c", c, 0.7, 0.78)
+    runs += study_runs("dee", "dee-d", d, 0.7, 0.76)
+    runs += [with_idea(r, ROOT) for r in study_runs("t", "t-r", ROOT, 0.6, 0.6)]
+    page = class_analysis.build_page(class_analysis.runs_frame(runs), 1)
+    ra, rb, rc = (row_of(page, x["idea_name"]) for x in (a, b, c))
+    assert float(rb["data-score"]) == pytest.approx(0.80)
+    assert float(rb["data-gain"]) == pytest.approx(5.0)
+    assert float(rc["data-gain"]) == pytest.approx(-2.0)
+    assert ra["data-gain"] == ""  # on the handed-out idea: no number on the link
+    # ↑ counts up to the handed-out idea; ↓ the ideas on it directly and all below
+    assert (ra["data-up"], rb["data-up"], rc["data-up"]) == ("1", "2", "3")
+    assert (ra["data-down"], ra["data-tree"]) == ("2", "3")
+    assert (rb["data-down"], rb["data-tree"]) == ("1", "1")
+    assert (rc["data-down"], rc["data-tree"]) == ("0", "0")
+    assert rc["data-parents"] == b["idea_name"]
+    assert "↓ 2 · 3 in all</button>" in page
+    # the handed-out idea heads the list, so what builds on it is one click away
+    assert (
+        f"<article class='idea handed' id='{class_analysis.card_id(ROOT['idea_name'])}'"
+        in page
+    )
+    assert page.count("<article class='idea'") == 4
 
 
 def test_a_card_says_what_it_builds_on_by_tags_and_student_and_links_there():

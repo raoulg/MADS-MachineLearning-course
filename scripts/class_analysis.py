@@ -15,7 +15,7 @@ with the yardstick every comparison is read against in its header, and five view
     2 Learning curves            the train and test loss of every trial per epoch, per size
     3 Heatmaps                   grids of two axes over every search that tried both
     4 What a choice moved        a dot per search that tried a choice both ways
-    5 Ideas to build on          a card per idea, with the line to copy into study.py
+    5 Ideas to build on          a sortable row per idea: score, gain, cost, what it builds on
 
 Beside the lesson pages stands one over the lessons, `artefacts/class-analysis/course/index.html`,
 written on every run without `--out` (a page written at `--out` stands alone, without a
@@ -59,6 +59,7 @@ import tomllib
 import webbrowser
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -1920,10 +1921,14 @@ def config_dict(run: Mapping[str, object]) -> dict[str, object]:
     return {k[2:]: v for k, v in run.items() if k.startswith("p_") and is_set(v)}
 
 
-def changed(new: Mapping[str, object], old: Mapping[str, object]) -> list[str]:
-    """What `new` sets otherwise than `old`, as chips: `+ skip`, `− gate`, `depth 5 → 4`,
-    and `kernel size 9` for a param `old` does not have. A param only `new` has,
-    switched off or at 0, changed nothing. Axes tuned along the way stay out."""
+def changes(
+    new: Mapping[str, object], old: Mapping[str, object]
+) -> list[tuple[str, str]]:
+    """What `new` sets otherwise than `old`, each as (chip, what `new` holds after it):
+    (`+ skip`, `+ skip`), (`− gate`, `− gate`), (`depth 5 → 4`, `depth 4`), and
+    (`kernel size 9`, `kernel size 9`) for a param `old` does not have. A param only
+    `new` has, switched off or at 0, changed nothing. Axes tuned along the way stay
+    out."""
     out = []
     for axis in sorted(set(new) | set(old)):
         if axis in ALONG_THE_WAY:
@@ -1935,14 +1940,19 @@ def changed(new: Mapping[str, object], old: Mapping[str, object]) -> list[str]:
             continue
         name = axis_word(axis)
         if b == "on" and a in (None, "off", "0", "none"):
-            out.append(f"+ {name}")
+            out.append((f"+ {name}", f"+ {name}"))
         elif b in ("off", "none") and a == "on":
-            out.append(f"− {name}")
+            out.append((f"− {name}", f"− {name}"))
         elif a is None:
-            out.append(f"{name} {b}")
+            out.append((f"{name} {b}", f"{name} {b}"))
         else:
-            out.append(f"{name} {a} → {b}")
+            out.append((f"{name} {a} → {b}", f"{name} {b}"))
     return out
+
+
+def changed(new: Mapping[str, object], old: Mapping[str, object]) -> list[str]:
+    """The chips of `changes`: `+ skip`, `− gate`, `depth 5 → 4`, `kernel size 9`."""
+    return [chip for chip, _ in changes(new, old)]
 
 
 def handed_design(
@@ -1968,7 +1978,7 @@ def handed_design(
 
 
 def card_id(name: object) -> str:
-    """The HTML id of an idea's card."""
+    """The HTML id of an idea's row in view 5."""
     return "idea-" + re.sub(r"[^A-Za-z0-9_-]", "-", str(name))
 
 
@@ -1979,8 +1989,8 @@ def builds_on(
     names: Mapping[str, str],
     elsewhere: Mapping[str, int],
 ) -> str:
-    """The line under a card's title: what the idea builds on, each parent by its tags
-    and its student, linked to the parent's card."""
+    """The line in an idea's open row that says what it builds on, each parent by its
+    tags and its student, linked to the parent's row."""
     own = {i.name: i for i in rows(ids[ids.author != COURSE])}
     parts = []
     for p in r.parents:
@@ -1997,6 +2007,136 @@ def builds_on(
     return f"<p class='on small'>builds on {'; '.join(dict.fromkeys(parts))}</p>"
 
 
+class Lineage(NamedTuple):
+    """Where an idea stands in the tree of the class. `up` holds every idea it builds
+    on, up the whole chain to the handed-out design, nearest first; a parent that is
+    not among the ideas ends its branch of the chain. `down` holds the ideas that build
+    on it directly, `tree` every idea that builds on it, directly or further down."""
+
+    up: list[str]
+    down: list[str]
+    tree: list[str]
+
+
+def lineage(parents: Mapping[str, Iterable[str]]) -> dict[str, Lineage]:
+    """The `Lineage` of every idea of `parents` (an idea's name to the names it builds
+    on)."""
+    of = {name: list(ps) for name, ps in parents.items()}
+    children: dict[str, list[str]] = {name: [] for name in of}
+    for name, ps in of.items():
+        for p in dict.fromkeys(ps):
+            if p in children:
+                children[p].append(name)
+
+    def walk(start: str, step: Callable[[str], list[str]]) -> list[str]:
+        seen, todo, out = {start}, [start], []
+        while todo:
+            for n in step(todo.pop(0)):
+                if n not in seen:
+                    seen.add(n)
+                    out.append(n)
+                    todo.append(n)
+        return out
+
+    return {
+        name: Lineage(
+            up=walk(name, lambda n: of.get(n, [])),
+            down=children[name],
+            tree=walk(name, lambda n: children.get(n, [])),
+        )
+        for name in of
+    }
+
+
+def start_text(ms: object) -> str:
+    """When a run started, short: `12 Nov 14:03`; empty when it is not known."""
+    x = number(ms)
+    if math.isnan(x):
+        return ""
+    at = datetime.fromtimestamp(x / 1000)
+    return f"{at.day} {at:%b %H:%M}"
+
+
+def attr(value: object, digits: int = 6) -> str:
+    """A number as a `data-*` attribute the list sorts by; empty for none."""
+    x = number(value)
+    return "" if math.isnan(x) else f"{x:.{digits}g}"
+
+
+# The changes a row of view 5 shows; the open row shows them all.
+ROW_CHANGES = 4
+
+
+def filter_button(
+    kind: str, value: str, text: str | None = None, extra: bool = False
+) -> str:
+    """A tag or a change as a button that narrows the list of ideas to the ideas that
+    carry it: `kind` is `tags` or `ch`, `value` the key it filters on. An `extra` one
+    stands in a row beyond the changes it shows, and shows only while it is the
+    filter."""
+    more = " extra" if extra else ""
+    return (
+        f"<button type='button' class='tag f{more}' data-f='{kind}' data-v='{esc(value)}'>"
+        f"{esc(text if text is not None else value)}</button>"
+    )
+
+
+def score_cell(r: SimpleNamespace, lo: float, hi: float) -> str:
+    """An idea's score in its row: the number, its spread when its final ran more than
+    once, and a bar on the lesson's scale from `lo` to `hi`."""
+    x = number(r.final)
+    if math.isnan(x):
+        return "<span class='sc'><span class='muted small'>no final</span></span>"
+    pad = 0.04 * (hi - lo)
+    width = 100 if hi <= lo else 100 * (x - lo + pad) / (hi - lo + pad)
+    spread = (
+        f"<small> ± {number_text(r.final_std)}</small>"
+        if number(r.final_n) > 1 and not math.isnan(number(r.final_std))
+        else ""
+    )
+    return (
+        f"<span class='sc'><span class='num'>{number_text(x)}{spread}</span>"
+        f"<i class='bar' aria-hidden='true'><i style='width:{width:.1f}%'></i></i></span>"
+    )
+
+
+def gain_cell(on: SimpleNamespace | None) -> str:
+    """The points an idea's final gained on the final of the idea it builds on, signed,
+    with the spread of that difference; empty without a number on the link."""
+    if on is None:
+        return "<span class='gain'></span>"
+    spread = (
+        f"<small> ± {on.spread_pt:.1f}</small>"
+        if not math.isnan(number(on.spread_pt))
+        else ""
+    )
+    text = signed(on.diff_pt)
+    sign = {"+": " plus", "−": " minus"}.get(text[0], "")
+    return f"<span class='gain num{sign}'>{text}{spread}</span>"
+
+
+def lineage_cells(line: Lineage, root: bool = False) -> str:
+    """The two lineage buttons of a row: ↑ how many ideas it builds on, up the chain,
+    and ↓ how many build on it directly, with all of its descendants beside when they
+    are more. A `root`, the handed-out idea, builds on nothing and has no ↑."""
+    up = len(line.up)
+    down, tree = len(line.down), len(line.tree)
+    up_b = (
+        f"<button type='button' class='lin' data-lin='up' title='builds on {plural(up, 'idea')}, "
+        f"up to the handed-out design: show the chain'>↑ {up}</button>"
+        if up
+        else f"<span class='lin muted'>{'' if root else '↑ 0'}</span>"
+    )
+    more = f" · {tree} in all" if tree > down else ""
+    down_b = (
+        f"<button type='button' class='lin' data-lin='down' title='{plural(down, 'idea')} build on it "
+        f"directly, {tree} in all: show them'>↓ {down}{more}</button>"
+        if down
+        else "<span class='lin muted'>↓ 0</span>"
+    )
+    return up_b + down_b
+
+
 def ideas_view(
     df: pd.DataFrame,
     ids: pd.DataFrame,
@@ -2009,11 +2149,16 @@ def ideas_view(
     metric: str,
     noise: Noise | None = None,
 ) -> str:
-    """View 5: a card per idea of a student: its tags, what it builds on, its sentence,
-    what its final changed against the final of the idea it builds on (or the
-    handed-out design, `handed_design`),
-    its score with its spread and per class, its cost and parameters, and the line to
-    copy into `study.py`. Chips keep one student's ideas."""
+    """View 5: every idea of a student as one row of a list, best score first. A row
+    holds its tags and student, what its final changed against the final of the idea it
+    builds on (or the handed-out design, `handed_design`), its score with a bar on the
+    lesson's scale, the points it gained on what it builds on, its cost, and its
+    `lineage`: ↑ how many ideas it builds on, ↓ how many build on it. A click on a column
+    sorts the list; on a tag or a change it keeps the ideas that carry it; on ↑ it keeps
+    the idea's chain, on ↓ the ideas that build on it; chips keep one student's ideas.
+    A click on a row opens it: its question, what it builds on, its score per class,
+    its parameters and the line to copy into `study.py`. The handed-out idea stands
+    above the list, so the ideas that build on it are one click away."""
     own = ids[ids.author != COURSE]
     if own.empty:
         return "<p class='lead'>No submitted run carries an idea of a student yet.</p>"
@@ -2024,14 +2169,17 @@ def ideas_view(
     final_of = {r.name: last.get((r.student, r.study)) for r in rows(ids)}
     handed, handed_name = handed_design(df, noise)
     arrows = {(e.parent, e.child): e for e in rows(eds) if e.number}
+    lines = lineage(dict(zip(ids.name, ids.parents, strict=True)))
+    scores = [x for x in map(number, own.final) if not math.isnan(x)]
+    lo, hi = (min(scores), max(scores)) if scores else (0.0, 1.0)
     order = {p: i for i, p in enumerate(people)}
-    ordered = sorted(rows(own), key=lambda r: (order.get(r.student, len(order)), str(r.student), number(r.start)))  # fmt: skip
-    cards = []
+    ordered = sorted(rows(own), key=lambda r: (-number(r.final) if not math.isnan(number(r.final)) else math.inf, order.get(r.student, len(order)), number(r.start)))  # fmt: skip
+    out = []
     for r in ordered:
         final = final_of.get(r.name)
         parent = next((p for p in r.parents if final_of.get(p) is not None), None)
         old = config_dict(vars(final_of[parent])) if parent else handed
-        chips = changed(config_dict(vars(final)), old) if final is not None else []
+        chips = changes(config_dict(vars(final)), old) if final is not None else []
         against = "what it builds on" if parent else handed_name
         on = arrows.get((parent, r.name)) if parent else None
         gain = (
@@ -2052,32 +2200,79 @@ def ideas_view(
         )
         spread = (
             f" ± {number_text(r.final_std)}"
-            if not math.isnan(number(r.final_std))
+            if number(r.final_n) > 1 and not math.isnan(number(r.final_std))
             else ""
         )
+        price = getattr(final, cost, None) if final is not None else None
         found = (
             f"<b>{number_text(r.final)}</b>{spread} {esc(metric)}{per}<br>"
-            f"{cost_text(getattr(final, cost, None) if final is not None else None)} {esc(cost_label)} · "
+            f"{cost_text(price)} {esc(cost_label)} · "
             f"{count_text(getattr(final, 'n_params', None) if final is not None else None)} params{gain}"
             if not math.isnan(number(r.final))
             else "<i>no final handed in</i>"
         )
         look = people.get(r.student)
-        cards.append(
-            f"<article class='idea' id='{esc(card_id(r.name))}' data-who='{esc(r.student)}' style='--c:{look.colour if look else '#9a958c'}'>"
-            f"<header><b>{esc(' + '.join(tags.get(r.name, [])) or 'an idea')}</b>"
-            f"<span class='muted'>{esc(names.get(r.student, r.student))}</span></header>"
-            + builds_on(r, ids, tags, names, elsewhere)
+        who = names.get(r.student, r.student)
+        own_tags = tags.get(r.name, [])
+        title = " + ".join(own_tags) or "an idea"
+        keys = list(dict.fromkeys(key for _, key in chips))
+        change_buttons = [filter_button("ch", key, c) for c, key in chips]
+        rest = len(chips) - ROW_CHANGES
+        in_row = "".join(
+            filter_button("ch", key, c, extra=k >= ROW_CHANGES)
+            for k, (c, key) in enumerate(chips)
+        ) + (f"<span class='muted small'>+{rest} more</span>" if rest > 0 else "")
+        line = lines[r.name]
+        out.append(
+            f"<article class='idea' id='{esc(card_id(r.name))}' data-name='{esc(r.name)}' data-who='{esc(r.student)}' "
+            f"data-title='{esc(title)} · {esc(who)}' data-parents='{esc('|'.join(p for p in r.parents if p in lines))}' "
+            f"data-tags='{esc('|'.join(own_tags))}' data-ch='{esc('|'.join(keys))}' "
+            f"data-score='{attr(r.final)}' data-gain='{attr(on.diff_pt if on is not None else None)}' "
+            f"data-cost='{attr(price)}' data-up='{len(line.up)}' data-down='{len(line.down)}' "
+            f"data-tree='{len(line.tree)}' data-start='{attr(r.start, 15)}' "
+            f"style='--c:{look.colour if look else '#9a958c'}'>"
+            "<div class='line'>"
+            "<button type='button' class='open' aria-expanded='false' aria-label='open the idea'>▸</button>"
+            f"<span class='what'>{swatch(look) if look else ''}"
+            f"<span class='tags'>{''.join(filter_button('tags', t) for t in own_tags) or '<b>an idea</b>'}</span>"
+            f"<span class='muted'>{esc(who)}</span></span>"
+            f"<span class='chs'>{in_row}</span>"
+            + score_cell(r, lo, hi)
+            + gain_cell(on)
+            + f"<span class='cost num'>{cost_text(price) if final is not None else ''}</span>"
+            + lineage_cells(line)
+            + f"<span class='start num muted'>{start_text(r.start)}</span>"
+            "</div><div class='more' hidden>"
             + f"<p class='q'>{esc(r.idea)}</p>"
+            + builds_on(r, ids, tags, names, elsewhere)
             + (
                 f"<div><span class='muted small'>changed against {esc(against)}</span><div class='changed'>"
-                + "".join(f"<span class='tag'>{esc(c)}</span>" for c in chips[:8])
+                + "".join(change_buttons)
                 + "</div></div>"
                 if chips
                 else ""
             )
             + f"<div class='found'>{found}</div>"
-            + f"<code class='build'>builds_on = \"{esc(r.name)}\"</code></article>"
+            + f"<code class='build'>builds_on = \"{esc(r.name)}\"</code></div></article>"
+        )  # fmt: skip
+    handed_out = []
+    for r in rows(ids[ids.author == COURSE]):
+        line = lines[r.name]
+        if not line.tree:
+            continue
+        title = " + ".join(tags.get(r.name, [])) or "the handed-out idea"
+        handed_out.append(
+            f"<article class='idea handed' id='{esc(card_id(r.name))}' data-name='{esc(r.name)}' data-who='' "
+            f"data-title='{esc(title)}' data-parents='' data-up='0' data-down='{len(line.down)}' "
+            f"data-tree='{len(line.tree)}'>"
+            "<div class='line'>"
+            "<button type='button' class='open' aria-expanded='false' aria-label='open the idea'>▸</button>"
+            f"<span class='what'><b>handed out</b><span class='muted'>{esc(title)}</span></span>"
+            "<span class='chs'></span><span class='sc'></span><span class='gain'></span><span class='cost'></span>"
+            + lineage_cells(line, root=True)
+            + "<span class='start'></span></div><div class='more' hidden>"
+            + f"<p class='q'>{esc(r.idea)}</p>"
+            + f"<code class='build'>builds_on = \"{esc(r.name)}\"</code></div></article>"
         )  # fmt: skip
     present = [p for p in people if (own.student == p).any()] + sorted(
         {str(s) for s in own.student} - set(people)
@@ -2090,12 +2285,42 @@ def ideas_view(
             for p in present
         )
         + "</div>"
+        "<div class='chips' id='idea-filter' hidden><span class='lbl'>only</span>"
+        "<button type='button' class='chip' aria-pressed='true' aria-label='show every idea again'></button></div>"
     )  # fmt: skip
-    lead = (
-        "<p class='lead'>Every idea with what its final changed against the idea it builds on, and what it "
-        "scored for what it costs. To build on one, copy its line into <code>study.py</code>.</p>"
+
+    def sort(key: str, text: str, tip: str) -> str:
+        return (
+            f"<button type='button' data-sort='{key}' aria-pressed='false' title='{esc(tip)}'>"
+            f"{text}<span class='dir'></span></button>"
+        )
+
+    head = (
+        "<div class='ihead' id='idea-head'><span></span><span>idea · student</span>"
+        "<span>what its final changed</span>"
+        + sort("score", esc(metric), f"sort by {metric}")
+        + sort("gain", "gain pt", "sort by the points gained on what it builds on")
+        + sort("cost", esc(cost_label), f"sort by {cost_label}")
+        + sort("up", "↑ builds on", "sort by how many ideas it builds on")
+        + sort("down", "↓ built on", "sort by how many ideas build on it")
+        + sort("start", "started", "sort by when it started")
+        + "</div>"
     )
-    return lead + chips_ + f"<div class='ideas-grid'>{''.join(cards)}</div>"
+    lead = (
+        f"<p class='lead'>Every idea of the class, the best {esc(metric)} first, with what it gained on the "
+        "idea it builds on and what it cost. <b>↑</b> counts the ideas it builds on, up to the handed-out "
+        "design; <b>↓</b> the ideas that build on it. Click a column to sort, a tag or a change to see every "
+        "idea that made it, an arrow to see its chain or the ideas that build on it, a row to open it. "
+        "To build on an idea, copy its line into <code>study.py</code>.</p>"
+    )
+    return (
+        lead
+        + chips_
+        + "<div class='ideas'>"
+        + head
+        + f"<div class='ilist' id='idea-list'>{''.join(handed_out)}{''.join(out)}</div>"
+        + "<p class='muted' id='idea-none' hidden>No idea matches.</p></div>"
+    )
 
 
 # ---- the page --------------------------------------------------------------------------
@@ -2578,18 +2803,50 @@ aside.who{display:flex;flex-direction:column;gap:10px;min-width:0}
 h3.own{margin-top:30px}
 .of{font-size:13px;color:var(--muted);max-width:86ch}
 .callout{border-left:3px solid var(--orange);background:var(--card);padding:8px 12px;font-size:14.5px;max-width:70ch;margin-top:10px}
-.ideas-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px;margin-top:12px}
-article.idea{background:var(--card);border:1px solid var(--rule);border-left:4px solid var(--c,#999);border-radius:8px;padding:10px 12px;font-size:14px;display:flex;flex-direction:column;gap:6px}
-article.idea header{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
-article.idea header b{font-weight:500;font-size:15.5px}
-article.idea .q{color:var(--muted);line-height:1.35}
+#idea-filter{margin-top:8px}
+.ideas{margin-top:10px}
+.ihead,article.idea .line{display:grid;grid-template-columns:22px minmax(210px,1.3fr) minmax(200px,1.6fr) 175px 82px 70px 52px 124px 84px;gap:10px;align-items:center;min-width:1060px}
+.ihead{position:sticky;top:0;z-index:2;background:var(--paper);border-bottom:1px solid var(--ink);padding:4px 8px 5px 12px;font-size:12.5px;color:var(--muted)}
+.ihead button{border:0;background:none;padding:0;text-align:left;color:var(--muted);line-height:1.2}
+.ihead button:hover{color:var(--blue)}
+.ihead button[aria-pressed=true]{color:var(--ink);font-weight:600}
+.ihead .dir{margin-left:3px}
+article.idea{border-bottom:1px solid var(--rule);border-left:4px solid var(--c,#999);font-size:14px;scroll-margin:60px}
+article.idea .line{padding:5px 8px;cursor:pointer}
+article.idea .line:hover,article.idea.open{background:var(--card)}
+article.idea.handed{border-left-color:var(--ink);background:var(--surface)}
+article.idea.lit{outline:2px solid var(--blue);outline-offset:-2px;animation:lit 2.4s ease-out}
+@keyframes lit{from{background:var(--blue-wash)}}
+article.idea button.open{border:0;background:none;padding:0;color:var(--muted);font-size:12px;transition:transform .15s}
+article.idea button.open[aria-expanded=true]{transform:rotate(90deg)}
+article.idea .what{display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;min-width:0}
+article.idea .what b{font-weight:600}
+article.idea .tags,article.idea .chs,.changed{display:flex;flex-wrap:wrap;gap:3px}
+article.idea .tags .tag{font:500 13.5px var(--sans);padding:1px 6px}
+article.idea .chs .tag,.changed .tag{background:none;border:1px solid var(--rule)}
+.tag.f{border:1px solid transparent;color:var(--ink);cursor:pointer}
+.tag.f:hover{border-color:var(--blue);color:var(--blue)}
+.tag.f.hit{background:var(--blue-wash);border-color:var(--blue)}
+article.idea .chs .extra:not(.hit){display:none}
+article.idea .sc{display:flex;align-items:center;gap:8px}
+article.idea .sc .num{min-width:3.2em;white-space:nowrap}
+article.idea small{font-size:11px;color:var(--muted)}
+article.idea .bar{flex:1;height:7px;background:var(--surface);border-radius:2px}
+article.idea .bar>i{display:block;height:100%;background:var(--blue);border-radius:2px}
+article.idea .gain.plus{color:var(--blue)}
+article.idea .gain.minus{color:var(--orange)}
+article.idea .cost,article.idea .start{font-size:12.5px}
+article.idea .lin{justify-self:start;font:12.5px var(--mono);white-space:nowrap;border:1px solid var(--rule);background:var(--card);border-radius:5px;padding:1px 6px}
+article.idea button.lin:hover{border-color:var(--blue);color:var(--blue)}
+article.idea span.lin{border-color:transparent;background:none}
+article.idea .more{display:flex;flex-direction:column;gap:6px;padding:2px 12px 12px 40px;max-width:110ch}
+article.idea .q{line-height:1.35}
 article.idea p.on{margin:0;color:var(--muted)}
 article.idea p.on a{color:var(--blue)}
-article.idea:target{outline:2px solid var(--blue)}
 article.idea .found{font-family:var(--mono);font-size:12.5px}
 article.idea .found b{font-size:16px;font-weight:400}
 article.idea code.build{background:var(--surface);border-radius:4px;padding:3px 7px;align-self:flex-start;user-select:all}
-.changed{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+#idea-none{padding:10px 12px}
 footer{max-width:1500px;margin:0 auto;padding:0 22px 30px;font-size:14px;color:var(--muted)}
 .effort-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:8px 0 6px}
@@ -2917,18 +3174,129 @@ function light() {
   $$('.detail [data-who]').forEach(d => d.hidden = d.dataset.who !== (st.who || ''));
 }
 $$('.who-list button').forEach(b => b.onclick = () => { st.who = st.who === b.dataset.who ? null : b.dataset.who; light(); });
-$$('#idea-chips button').forEach(b => b.onclick = () => {
-  $$('#idea-chips button').forEach(o => o.setAttribute('aria-pressed', o === b));
-  $$('article.idea').forEach(a => a.hidden = !!b.dataset.who && a.dataset.who !== b.dataset.who);
-});
+// view 5: the ideas as one list, sorted by a column and narrowed by a student and by one
+// filter: a tag, a change, an idea's chain (↑) or the ideas that build on it (↓)
+const ist = {sort: 'score', dir: -1, who: '', f: null, back: null};
+const ilist = document.getElementById('idea-list');
+if (ilist) {
+  const own = [...ilist.querySelectorAll('article.idea:not(.handed)')];
+  const handed = [...ilist.querySelectorAll('article.idea.handed')];
+  const byName = new Map([...handed, ...own].map(a => [a.dataset.name, a]));
+  const parentsOf = n => (byName.get(n)?.dataset.parents || '').split('|').filter(Boolean);
+  const kids = new Map([...byName.keys()].map(n => [n, []]));
+  byName.forEach((a, n) => parentsOf(n).forEach(p => kids.get(p)?.push(n)));
+  const walk = (start, step) => {
+    const seen = new Set([start]), todo = [start];
+    while (todo.length) step(todo.pop()).forEach(n => { if (!seen.has(n)) { seen.add(n); todo.push(n); } });
+    return seen;
+  };
+  const value = (a, k) => (a.dataset[k] ? Number(a.dataset[k]) : NaN);
+  // a column's first click sorts the way a reader looks for: the best score, the largest gain,
+  // the cheapest, the nearest the handed-out design, the most built on, the earliest
+  const FIRST = {score: -1, gain: -1, cost: 1, up: 1, down: -1, start: 1};
+  const THEN = {down: 'tree'};
+  const by = k => (x, y) => {
+    const a = value(x, k), b = value(y, k);
+    if (isNaN(a) || isNaN(b)) return isNaN(a) - isNaN(b);
+    return ist.dir * (a - b);
+  };
+  function iShow() {
+    const f = ist.f;
+    const set = f && f.kind === 'up' ? walk(f.name, parentsOf)
+      : f && f.kind === 'down' ? walk(f.name, n => kids.get(n) || []) : null;
+    const keep = a => (!ist.who || a.dataset.who === ist.who)
+      && (!f || (set ? set.has(a.dataset.name) : (a.dataset[f.kind] || '').split('|').includes(f.value)));
+    const order = [by(ist.sort), ...(THEN[ist.sort] ? [by(THEN[ist.sort])] : [])];
+    own.slice().sort((x, y) => order.reduce((d, c) => d || c(x, y), 0)
+      || value(y, 'score') - value(x, 'score') || 0).forEach(a => ilist.append(a));
+    let n = 0;
+    own.forEach(a => { a.hidden = !keep(a); n += !a.hidden; });
+    handed.forEach(a => { a.hidden = set ? !set.has(a.dataset.name) : !!(f || ist.who); });
+    $$('#idea-head button[data-sort]').forEach(b => {
+      const on = b.dataset.sort === ist.sort;
+      b.setAttribute('aria-pressed', on);
+      b.querySelector('.dir').textContent = on ? (ist.dir < 0 ? '▼' : '▲') : '';
+    });
+    const box = $('#idea-filter');
+    box.hidden = !f;
+    if (f) box.querySelector('button').innerHTML = `${html(f.label)} · ${n} idea${n === 1 ? '' : 's'} <span aria-hidden='true'>×</span>`;
+    $('#idea-none').hidden = n > 0 || handed.some(a => !a.hidden);
+    // the tag or change filtered on is marked in every row, also where the row holds it back
+    $$('#idea-list .f').forEach(b => b.classList.toggle('hit', Boolean(f) && b.dataset.f === f.kind && b.dataset.v === f.value));
+  }
+  function iOpen(a, open) {
+    own.concat(handed).forEach(o => {
+      const on = o === a && open;
+      o.classList.toggle('open', on);
+      o.querySelector('.more').hidden = !on;
+      o.querySelector('button.open').setAttribute('aria-expanded', on);
+    });
+  }
+  // a chain and a tree read from the handed-out design down; the sort the reader had
+  // comes back with the next filter that is not a lineage
+  function iFilter(f) {
+    const lineage = !!f && (f.kind === 'up' || f.kind === 'down');
+    if (lineage) {
+      ist.back ||= [ist.sort, ist.dir];
+      [ist.sort, ist.dir] = ['up', 1];
+    } else if (ist.back) {
+      [ist.sort, ist.dir] = ist.back;
+      ist.back = null;
+    }
+    ist.f = f;
+    iShow();
+  }
+  $$('#idea-head button[data-sort]').forEach(b => b.onclick = () => {
+    const k = b.dataset.sort;
+    ist.dir = ist.sort === k ? -ist.dir : FIRST[k];
+    ist.sort = k;
+    ist.back = null;
+    iShow();
+  });
+  $$('#idea-chips button').forEach(b => b.onclick = () => {
+    $$('#idea-chips button').forEach(o => o.setAttribute('aria-pressed', o === b));
+    ist.who = b.dataset.who;
+    iShow();
+  });
+  $('#idea-filter button').onclick = () => iFilter(null);
+  ilist.addEventListener('click', e => {
+    const a = e.target.closest('article.idea'), b = e.target.closest('button, a');
+    if (!a) return;
+    if (b && b.matches('.f')) {
+      iFilter({kind: b.dataset.f, value: b.dataset.v, label: (b.dataset.f === 'tags' ? 'tag ' : '') + b.dataset.v});
+    } else if (b && b.matches('.lin')) {
+      iFilter({kind: b.dataset.lin, name: a.dataset.name,
+               label: b.dataset.lin === 'up' ? `the chain to ${a.dataset.title}` : `${a.dataset.title} and what builds on it`});
+    } else if (b && b.matches('a[href^="#idea-"]')) {
+      // the idea linked to is shown, whatever narrows the list, and lit
+      e.preventDefault();
+      const to = document.getElementById(b.getAttribute('href').slice(1));
+      if (!to) return;
+      ist.who = '';
+      $$('#idea-chips button').forEach(o => o.setAttribute('aria-pressed', o.dataset.who === ''));
+      iFilter(null);
+      $$('article.idea.lit').forEach(o => o.classList.remove('lit'));
+      void to.offsetWidth;
+      to.classList.add('lit');
+      to.scrollIntoView({behavior: 'smooth', block: 'center'});
+    } else if (b ? b.matches('button.open') : e.target.closest('.line')) {
+      iOpen(a, !a.classList.contains('open'));
+    }
+  });
+  iShow();
+  // a page opened with #idea-<name> opens the ideas with that idea open
+  const at = location.hash.startsWith('#idea-') && document.getElementById(location.hash.slice(1));
+  if (at && ilist.contains(at)) {
+    openView(document.getElementById('tab-ideas'));
+    iOpen(at, true);
+    at.classList.add('lit');
+    at.scrollIntoView({block: 'center'});
+  }
+}
 $$('#effort-of button').forEach(b => b.onclick = () => {
   $$('#effort-of button').forEach(o => o.setAttribute('aria-pressed', o === b));
   $$('#view-effort .fig[data-base]').forEach(d => { d.dataset.fig = d.dataset.base + b.dataset.of; draw(d, d.dataset.fig); });
 });
-// a link to a parent's card shows every card, so the parent is there to jump to
-$$('article.idea p.on a').forEach(a => a.addEventListener('click', () => {
-  document.querySelector('#idea-chips button[data-who=""]').click();
-}));
 // a page opened with #<view> opens on that view
 const asked = location.hash && document.querySelector(`nav.views button[aria-controls="view-${location.hash.slice(1)}"]`);
 if (asked) openView(asked);
