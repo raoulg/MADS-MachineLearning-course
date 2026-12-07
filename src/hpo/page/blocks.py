@@ -491,7 +491,9 @@ def curves(
     top = float(np.quantile(seen, 0.99)) if seen else 1.0
     fig.update_yaxes(range=[0, 1.05 * top])
     fig.update_yaxes(title_text="loss", row=1, col=1)
-    fig.update_layout(
+    style(fig, height, title, margin={"l": 64, "r": 16, "t": 96, "b": 50})
+    # the key above the titles of the panels, clear of the first one
+    return fig.update_layout(
         legend={
             "orientation": "h",
             "y": 1.13,
@@ -500,7 +502,6 @@ def curves(
             "xanchor": "right",
         }
     )
-    return style(fig, height, title, margin={"l": 64, "r": 16, "t": 96, "b": 50})
 
 
 def power_text(value: float) -> str:
