@@ -3,6 +3,7 @@
 import json
 import math
 import re
+import types
 
 import class_analysis  # ty: ignore[import-not-found]
 import pandas as pd
@@ -1947,3 +1948,15 @@ def test_every_axis_never_pooled_over_has_its_own_row_and_the_rows_combine():
     # each part knows how many trials it holds, for the count on its chip
     assert "&quot;dinov2-small|16&quot;" in page
     assert f"&quot;n&quot;: {n // 2}" in page
+
+
+def test_the_idea_bars_start_at_the_lower_fence_so_one_low_final_does_not_squeeze_them():
+    scores = [0.575, 0.83, 0.85, 0.86, 0.87, 0.88, 0.89, 0.90]
+    lo, hi = class_analysis.bar_range(scores)
+    assert 0.575 < lo < 0.83 and hi == 0.90
+    assert class_analysis.bar_range([0.8, 0.85, 0.9]) == (0.8, 0.9)
+    assert class_analysis.bar_range([]) == (0.0, 1.0)
+    low = types.SimpleNamespace(final=0.575, final_n=1, final_std=float("nan"))
+    assert "bar cut" in class_analysis.score_cell(low, lo, hi)
+    high = types.SimpleNamespace(final=0.90, final_n=1, final_std=float("nan"))
+    assert "bar cut" not in class_analysis.score_cell(high, lo, hi)

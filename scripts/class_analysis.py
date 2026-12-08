@@ -2176,14 +2176,27 @@ def filter_button(
     )
 
 
+def bar_range(scores: list[float]) -> tuple[float, float]:
+    """The scale of the bars of view 5: from the lower Tukey fence (the first quartile
+    less 1.5 times the spread between the quartiles) or the lowest score when that is
+    higher, to the highest score. A few far lower finals then leave the bars of the
+    other ideas their room."""
+    if not scores:
+        return 0.0, 1.0
+    q1, q3 = np.quantile(scores, [0.25, 0.75])
+    return max(min(scores), float(q1 - 1.5 * (q3 - q1))), max(scores)
+
+
 def score_cell(r: SimpleNamespace, lo: float, hi: float) -> str:
     """An idea's score in its row: the number, its spread when its final ran more than
-    once, and a bar on the lesson's scale from `lo` to `hi`."""
+    once, and a bar on the lesson's scale from `lo` to `hi`; a score under `lo` gets a
+    stub with a dashed end."""
     x = number(r.final)
     if math.isnan(x):
         return "<span class='sc'><span class='muted small'>no final</span></span>"
     pad = 0.04 * (hi - lo)
     width = 100 if hi <= lo else 100 * (x - lo + pad) / (hi - lo + pad)
+    cut = x < lo
     spread = (
         f"<small> ± {number_text(r.final_std)}</small>"
         if number(r.final_n) > 1 and not math.isnan(number(r.final_std))
@@ -2191,7 +2204,7 @@ def score_cell(r: SimpleNamespace, lo: float, hi: float) -> str:
     )
     return (
         f"<span class='sc'><span class='num'>{number_text(x)}{spread}</span>"
-        f"<i class='bar' aria-hidden='true'><i style='width:{width:.1f}%'></i></i></span>"
+        f"<i class='bar{' cut' if cut else ''}' aria-hidden='true'><i style='width:{max(width, 1.5):.1f}%'></i></i></span>"
     )
 
 
@@ -2247,7 +2260,7 @@ def ideas_view(
     """View 5: every idea of a student as one row of a list, best score first. A row
     holds its tags and student, what its final changed against the final of the idea it
     builds on (or the handed-out design, `handed_design`), its score with a bar on the
-    lesson's scale, the points it gained on what it builds on, its cost, and its
+    lesson's scale (`bar_range`), the points it gained on what it builds on, its cost, and its
     `lineage`: ↑ how many ideas it builds on, ↓ how many build on it. A click on a column
     sorts the list; on a tag or a change it keeps the ideas that carry it; on ↑ it keeps
     the idea's chain, on ↓ the ideas that build on it; chips keep one student's ideas.
@@ -2266,7 +2279,7 @@ def ideas_view(
     arrows = {(e.parent, e.child): e for e in rows(eds) if e.number}
     lines = lineage(dict(zip(ids.name, ids.parents, strict=True)))
     scores = [x for x in map(number, own.final) if not math.isnan(x)]
-    lo, hi = (min(scores), max(scores)) if scores else (0.0, 1.0)
+    lo, hi = bar_range(scores)
     order = {p: i for i, p in enumerate(people)}
     ordered = sorted(rows(own), key=lambda r: (-number(r.final) if not math.isnan(number(r.final)) else math.inf, order.get(r.student, len(order)), number(r.start)))  # fmt: skip
     out = []
@@ -2930,6 +2943,7 @@ article.idea .sc .num{min-width:3.2em;white-space:nowrap}
 article.idea small{font-size:11px;color:var(--muted)}
 article.idea .bar{flex:1;height:7px;background:var(--surface);border-radius:2px}
 article.idea .bar>i{display:block;height:100%;background:var(--blue);border-radius:2px}
+article.idea .bar.cut{border-left:2px dashed var(--muted)}
 article.idea .gain.plus{color:var(--blue)}
 article.idea .gain.minus{color:var(--orange)}
 article.idea .cost,article.idea .start{font-size:12.5px}

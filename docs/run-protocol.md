@@ -425,7 +425,9 @@ the choices. The five views are the same every lesson and stand in this order:
 5. **Ideas to build on**: one list, a row per idea of a student, the best score first.
    A row holds the idea's tags and student, what its final changed against its parent
    (or the handed-out design; four changes, the rest in the open row), its score with a
-   bar on the lesson's scale from the lowest final to the highest, the points it gained
+   bar from the lower Tukey fence of the finals (or the lowest final, when that is higher)
+   to the highest, so a final far under the rest gets a stub with a dashed end and the
+   others keep their room; then the points it gained
    on the final of the idea it builds on, its cost, and two counts: ↑ how many ideas it
    builds on, up the whole chain to the handed-out design, and ↓ how many build on it
    directly, with every idea further down beside it (`↓ 12 · 48 in all`). A click on a
