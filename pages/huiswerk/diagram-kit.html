@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MADS-ML · The diagram kit</title>
-<meta name="description" content="The parts of a block diagram of your own model: a tensor arrow with its shape, blocks, bars, skips, joins and frames, five rules, and one worked diagram with its source.">
+<meta name="description" content="The parts of a block diagram of your own model: a tensor arrow with its shape, blocks, bars, skips, joins, experts and frames, five rules, and one worked diagram with its source.">
 <link rel="stylesheet" href="../assets/course-ui.css">
 <link rel="stylesheet" href="../assets/course-bar.css">
 <link rel="stylesheet" href="../assets/nn-kit.css">
@@ -147,6 +147,27 @@ code{font-family:'JetBrains Mono',monospace;font-size:.88em}
   </div>
 
   <div class="part">
+    <nn-flow fragment shape="B × 64">
+      <nn-experts n="4" top="2">
+        <nn-block kind="mix" out="B × 64">linear</nn-block>
+        <nn-bar>GELU</nn-bar>
+        <nn-side out="B × 4" sub="softmax">router</nn-side>
+      </nn-experts>
+    </nn-flow>
+    <div class="says"><h3>&lt;nn-experts n="4" top="2"&gt;<span>from lesson 2: mixture of experts</span></h3><p>The experts run side by side on the same input, so each one is drawn, on a lane of its own; they are no loop. The parts you write inside are what one expert runs. The <code>nn-side</code> is the router: it gives a weight per expert, and the Σ adds what the experts give with those weights. <code>top</code> says how many the router keeps. Experts that differ are written one by one, each in an <code>nn-expert</code>.</p></div>
+  </div>
+
+  <div class="part">
+    <nn-flow fragment shape="B × 64">
+      <nn-experts n="64" top="4">
+        <nn-block kind="mix" out="B × 64">linear</nn-block>
+        <nn-side out="B × 64" sub="softmax">router</nn-side>
+      </nn-experts>
+    </nn-flow>
+    <div class="says"><h3>&lt;nn-experts n="64"&gt;<span>more experts than fit</span></h3><p>Up to eight experts are all drawn. With more, the first two and the last stand for the rest, with ⋯ and the number between them. <code>show</code> sets another limit.</p></div>
+  </div>
+
+  <div class="part">
     <nn-flow fragment>
       <nn-block kind="state" gained="+4.3" by="amber-otter-17">GRU</nn-block>
     </nn-flow>
@@ -168,7 +189,7 @@ code{font-family:'JetBrains Mono',monospace;font-size:.88em}
   <li><strong>Every arrow carries a shape.</strong> An arrow without one shows <span class="q">shape?</span> on the page.</li>
   <li><strong>A box changes the shape or mixes; a bar leaves the shape alone.</strong> Activation, norm, dropout and noise are bars on the arrow.</li>
   <li><strong>Colour says what kind of operation it is,</strong> never how good it is.</li>
-  <li><strong>What repeats is drawn once in a loop frame; what the search may leave out stands in a dashed opt frame.</strong></li>
+  <li><strong>What repeats is drawn once in a loop frame; what the search may leave out stands in a dashed opt frame.</strong> Parts that run side by side on the same input, the experts of a mixture, are no loop: each stands on its own lane.</li>
   <li><strong>A number on a part is measured</strong> and names the idea that measured it. A part nobody measured carries no number.</li>
 </ol>
 

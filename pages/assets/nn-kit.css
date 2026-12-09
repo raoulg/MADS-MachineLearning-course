@@ -76,4 +76,21 @@ nn-flow .nn-tv{width:2px;height:24px;background:var(--nn-ink);position:relative}
 nn-flow .nn-tv::after{content:"";position:absolute;bottom:-1px;left:-4px;border-top:8px solid var(--nn-ink);border-left:5px solid transparent;border-right:5px solid transparent}
 nn-flow .nn-tv span{position:absolute;left:8px;top:2px;white-space:nowrap;font-size:11px;color:var(--nn-muted)}
 
+/* A mixture of experts: lanes side by side between two rails, summed in a Σ. */
+nn-flow .nn-experts{display:flex;align-items:center;flex:0 0 auto}
+nn-flow .nn-lanes{display:flex;flex-direction:column;align-items:stretch;flex:0 0 auto}
+nn-flow .nn-lane{position:relative;display:flex;align-items:center;padding:7px 0 7px 2px}
+nn-flow .nn-lane::before,nn-flow .nn-lane::after{content:"";position:absolute;top:0;bottom:0;width:2px;background:var(--nn-ink)}
+nn-flow .nn-lane::before{left:0}
+nn-flow .nn-lane::after{right:0}
+nn-flow .nn-lane:first-child::before,nn-flow .nn-lane:first-child::after{top:50%}
+nn-flow .nn-lane:last-child::before,nn-flow .nn-lane:last-child::after{bottom:50%}
+nn-flow .nn-lane .nn-rest{flex:1 1 auto;min-width:22px;height:2px;background:var(--nn-ink)}
+nn-flow .nn-lane .nn-nr{position:absolute;left:7px;top:50%;transform:translateY(-17px);font-size:9.5px;color:var(--nn-muted)}
+nn-flow .nn-lane .nn-t.stub{min-width:30px}
+nn-flow .nn-lane.more{justify-content:center;gap:10px;padding:2px 0;color:var(--nn-muted)}
+nn-flow .nn-lane.more .nn-more{font-size:18px;line-height:1;transform:rotate(90deg)}
+nn-flow .nn-lane.more small{font-size:11px;color:var(--nn-ink)}
+nn-flow .nn-experts>.nn-t{margin-left:0}
+
 nn-flow .nn-gains{margin:0 0 4px;font-size:11px;color:var(--nn-muted);overflow-wrap:anywhere}

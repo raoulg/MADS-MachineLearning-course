@@ -8,6 +8,10 @@
    <nn-join op="+|×|‖" [out=".."] [label=".."]>[<nn-side out=".." [kind] [sub]>label</nn-side>]
    <nn-opt name="..">..parts..              a dashed frame: the search may leave it out
    <nn-loop times="3" [note=".."] [out=".."]>..parts..   a solid frame drawn once
+   <nn-experts n="8" [top="2"] [show="8"] [out=".."]>     a mixture of experts: every expert on a lane of its own
+     ..parts..                              what one expert runs, drawn on each lane; or
+     <nn-expert>..parts..</nn-expert>       one per expert, where the experts differ
+     <nn-side out="B × 8">router</nn-side>  what makes the weights, into the Σ that sums the experts
    gained="+4.3" by="idea-name"             a measured number on a block, bar or side stream
 
    An arrow carries the shape after the part before it. A block or ‖ join without `out`
@@ -16,12 +20,17 @@
    chain drawn open at both ends, with bare arrows in and out. A block without a valid
    `kind`, and anything that is not a part, is drawn as an orange "?" part.
 
+   Experts run side by side on the same input, so they are lanes, never a loop. Up to
+   `show` of them (8 unless given) are all drawn; with more, the first two and the last
+   stand for the rest, with ⋯ and the number between them.
+
    A chain wider than its column continues on a new row, marked ↵ and ↳. A frame wider
    than its column lays its parts out in rows of its own inside the frame. */
 (() => {
   'use strict';
 
-  const TAGS = ['in', 'block', 'bar', 'skip', 'join', 'opt', 'loop', 'side'];
+  const TAGS = ['in', 'block', 'bar', 'skip', 'join', 'opt', 'loop', 'side', 'experts', 'expert'];
+  const EXPERTS_SHOWN = 8;
   const KINDS = ['mix', 'state', 'plain'];
   const BREAK_RESERVE = 44;
   const CONTINUE_WIDTH = 64;
@@ -76,11 +85,14 @@
       label: attr('label'),
       name: attr('name'),
       times: attr('times'),
+      n: attr('n'),
+      top: attr('top'),
+      show: attr('show'),
       note: attr('note'),
       gained: attr('gained'),
       by: attr('by'),
     };
-    if (['skip', 'opt', 'loop', 'join'].includes(tag)) {
+    if (['skip', 'opt', 'loop', 'join', 'experts', 'expert'].includes(tag)) {
       node.kids = readKids(el, el.localName);
     } else {
       node.text = squash(el.textContent);
@@ -126,12 +138,12 @@
     return { pad, minw: Math.round(Math.max(104, apart)) };
   }
 
-  function side(node) {
+  function side(node, cls = 'nn-side') {
     const shape = node.out === undefined
       ? '<span class="nn-tv noshape"><span>shape?</span></span>'
       : `<span class="nn-tv"><span>${esc(node.out)}</span></span>`;
     const sub = node.sub ? `<small>${esc(node.sub)}</small>` : '';
-    return `<span class="nn-side">${block(node, sub)}${shape}</span>`;
+    return `<span class="${cls}">${block(node, sub)}${shape}</span>`;
   }
 
   function block(node, sub) {
@@ -167,7 +179,7 @@
         else if (!keepsShape) state.cur = null;
         state.bare = false;
         const cap = node.label ? `<span class="nn-cap">${esc(node.label)}</span>` : '';
-        const sides = node.kids.filter((k) => k.tag === 'side').map(side).join('');
+        const sides = node.kids.filter((k) => k.tag === 'side').map((k) => side(k)).join('');
         return unit(`<span class="nn-b join">${esc(node.op)}${cap}${sides}</span>`);
       }
       case 'skip':
@@ -175,6 +187,8 @@
       case 'loop':
       case 'opt':
         return frame(node, state);
+      case 'experts':
+        return experts(node, state);
       default:
         return unit(`<span class="nn-b nokind">?<small class="nn-q">${esc(node.text)}</small></span>`);
     }
@@ -227,6 +241,43 @@
     return unit(frameHtml(f, opens + kids.map(total).join('') + arrow(undefined)), { frame: f });
   }
 
+  // What each expert runs: the parts written once stand for every expert, an <nn-expert> for one.
+  function expertChains(node) {
+    const own = node.kids.filter((k) => k.tag === 'expert');
+    if (own.length) return own.map((k) => k.kids);
+    const shared = node.kids.filter((k) => k.tag !== 'side');
+    const n = Number(node.n);
+    return Array.from({ length: Number.isInteger(n) && n > 0 ? n : 1 }, () => shared);
+  }
+
+  // A mixture of experts: the input reaches every lane, each lane runs one expert, and a
+  // Σ sums what they give, weighted by the router that comes in from the side.
+  function experts(node, state) {
+    const chains = expertChains(node);
+    const count = node.n || String(chains.length);
+    const show = Math.max(3, Number(node.show) || EXPERTS_SHOWN);
+    const input = state.cur;
+    let last = { cur: input, bare: false };
+    const lane = (kids, i) => {
+      last = { cur: input, bare: false };
+      const body = chain(kids, last).map(total).join('');
+      return `<span class="nn-lane"><small class="nn-nr">${i + 1}</small>${arrow(undefined)}${body}<span class="nn-rest"></span></span>`;
+    };
+    const drawn = chains.length <= show
+      ? chains.map(lane)
+      : [lane(chains[0], 0), lane(chains[1], 1),
+        `<span class="nn-lane more"><span class="nn-more">⋯</span><small>${esc(count)} × experts</small></span>`,
+        lane(chains[chains.length - 1], chains.length - 1)];
+    const given = last.cur === null || last.cur === undefined || last.bare ? undefined : last.cur;
+    state.cur = node.out !== undefined ? node.out : last.cur;
+    state.bare = false;
+    const router = node.kids.find((k) => k.tag === 'side')
+      || { text: 'router', kind: 'nokind', sub: `a weight per expert`, kids: [] };
+    const cap = node.label || (node.top ? `top ${node.top} of ${count}` : `${count} experts`);
+    const sum = `<span class="nn-b join">Σ<span class="nn-cap">${esc(cap)}</span>${side(router, drawn.length < 3 ? 'nn-side' : 'nn-side nn-router')}</span>`;
+    return unit(`<span class="nn-experts"><span class="nn-lanes">${drawn.join('')}</span>${arrow(given, { minw: 104 })}${sum}</span>`);
+  }
+
   const gainText = (n) => (n.gained !== undefined ? `${n.gained}${n.by ? ' ' + n.by : ''}` : '');
 
   function gains(nodes) {
@@ -252,6 +303,10 @@
       } else if (n.tag === 'skip') {
         head = 'skip';
         inner = ` (${describe(n.kids)})`;
+      } else if (n.tag === 'experts') {
+        const router = n.kids.find((k) => k.tag === 'side');
+        head = `mixture of ${n.n || expertChains(n).length} experts side by side${n.top ? ', the top ' + n.top + ' kept' : ''}`;
+        inner = ` (each: ${describe(expertChains(n)[0])})${router ? ', summed with the weights of ' + router.text : ''}`;
       } else {
         head = n.text;
       }
@@ -394,7 +449,7 @@
   }
 
   function rowHtml(body, inner, extra) {
-    const tall = body.includes('nn-side');
+    const tall = body.includes('class="nn-side"');
     const pads = Array.from(body.matchAll(/--p:(\d+)px/g), (m) => Number(m[1]));
     const base = tall ? (inner ? 82 : 104) : inner ? 28 : 34;
     const top = Math.max(base, ...pads);
