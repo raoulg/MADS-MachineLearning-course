@@ -101,7 +101,10 @@ teacher wants. Change it only if the student asks: `--run-id <id>` (repeatable) 
 runs, or `--experiment <study>` (repeatable, a name or a pattern such as
 `'lesson1-search*'`) for exactly the studies named, in place of the two patterns, for
 example `--experiment lesson1-search --experiment lesson1-search-runs`. `--store <file>`
-reads another Optuna store than `artefacts/optuna/studies.db`.
+reads another Optuna store than `artefacts/optuna/studies.db`. Runs made on Google Colab
+are in a store on the student's Drive: once that folder is downloaded,
+`MADS_OPTUNA_ROOT=<folder> make share LESSON=<N>` reads `studies.db` in it, with its
+`artifacts` beside it (`docs/your-study.md`, under "The commands").
 
 If the list is empty, the notebook has not been run yet, or it was run from another
 checkout (each checkout has its own store). Tell the student; do not fabricate runs.

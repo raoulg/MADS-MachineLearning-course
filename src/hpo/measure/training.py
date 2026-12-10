@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
+from typing import Any, Literal
 
 import torch
 from pydantic import BaseModel, ConfigDict, Field
 from torch import nn
+from torch.optim.lr_scheduler import LRScheduler
 from torch.utils.data import DataLoader
 from vectormesh.training import Trainer, TrainerSettings
 
@@ -91,7 +93,14 @@ def best_device() -> str:
 
 class Training(BaseModel):
     """How long and how fast a model learns, where its trainer may write, and on which
-    device it trains (by default the fastest one there is)."""
+    device it trains (by default the fastest one there is).
+
+    By default one optimizer trains `model.parameters()` at `lr`, with no scheduler. A
+    lesson that fine-tunes gives `param_groups` (the optimizer's groups, built from the
+    model; a group without its own `lr` takes `lr`), `optimizer_kwargs` (the defaults of
+    every group besides `lr`, such as `weight_decay`) and `scheduler` (built on the
+    optimizer, stepped once per epoch or, with `scheduler_interval="step"`, after every
+    optimizer step). Each goes to vectormesh's `Trainer` as it is."""
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
@@ -100,6 +109,10 @@ class Training(BaseModel):
     logdir: Path
     optimizer: type[torch.optim.Optimizer] = torch.optim.Adam
     device: str | None = None
+    optimizer_kwargs: dict[str, Any] = Field(default_factory=dict)
+    param_groups: Callable[[nn.Module], Iterable] | None = None
+    scheduler: Callable[[torch.optim.Optimizer], LRScheduler] | None = None
+    scheduler_interval: Literal["epoch", "step"] = "epoch"
 
     def fit(
         self,
@@ -133,7 +146,9 @@ class Training(BaseModel):
             logdir=self.logdir,
             train_steps=len(train),
             valid_steps=len(test),
-            optimizer_kwargs={"lr": self.lr},
+            optimizer_kwargs={**self.optimizer_kwargs, "lr": self.lr},
+            scheduler_kwargs={},  # `scheduler` is built on the optimizer alone
+            scheduler_interval=self.scheduler_interval,
             earlystop_kwargs=None,
         )
         device = self.device or best_device()
@@ -142,6 +157,8 @@ class Training(BaseModel):
             settings=settings,
             loss_fn=(loss_fn or nn.CrossEntropyLoss()).to(device),
             optimizer=self.optimizer,
+            param_groups=self.param_groups,
+            scheduler=self.scheduler,
             traindataloader=train,
             validdataloader=test,
             progress=False,

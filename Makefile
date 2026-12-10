@@ -74,7 +74,9 @@ rehearsal:
 #   make optuna-dashboard
 #   make optuna-dashboard OPTUNA_PORT=8089
 
-OPTUNA_DIR ?= artefacts/optuna
+# the store: artefacts/optuna, or the folder MADS_OPTUNA_ROOT names (runs brought back from
+# Colab, docs/your-study.md)
+OPTUNA_DIR ?= $(or $(MADS_OPTUNA_ROOT),artefacts/optuna)
 OPTUNA_PORT ?= 8088
 
 optuna-dashboard:

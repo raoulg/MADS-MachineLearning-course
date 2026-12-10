@@ -1417,30 +1417,42 @@ g += arrow(90, 52, 138, 52) + t(114, 42, "mask", "c", "middle")
 g += arrow(234, 52, 296, 52) + t(265, 42, "g", "big", "middle")
 g += arrow(60, 72, 60, 130)
 g += arrow(330, 72, 330, 130) + t(342, 106, "h", "big")
-g += arrow(108, 152, 296, 152) + t(202, 142, "g′", "big", "middle")
+g += arrow(108, 152, 296, 152) + t(202, 142, "ḡ", "big", "middle")
 PICTURES["5.6"] = g
 
-# 5.7 one patch grid: pooled it keeps what, with the patch axis it also keeps where
+# 5.7 one patch grid: globally pooled it keeps what, with the patch axis it also keeps where
 g = t(68, 56, "patch tokens", "c", "middle")
 g += "".join(row(24, 64 + r * 22, 4, 22, {3: P} if r == 0 else {}) for r in range(4))
-g += arrow(116, 74, 170, 56) + box(174, 40, 70, 28, "pooling", "v", VT)
-g += arrow(246, 54, 270, 54) + row(274, 43, 4, 22, {i: PT for i in range(4)})
+g += arrow(116, 74, 142, 58) + box(146, 40, 112, 28, "global pooling", "v", VT)
+g += arrow(260, 54, 270, 54) + row(274, 43, 4, 22, {i: PT for i in range(4)})
 g += t(318, 34, "(B, D)", "n", "middle") + t(386, 88, "weet wat, niet waar", "c", "end")
 g += arrow(116, 140, 266, 140) + t(190, 132, "patch-as blijft", "c", "middle")
 g += "".join(row(274, 114 + r * 13, 4, 13, {3: P} if r == 0 else {}) for r in range(4))
 g += t(300, 108, "(B, P, D)", "n", "middle") + t(386, 184, "weet ook waar", "c", "end")
-g += t(200, 212, "pooling middelt de plaats weg", "c", "middle")
+g += t(200, 212, "global pooling middelt de plaats weg", "c", "middle")
 PICTURES["5.7"] = g
 
-# 5.8 a production line: unlabelled data and a pretext task make the encoder lesson 1 caches
-g = t(108, 52, "deze les", "l v", "middle") + t(302, 52, "les 1", "l p", "middle")
-g += line("M 212 38 L 212 140", RULE, 1, "4 4")
-g += box(18, 70, 60, 40, "data", "g") + t(48, 130, "ongelabeld", "c", "middle")
-g += arrow(80, 90, 96, 90) + box(100, 70, 100, 40, "pretext task", "v", VT)
-g += arrow(202, 90, 222, 90) + box(226, 70, 74, 40, "encoder", "p", PT)
-g += arrow(302, 90, 318, 90) + box(322, 70, 60, 40, "cache", "p")
-g += t(263, 130, "bevroren", "l p", "middle")
-g += t(200, 205, "de encoder van les 1 komt uit zo'n training", "c", "middle")
+
+# 5.8 two pretrained models, each as it was trained and as you use it: under the
+# supervised one your head replaces the head of 1000 classes, under the unsupervised
+# one your head is added where there was none; encoder and last layer stay as they are
+def l5_stack(y: float, label: str, head: str = "", mine: bool = False) -> str:
+    out = t(18, y + 17, label, "c")
+    out += box(92, y, 84, 26, "encoder", "p", PT) + box(
+        180, y, 96, 26, "laatste laag", "p", PT
+    )
+    if head:
+        out += box(280, y, 104, 26, head, "v" if mine else "g", VT if mine else BG)
+    return out
+
+
+g = t(18, 22, "supervised (ResNet): je vervangt de head", "l")
+g += l5_stack(32, "getraind", "1000 classes") + l5_stack(
+    64, "bij jou", "jouw head", True
+)
+g += t(18, 124, "unsupervised (DINOv2): je voegt een head toe", "l")
+g += l5_stack(134, "getraind") + l5_stack(166, "bij jou", "jouw head", True)
+g += t(200, 218, "encoder en laatste laag train je niet", "c", "middle")
 PICTURES["5.8"] = g
 
 # 5.9 one dataset through three encoders into the same probe, three scores out
@@ -1480,6 +1492,30 @@ for i, (lo, sp, pr) in enumerate(
 g += t(312, 98, "collapse", "c v") + t(312, 124, "gekozen", "l p")
 g += t(200, 200, "de laagste loss is hier de collapse: kies op de probe", "c", "middle")
 PICTURES["5.10"] = g
+
+
+# 5.11 the encoder as twelve blocks and a head: frozen, only the head trains; finetuning,
+# the last three blocks train too, with a smaller learning rate than the head
+def l5_blocks(y: float, trained: int) -> str:
+    out = ""
+    for i in range(12):
+        hot = i >= 12 - trained
+        out += cell(80 + i * 17, y, 14, VT if hot else PT, V if hot else P)
+    return out + box(296, y - 6, 56, 26, "head", "v", VT)
+
+
+g = t(80, 30, "encoder, 12 blokken", "c")
+g += t(18, 62, "frozen", "l") + l5_blocks(48, 0)
+g += t(352, 84, "alleen de head traint", "c", "end")
+g += t(18, 138, "finetunen", "l") + l5_blocks(124, 3)
+g += line("M 233 146 L 233 152 L 281 152 L 281 146", V, 1.5)
+g += line("M 296 146 L 296 152 L 352 152 L 352 146", V, 1.5)
+g += t(281, 170, "kleine", "c", "end") + t(281, 186, "learning rate", "c", "end")
+g += t(296, 170, "grotere", "c") + t(296, 186, "learning rate", "c")
+g += t(
+    200, 216, "de frozen blokken trainen niet; de laatste trainen mee", "c", "middle"
+)
+PICTURES["5.11"] = g
 
 
 def l6_rect(

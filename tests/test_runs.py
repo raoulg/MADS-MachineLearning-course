@@ -462,3 +462,25 @@ def test_a_study_takes_its_space_back_in_another_order(store):
     other = Space({**SPACE.axes, "lr": Float(1e-3, 1e-1, log=True)})
     with pytest.raises(ValueError, match="another search space"):
         StudyLog.search("lesson1-notebook", other, store=store)
+
+
+def test_a_run_of_one_repeat_carries_its_curves(store):
+    log = StudyLog.runs("lesson5-notebook-runs", store=store)
+    curves = Curves(train_loss=[1.0, 0.5], test_loss=[1.1, 0.7], accuracy=[0.4, 0.6])
+    log.log(
+        "probe", "baseline", Repeats(runs=[confusion(9, 3)], seconds=1), curves=curves
+    )
+    trial = only_trial(log)
+    assert trial.user_attrs["accuracy"] == [0.4, 0.6]
+    assert trial.user_attrs["train_loss"] == [1.0, 0.5]
+
+
+def test_the_store_is_the_folder_the_environment_names(monkeypatch, tmp_path):
+    monkeypatch.delenv(store_module.TESTER, raising=False)
+    monkeypatch.delenv(store_module.ROOT, raising=False)
+    assert Store.default().root == store_module.COURSE_STORE
+    monkeypatch.setenv(store_module.ROOT, str(tmp_path / "drive" / "optuna"))
+    assert Store.default().db == tmp_path / "drive" / "optuna" / "studies.db"
+    assert Store.default().artifacts == tmp_path / "drive" / "optuna" / "artifacts"
+    monkeypatch.setenv(store_module.TESTER, "1")
+    assert Store.default().db == tmp_path / "drive" / "optuna" / "test.db"

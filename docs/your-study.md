@@ -7,7 +7,7 @@ reads the same steps, with what each is for, on
 [Your study, as a loop](https://raoulg.github.io/MADS-MachineLearning-course/huiswerk/your-study.html)
 (`pages/huiswerk/your-study.html`); what a lesson brings to it (its data, its baseline, its
 exercise notebook, its harness) stands there under "Per lesson", `#lesson-1`,
-`#lesson-2` and `#lesson-3`. Run every command from the root of the course repository (the directory with
+`#lesson-2`, `#lesson-3`, `#lesson-4` and `#lesson-5`. Run every command from the root of the course repository (the directory with
 `pyproject.toml` and `Makefile`).
 
 ## How you coach
@@ -43,16 +43,19 @@ tells you which you have). The plain form is what the `Makefile` recipe runs.
 | run the study | 2 | `make study LESSON=2` | `uv run notebooks/2_kernels_state_and_gates/exercises/study.py` |
 | run the study | 3 | `make study LESSON=3` | `uv run notebooks/3_scaling_and_search/exercises/study.py` |
 | run the study | 4 | `make study LESSON=4` | `uv run notebooks/4_language/exercises/study.py` |
+| run the study | 5 | `make study LESSON=5` | `uv run notebooks/5_unsupervised/exercises/study.py` |
 | read the student's own runs | any | `make optuna-dashboard` | `uv run optuna-dashboard sqlite:///artefacts/optuna/studies.db --artifact-dir artefacts/optuna/artifacts --port 8088` |
 | build and open the student's page | any | `make page LESSON=<N>` | `uv run scripts/study_page.py --lesson <N> --open` |
 | hand in | 1 | `make share LESSON=1` | `uv run scripts/submit_runs.py --lesson 1` |
 | hand in | 2 | `make share LESSON=2` | `uv run scripts/submit_runs.py --lesson 2` |
 | hand in | 3 | `make share LESSON=3` | `uv run scripts/submit_runs.py --lesson 3` |
 | hand in | 4 | `make share LESSON=4` | `uv run scripts/submit_runs.py --lesson 4` |
+| hand in | 5 | `make share LESSON=5` | `uv run scripts/submit_runs.py --lesson 5` |
 | the class's ideas and runs | 1 | `make dashboard LESSON=1` | `uv run scripts/class_analysis.py --lesson 1 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 1 --no-pull --ui` |
 | the class's ideas and runs | 2 | `make dashboard LESSON=2` | `uv run scripts/class_analysis.py --lesson 2 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 2 --no-pull --ui` |
 | the class's ideas and runs | 3 | `make dashboard LESSON=3` | `uv run scripts/class_analysis.py --lesson 3 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 3 --no-pull --ui` |
 | the class's ideas and runs | 4 | `make dashboard LESSON=4` | `uv run scripts/class_analysis.py --lesson 4 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 4 --no-pull --ui` |
+| the class's ideas and runs | 5 | `make dashboard LESSON=5` | `uv run scripts/class_analysis.py --lesson 5 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 5 --no-pull --ui` |
 
 `make optuna-dashboard` serves on `http://127.0.0.1:8088` (`OPTUNA_PORT=<port>` for
 another port); its store exists once Part 1 of the lesson's exercise notebook has run.
@@ -64,9 +67,10 @@ own).
 
 The lesson folders are `notebooks/1_representation_and_head/exercises/`,
 `notebooks/2_kernels_state_and_gates/exercises/`,
-`notebooks/3_scaling_and_search/exercises/` and `notebooks/4_language/exercises/`. The
-exercise notebook is `05_exercises.ipynb` in lesson 1, `04_exercise.ipynb` in lesson 2,
-`05_exercise.ipynb` in lesson 3 and `06_exercise.ipynb` in lesson 4.
+`notebooks/3_scaling_and_search/exercises/`, `notebooks/4_language/exercises/` and
+`notebooks/5_unsupervised/exercises/`. The exercise notebook is `05_exercises.ipynb` in
+lesson 1, `04_exercise.ipynb` in lesson 2, `05_exercise.ipynb` in lesson 3,
+`06_exercise.ipynb` in lesson 4 and `05_exercise.ipynb` in lesson 5.
 
 Lesson 3 adds two things to the loop. Every run logs what one image costs it,
 `flops_per_image` and `latency_us`, beside `n_params`, so step 6 reads accuracy against
@@ -82,6 +86,42 @@ The harness's data knobs are `share` (the share of the training opinions) and
 `max_chunks` (the most chunks a run reads of an opinion); every run logs `n_train` and
 `chunks_read`, and its F1 per area (`f1_per_area` in `harness.py` sets runs side by side,
 and `rows_of` gives the trials of a study as such runs).
+
+In lesson 5 the task is counting the objects in a CLEVR image (8 classes, 3 to 10
+objects), and a batch is an image's tokens from a cache, `(batch, 257, dim)`: the CLS token and
+the 256 patch tokens after the first blocks of DINOv2. The design `Count` runs the last
+blocks (`unfrozen` of them train, `start` is their weights), pools the tokens and puts a
+head on them. The baseline is the linear probe on the frozen encoder. The harness's data
+knob is `n_labels` (the train rows a run takes); every run logs it and `blocks_left`,
+the blocks still to run after the cache it read (1 or 3).
+
+Lesson 5 trains transformer blocks, so a GPU helps. A student whose laptop is slow may
+run `05_exercise.ipynb` on Google Colab (its badge at the top opens it there); the laptop
+stays the default. Its first code cell does nothing on a laptop. On Colab it clones the
+course, installs it beside Colab's own torch, mounts Google Drive and sets
+`MADS_OPTUNA_ROOT` to `MyDrive/MADS-ML/optuna`, so the Optuna store (`studies.db`, and
+`artifacts/` beside it) lives on Drive and outlives the session. A study of their own runs
+there in a cell, `!cd /content/MADS-MachineLearning-course && python
+notebooks/5_unsupervised/exercises/study.py`, once `GITHUB_LOGIN` in that first cell holds
+their GitHub login (no `gh` on Colab names the author of the idea); the clone starts fresh
+every session, so their `study.py` and `designs.py` are uploaded into it or kept on Drive.
+`make page` and `make share` run on the laptop. To bring the runs back:
+
+1. In Google Drive, download the folder `MADS-ML/optuna` (Drive packs it as a zip) and
+   unpack it, for instance to `~/Downloads/optuna`, so that
+   `~/Downloads/optuna/studies.db` exists, with the folder `artifacts` beside it.
+2. From the root of the course repository on the laptop:
+
+   ```bash
+   MADS_OPTUNA_ROOT=~/Downloads/optuna make page LESSON=5
+   MADS_OPTUNA_ROOT=~/Downloads/optuna make share LESSON=5
+   ```
+
+`MADS_OPTUNA_ROOT` names the folder of the store for every command that reads it
+(`make study`, `make page`, `make share`, `make optuna-dashboard`, the notebooks); without
+it they read
+`artefacts/optuna`. `OPTUNA_STORE`, or `--store` on `submit_runs.py`, names the sqlite
+file for `make share` alone, and wins over `MADS_OPTUNA_ROOT`.
 
 ## Before the loop: Part 1 of the exercise notebook
 
@@ -108,6 +148,7 @@ atlas-code-nightly view notebooks/1_representation_and_head/exercises   # lesson
 atlas-code-nightly view notebooks/2_kernels_state_and_gates/exercises   # lesson 2
 atlas-code-nightly view notebooks/3_scaling_and_search/exercises        # lesson 3
 atlas-code-nightly view notebooks/4_language/exercises                  # lesson 4
+atlas-code-nightly view notebooks/5_unsupervised/exercises              # lesson 5
 ```
 
 ## 2. Build
@@ -125,6 +166,7 @@ uv run notebooks/1_representation_and_head/exercises/designs.py   # lesson 1
 uv run notebooks/2_kernels_state_and_gates/exercises/designs.py    # lesson 2
 uv run notebooks/3_scaling_and_search/exercises/designs.py         # lesson 3
 uv run notebooks/4_language/exercises/designs.py                   # lesson 4
+uv run notebooks/5_unsupervised/exercises/designs.py               # lesson 5
 ```
 
 ## 3. Baseline

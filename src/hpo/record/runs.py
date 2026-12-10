@@ -434,6 +434,7 @@ class StudyLog:
         design: DesignScript | None = None,
         builds_on: str | Sequence[str] | None = None,
         attrs: Mapping[str, Param] | None = None,
+        curves: Curves | None = None,
     ) -> int:
         """Write one run that is not a draw from a search space as a trial, and return
         its number.
@@ -442,7 +443,9 @@ class StudyLog:
           trial's params, so the dashboard can put them on an axis.
         - `results`: what its repeats logged. The mean of the study's objective is the
           trial's value, every repeat an intermediate value (step = repeat).
-        - `builds_on`: the classmates' runs it builds on, by their `submission_ref`."""
+        - `builds_on`: the classmates' runs it builds on, by their `submission_ref`.
+        - `curves`: the losses and metrics per epoch of a run of one repeat, under the
+          names a trial of a search carries them."""
         if self.objective not in results.logged():
             raise ValueError(
                 f"log: the study {self.name!r} maximises {self.objective!r}, which this "
@@ -465,6 +468,7 @@ class StudyLog:
             name=name,
             dataset=dataset,
             builds_on=builds_on,
+            curves=curves,
             extra={**loose, **(attrs or {})},
         )
         values = results.values(self.objective)

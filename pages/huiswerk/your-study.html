@@ -393,9 +393,45 @@ svg marker.g path{fill:var(--course-green)}
     </ol></dd>
   </dl>
 </section>
-<section class="lesson soon" id="lesson-5">
+<section class="lesson" id="lesson-5">
   <h3><span>5</span>Self-supervised learning</h3>
-  <p>What this lesson brings to the loop, its data, its baseline and what you bring to the next lesson, is not published yet. The loop above stays the same.</p>
+  <div class="research">
+    <h4>Your research</h4>
+    <p>To lesson 6 you bring your page, built in step <a href="#step-7">7 Explain</a>: Raoul walks past and has three minutes per person. You start with Part 1 of the exercise notebook, <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/5_unsupervised/05_exercise.ipynb"><code>05_exercise.ipynb</code></a>. Publishing your runs in step <a href="#step-8">8 Share</a> is not graded, but it gets you feedback: lesson 6 opens on the class's runs. How your research counts stands under <a href="#how-it-counts">How it counts</a>. Copy a prompt into your coding assistant:</p>
+    <div class="prompt">
+      <div class="prompt-head"><span>Start my study</span><button type="button">Copy</button></div>
+      <pre>I am starting my study of lesson 5 of the MADS Machine Learning course. Read docs/your-study.md in the course repository (outside the repository: https://raw.githubusercontent.com/raoulg/MADS-MachineLearning-course/master/docs/your-study.md) and walk the loop with me from the step I am at. Help me get to running experiments, and read the results with me after every run.</pre>
+    </div>
+    <div class="prompt">
+      <div class="prompt-head"><span>Build my page and interview me</span><button type="button">Copy</button></div>
+      <pre>My study of lesson 5 has runs. Follow step 7, Explain, of docs/your-study.md (outside the repository: https://raw.githubusercontent.com/raoulg/MADS-MachineLearning-course/master/docs/your-study.md): build my page with make page LESSON=5, then talk it through with me, one question at a time. Write my answers into exercises/page.toml in my own words.</pre>
+    </div>
+    <div class="prompt">
+      <div class="prompt-head"><span>Submit my runs</span><button type="button">Copy</button></div>
+      <pre>I want to hand in my runs of lesson 5. Follow docs/submit-runs.md (outside the repository: https://raw.githubusercontent.com/raoulg/MADS-MachineLearning-course/master/docs/submit-runs.md). Show me the list of runs first, and hand them in once I have said it is the list I mean.</pre>
+    </div>
+  </div>
+  <dl>
+    <dt>folder</dt><dd><code>notebooks/5_unsupervised/exercises/</code></dd>
+    <dt>notebook</dt><dd>Part 1 of <code>05_exercise.ipynb</code></dd>
+    <dt>data</dt><dd>CLEVR images with 3 to 10 objects, 8 classes: the task is to count the objects in an image. Every image is cached as the 257 tokens that leave the first blocks of <code>dinov2-small</code> or <code>dinov2-base</code>, so a run computes only the last blocks. <code>n_labels</code> is the number of train rows a run takes, so data is an axis of the search and a slow laptop sets a smaller number.</dd>
+    <dt>design</dt><dd><code>Count</code> in <code>designs.py</code>: the last blocks of the encoder (<code>unfrozen</code> of them train, from DINOv2's weights or from random ones), the pool of the tokens (<code>pool</code>: CLS, the mean of the patch tokens, or both), a head of <code>depth</code> hidden layers, and the option <code>@option("attend")</code> (the patch tokens pooled with learned weights).</dd>
+    <dt>baseline</dt><dd>The linear probe: the frozen encoder, the mean of its patch tokens and one linear layer, every train row. <code>study.py</code> measures it before the search, on the validation rows your search is scored on.</dd>
+    <dt>space</dt><dd>The starter space of Part 1: <code>unfrozen</code>, <code>lr_blocks</code> and <code>schedule</code>. Every option of the design is an axis you search or fix; <code>encoder</code>, <code>start</code>, <code>n_labels</code> and <code>pool</code> are axes too.</dd>
+    <dt>metrics</dt><dd>Every run logs its accuracy, its whole confusion matrix (so the recall of every count), its parameters and its FLOPs per image.</dd>
+    <dt>harness</dt><dd>What lesson 5 gives the study: the cache of tokens with <code>n_labels</code> and <code>unfrozen</code>, the trainer with one learning rate for the blocks and one for the head, the schedules, the linear probe and the params a run logs. <code>study.py</code> runs <code>hpo.exercise.Exercise</code>.</dd>
+    <dt>goals</dt><dd><ol>
+      <li>Design <a href="../leerdoelen/les5.html#g5-11">5.11</a></li>
+      <li>Build <a href="../leerdoelen/les5.html#g5-11">5.11</a></li>
+      <li>Baseline <a href="../leerdoelen/les5.html#g5-9">5.9</a></li>
+      <li>Budget and space <a href="../leerdoelen/les3.html#g3-8">3.8</a><a href="../leerdoelen/les5.html#g5-11">5.11</a></li>
+      <li>Search <a href="../leerdoelen/les5.html#g5-11">5.11</a></li>
+      <li>Read <a href="../leerdoelen/les5.html#g5-11">5.11</a></li>
+      <li>Explain <a href="../leerdoelen/les5.html#g5-11">5.11</a></li>
+      <li>Share <a href="../leerdoelen/les5.html#g5-11">5.11</a></li>
+      <li>Build on <a href="../leerdoelen/les5.html#g5-11">5.11</a></li>
+    </ol></dd>
+  </dl>
 </section>
 <section class="lesson soon" id="lesson-6">
   <h3><span>6</span>Uncertainty</h3>

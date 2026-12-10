@@ -1,8 +1,9 @@
 """Submit your Optuna runs for a lesson to the class runs repository.
 
-Reads the trials of one lesson from your local Optuna store (artefacts/optuna/studies.db)
-and writes each as a JSON file (lesson<N>/<your-login>/<run_id>.json) into your clone of
-your fork of the class runs repository. It validates every file, commits on the branch
+Reads the trials of one lesson from your local Optuna store (artefacts/optuna/studies.db,
+or studies.db in the folder the environment variable MADS_OPTUNA_ROOT names) and writes
+each as a JSON file (lesson<N>/<your-login>/<run_id>.json) into your clone of your fork
+of the class runs repository. It validates every file, commits on the branch
 `lesson<N>`, pushes that branch to your fork, and opens a pull request against the class
 repository. A check on the pull request validates it and merges it.
 
@@ -50,10 +51,13 @@ from run_submission import (
     load,
 )
 
+from hpo.record.store import default_root
+
 optuna.logging.set_verbosity(optuna.logging.WARNING)
 
 COURSE_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_STORE = COURSE_ROOT / "artefacts" / "optuna" / "studies.db"
+# artefacts/optuna/studies.db, or studies.db in the folder MADS_OPTUNA_ROOT names
+DEFAULT_STORE = default_root() / "studies.db"
 DEFAULT_RUNS_REPO = COURSE_ROOT.parent / "mads-runs"
 CLASS_REPO = "raoulg/mads-ml-runs-2026-11"
 BASE = "main"

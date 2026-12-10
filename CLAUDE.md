@@ -111,7 +111,12 @@ after.
   explain yet, you explain from their own runs; then they say it, and you write what
   they said into `exercises/page.toml`. A part that stays unclear goes on the page as
   an open question: the teacher reads the page in class and can pick it up there.
-- **Runs are submitted by following `docs/submit-runs.md`.** Runs logged through
+- **Handing in is the default, and you do it.** When a study has run and the two of you
+  have read its result, submit the runs by following `docs/submit-runs.md`
+  (`make share LESSON=<N>`), without asking first, and tell the student it is done:
+  "this study is handed in; we can start the next one". Students forget to share, and
+  the class builds on what is shared. A student who would rather not share says so;
+  then leave it, and find out with them how they do want to hand in. Runs logged through
   `hpo.record.runs` while the tester runs go to the separate store `artefacts/optuna/test.db`,
   so they are left out of a submission.
 - Setting up a machine for this course: `docs/setup/tooling-setup.md`.

@@ -35,7 +35,7 @@ dependencies = [
     "torch>=2.6.0",
     "torchinfo>=1.8.0",
     "torchvision>=0.21.0",
-    "vectormesh>=0.19.1",
+    "vectormesh>=0.20.0",
     "scikit-learn>=1.9.0",
     "beartype>=0.22.9",
     "jaxtyping>=0.3.11",
@@ -123,5 +123,5 @@ force-exclude = true
 exclude = ["planning/research", "legacy"]
 
 [tool.ty.environment]
-extra-paths = ["notebooks/2_kernels_state_and_gates", "notebooks/3_scaling_and_search", "notebooks/4_language", "notebooks/6_uncertainty", "notebooks/7_generalists_and_memory"]
+extra-paths = ["notebooks/2_kernels_state_and_gates", "notebooks/3_scaling_and_search", "notebooks/4_language", "notebooks/5_unsupervised", "notebooks/6_uncertainty", "notebooks/7_generalists_and_memory"]
 
