@@ -868,8 +868,8 @@ def test_the_axes_of_a_lesson_without_a_list_are_those_its_studies_varied():
 # ---- the lesson cards ---------------------------------------------------------------------
 
 
-def test_lessons_one_to_three_have_a_card_and_another_lesson_reads_flops():
-    assert set(class_analysis.CARDS) == {1, 2, 3}
+def test_lessons_one_to_four_have_a_card_and_another_lesson_reads_flops():
+    assert set(class_analysis.CARDS) == {1, 2, 3, 4}
     for card in class_analysis.CARDS.values():
         assert card.title and card.metric and card.costs
         for a, b in card.grids:
@@ -878,6 +878,7 @@ def test_lessons_one_to_three_have_a_card_and_another_lesson_reads_flops():
     three = class_analysis.CARDS[3]
     assert [c for c, _ in three.costs] == ["flops_per_image", "training_flops"]
     assert {"encoder", "per_class"} <= set(three.never_pooled)
+    assert class_analysis.CARDS[4].metric == "macro_f1"
     other = class_analysis.card_of(9)
     assert other.costs == (("flops", "FLOPs"),) and not other.grids and not other.own
 

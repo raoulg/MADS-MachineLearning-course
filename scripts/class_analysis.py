@@ -1053,6 +1053,7 @@ CARDS: dict[int, LessonCard] = {
         choices=("input", "kernel", "skip", "gate", "moe", "norm"),
         own="plain",
     ),
+    4: LessonCard(title="Language", metric="macro_f1"),
 }  # fmt: skip
 
 

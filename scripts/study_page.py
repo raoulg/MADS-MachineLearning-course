@@ -2139,7 +2139,7 @@ def studies_tab(studies: Sequence[Study]) -> str:
     )
 
 
-ATLAS_SECONDS = 60
+ATLAS_SECONDS = 180  # atlas reads a lesson in under a minute on a fast machine, several on a busy laptop
 
 
 def design_route(folder: Path) -> str | None:

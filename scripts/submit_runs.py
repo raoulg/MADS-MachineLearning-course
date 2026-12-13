@@ -67,14 +67,26 @@ IMPORTED_ATTRS = ("submission_ref", "source_run_id")
 GITHUB_REMOTE = re.compile(r"github\.com[:/]+([^/]+)/([^/]+?)(?:\.git)?/*$")
 
 
-def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+def git(
+    repo: Path, *args: str, check: bool = True, stdin: str | None = None
+) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["git", "-C", str(repo), *args],
+        input=stdin,
         capture_output=True,
         text=True,
         check=check,
         encoding="utf-8",
     )
+
+
+def git_paths(repo: Path, *args: str, paths: list) -> subprocess.CompletedProcess:
+    """`git <args>` on `paths`, read from stdin: a lesson's runs are thousands of paths,
+    more than Windows allows on one command line."""
+    return git(
+        repo, *args, "--pathspec-from-file=-", "--pathspec-file-nul",
+        stdin="".join(f"{path}\0" for path in paths),
+    )  # fmt: skip
 
 
 def gh(*args: str) -> subprocess.CompletedProcess | None:
@@ -548,7 +560,7 @@ def submit(
     if new or stale:
         merge(repo, f"upstream/{BASE}", ident)
     if stale:
-        git(repo, "rm", "--quiet", "--", *stale)
+        git_paths(repo, "rm", "--quiet", paths=stale)
         print(f"removed {len(stale)} run(s) that are no longer in your Optuna store:")
         for path in stale:
             print(f"  {path}")
@@ -560,7 +572,7 @@ def submit(
         load(path, repo)  # what was written must read back as valid, at its place
         written.append(sub.relpath())
     if written:
-        git(repo, "add", "--", *written)
+        git_paths(repo, "add", paths=written)
     if new or stale:
         message = f"lesson {lesson}: {len(written)} run(s) from {login}"
         if stale:

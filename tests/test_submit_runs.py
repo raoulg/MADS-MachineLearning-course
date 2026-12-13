@@ -1,6 +1,7 @@
 """The git part of submit_runs, against the git world of `gitworld.py`."""
 
 import json
+import subprocess
 import sys
 import uuid
 from datetime import UTC, datetime
@@ -402,3 +403,15 @@ def test_by_default_only_the_notebook_and_the_study_studies(
     written = submit_main(monkeypatch, world, store, "--experiment", "lesson1-search")
     assert path["notebook-04"] in written
     assert path["other-lesson"] not in written
+
+
+def test_git_paths_takes_more_paths_than_a_windows_command_line(tmp_path):
+    subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True)
+    paths = [f"lesson4/student/run-{i:05d}-{'x' * 40}.json" for i in range(700)]
+    (tmp_path / "lesson4" / "student").mkdir(parents=True)
+    for path in paths:
+        (tmp_path / path).write_text("{}", encoding="utf-8")
+    assert sum(len(p) + 1 for p in paths) > 32_767  # the Windows limit on one command
+    submit_runs.git_paths(tmp_path, "add", paths=paths)
+    staged = submit_runs.git(tmp_path, "diff", "--cached", "--name-only").stdout.split()
+    assert sorted(staged) == sorted(paths)
