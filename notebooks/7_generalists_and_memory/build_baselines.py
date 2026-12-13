@@ -2,7 +2,7 @@
 
 A zero-shot accuracy on its own is not a result. This produces the baseline it has to beat
 — a linear probe on cached embeddings — on the *same items*, plus the wall-clock cost of
-each, so `02_evaluating_generative_output` can report a comparison instead of a number.
+each, so `01_generalist_and_head` can report a comparison instead of a number.
 
 Two datasets on purpose:
 

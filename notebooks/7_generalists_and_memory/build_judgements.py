@@ -1,4 +1,4 @@
-"""Generate the judgement cache that `02_evaluating_generative_output` reads.
+"""Generate the judgement cache that `01_generalist_and_head` reads.
 
 Students do not run this — they load the published `judgements.json` and do the analysis on
 a CPU in seconds. It is here so the generation is inspectable and reproducible, and so you

@@ -60,7 +60,8 @@ class CachedLLM:
         return h.hexdigest()[:16]
 
     @staticmethod
-    def _prompt(text: str, labels: tuple[str, ...]) -> str:
+    def prompt(text: str, labels: tuple[str, ...]) -> str:
+        """The text that is sent to the model for one document."""
         menu = "\n".join(f"{i + 1}. {a}" for i, a in enumerate(labels))
         return (
             "Classify this document into one of these categories. Answer with the number "
@@ -80,7 +81,7 @@ class CachedLLM:
             self.url,
             json={
                 "model": self.model,
-                "prompt": self._prompt(text, labels),
+                "prompt": self.prompt(text, labels),
                 "stream": False,
                 # otherwise the token budget goes to reasoning and the answer comes back empty
                 "think": False,
@@ -90,6 +91,10 @@ class CachedLLM:
         )
         r.raise_for_status()
         return r.json().get("response", "").strip()
+
+    def raw(self, text: str, labels: tuple[str, ...]) -> str:
+        """The answer the model gave for this document, as it came back."""
+        return self.store[self._key(text, labels)]["raw"]
 
     def classify(self, texts: list[str], labels: tuple[str, ...]) -> list[int | None]:
         """Predicted label index per document; `None` where the answer could not be parsed.
