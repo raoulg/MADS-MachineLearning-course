@@ -97,25 +97,14 @@ the blocks still to run after the cache it read (1 or 3).
 
 Lesson 5 trains transformer blocks, so a GPU helps. A student whose laptop is slow may
 run `05_exercise.ipynb` on Google Colab (its badge at the top opens it there); the laptop
-stays the default. Its first code cell does nothing on a laptop. On Colab it clones the
-course, installs it beside Colab's own torch, mounts Google Drive and sets
-`MADS_OPTUNA_ROOT` to `MyDrive/MADS-ML/optuna`, so the Optuna store (`studies.db`, and
-`artifacts/` beside it) lives on Drive and outlives the session. A study of their own runs
-there in a cell, `!cd /content/MADS-MachineLearning-course && python
-notebooks/5_unsupervised/exercises/study.py`, once `GITHUB_LOGIN` in that first cell holds
-their GitHub login (no `gh` on Colab names the author of the idea); the clone starts fresh
-every session, so their `study.py` and `designs.py` are uploaded into it or kept on Drive.
-`make page` and `make share` run on the laptop. To bring the runs back:
-
-1. In Google Drive, download the folder `MADS-ML/optuna` (Drive packs it as a zip) and
-   unpack it, for instance to `~/Downloads/optuna`, so that
-   `~/Downloads/optuna/studies.db` exists, with the folder `artifacts` beside it.
-2. From the root of the course repository on the laptop:
-
-   ```bash
-   MADS_OPTUNA_ROOT=~/Downloads/optuna make page LESSON=5
-   MADS_OPTUNA_ROOT=~/Downloads/optuna make share LESSON=5
-   ```
+stays the default. `notebooks/5_unsupervised/COLAB.md` has the steps. On Colab the first
+code cell of the notebook clones the course, installs it beside Colab's own torch, mounts
+Google Drive and sets `MADS_OPTUNA_ROOT` to `MyDrive/MADS-ML/optuna`, so the Optuna store
+(`studies.db`, and `artifacts/` beside it) lives on Drive and outlives the session. For a
+study of their own, the student pushes their branch to their fork of the course, and that
+cell fetches it once `GITHUB_LOGIN` and `BRANCH` are filled in. `make page` and
+`make share` run on the laptop, on the folder downloaded from Drive:
+`MADS_OPTUNA_ROOT=~/Downloads/optuna make share LESSON=5`.
 
 `MADS_OPTUNA_ROOT` names the folder of the store for every command that reads it
 (`make study`, `make page`, `make share`, `make optuna-dashboard`, the notebooks); without
