@@ -380,6 +380,7 @@ def runs_frame(subs: Iterable[Submission], metric: str = METRIC) -> pd.DataFrame
             "flops_per_image": attrs.get("flops_per_image"),
             "latency_us": attrs.get("latency_us"),
             "n_train": attrs.get("n_train"),
+            "rows_per_epoch": attrs.get("rows_per_epoch"),
             "train_seconds": attrs.get("train_seconds"),
             "architecture": word(attrs.get("architecture")) or None,
             "builds_on": word(attrs.get("builds_on")),
@@ -409,7 +410,7 @@ def runs_frame(subs: Iterable[Submission], metric: str = METRIC) -> pd.DataFrame
     df = pd.DataFrame(rows)
     if df.empty:
         return df
-    for col in ("score", "std", "macro", "n", "n_params", "flops_per_image", "latency_us", "n_train", "train_seconds"):  # fmt: skip
+    for col in ("score", "std", "macro", "n", "n_params", "flops_per_image", "latency_us", "n_train", "rows_per_epoch", "train_seconds"):  # fmt: skip
         df[col] = pd.to_numeric(df[col], errors="coerce")
     df["training_flops"] = training_flops(df)
     # A student who ran a handed-out notebook twice submits both sessions; only the latest
@@ -841,8 +842,10 @@ def train_flops(trials: pd.DataFrame) -> pd.Series:
 def training_flops(runs: pd.DataFrame) -> pd.Series:
     """What training a run cost, from what it logged: three times the FLOPs of one
     forward pass (a forward and a backward pass, the backward about twice the forward),
-    for every train row (`n_train`) in every epoch it ran. NaN where one is unknown."""
-    return 3 * runs.flops_per_image * runs.n_train * runs.epochs_run
+    for every row of every epoch it ran: the rows an epoch passes (`rows_per_epoch`)
+    where the run logs them, else its train rows (`n_train`). NaN where one is unknown."""
+    rows_ = column(runs, "rows_per_epoch").fillna(column(runs, "n_train"))
+    return 3 * runs.flops_per_image * rows_ * runs.epochs_run
 
 
 MEASURED, FROM_PARAMS, TRAINING = "measured", "from parameters", "training"
@@ -1045,8 +1048,12 @@ class LessonCard(NamedTuple):
     them all. `sizes` are the groups of view 2 by parameters (from, up to, name),
     `grids` the pairs of axes of view 3, `choices` the axes of view 4 (none: every axis
     a search tried both ways). View 2 reads the runs whose param `curves_of` names has
-    that value, or the handed-out search where it is None. `own` names the lesson's own
-    picture (`OWN`)."""
+    that value, or the handed-out search where it is None, or every finished trial with
+    `every_curve`; `panels` are the axes whose levels view 2 can also take as its panels.
+    `themes` names what a run of the lesson has, read from its params (`THEMES`): each
+    theme is an axis like any other, to colour by, to take as panels or to cross. A card
+    without `grids` crosses every pair of axes one search tried together
+    (`crossed_pairs`). `own` names the lesson's own picture (`OWN`)."""
 
     title: str
     metric: str = METRIC
@@ -1058,6 +1065,9 @@ class LessonCard(NamedTuple):
     grids: tuple[tuple[str, str], ...] = ()
     choices: tuple[str, ...] = ()
     curves_of: tuple[str, str] | None = None
+    every_curve: bool = False
+    panels: tuple[str, ...] = ()
+    themes: str = ""
     own: str = ""
 
 
@@ -1099,13 +1109,34 @@ CARDS: dict[int, LessonCard] = {
         choices=("input", "kernel", "skip", "gate", "moe", "norm"),
         own="plain",
     ),
-    4: LessonCard(title="Language", metric="macro_f1"),
+    4: LessonCard(
+        title="Language",
+        metric="macro_f1",
+        costs=(("flops_per_image", "FLOPs per opinion"), ("training_flops", "FLOPs of training")),
+        themes="language",
+        colour=("max_chunks", "regulariser", "data", "first_layer", "mixing", "pooling",
+                "classifier", "loss", "width"),
+        sizes=((0, 3e4, "under 30k params"), (3e4, 1e5, "30k to 100k"), (1e5, math.inf, "over 100k")),
+        every_curve=True,
+        panels=("regulariser", "data", "first_layer", "loss"),
+        choices=("attention", "aggregate", "regex", "dense", "conv", "moe", "skip", "position",
+                 "class_weight", "chunk_dropout", "input_dropout", "max_chunks", "share", "years",
+                 "projection", "width"),
+    ),
+    5: LessonCard(
+        title="Unsupervised",
+        metric="accuracy",
+        costs=(("flops_per_image", "FLOPs per image"), ("training_flops", "FLOPs of training")),
+        colour=("unfrozen", "schedule", "n_labels", "start", "pool", "depth", "width"),
+        every_curve=True,
+        panels=("unfrozen", "n_labels"),
+    ),
     6: LessonCard(
         title="Uncertainty",
         # the CRPS on the validation year, in scaled units, so it reads the same for
         # every series; a run forecasts one series, and no view pools over series
         metric="crps",
-        costs=(("flops", "FLOPs of one forecast"),),
+        costs=(("flops_per_image", "FLOPs of one forecast"), ("training_flops", "FLOPs of training")),
         colour=("hidden", "depth", "kernel_size"),
         never_pooled=("series",),
         sizes=((0, 1e4, "under 10k params"), (1e4, 4e4, "10k to 40k"), (4e4, math.inf, "over 40k")),
@@ -1123,12 +1154,188 @@ def card_of(lesson: int) -> LessonCard:
 
 AXIS_WORDS = {"n_hidden_layers": "hidden layers", "hidden_dim": "width",
               "kernel_size": "kernel size", "per_class": "data share", "n_params": "parameters",
+              "max_chunks": "chunks read", "first_layer": "first layer", "n_labels": "labels",
               "training_flops": "FLOPs of training", "flops_per_image": "FLOPs per image"}  # fmt: skip
 
 
 def axis_word(axis: str) -> str:
     """An axis as the page names it."""
     return AXIS_WORDS.get(axis, axis.replace("_", " "))
+
+
+# ---- themes: what a run has -------------------------------------------------------------
+
+
+def is_on(value: object) -> bool:
+    """Whether a value of a param switches something on: a switch that is on, a number
+    above zero, a word other than none or off. A run without the param has it off."""
+    if not is_set(value):
+        return False
+    if isinstance(value, bool | np.bool_):
+        return bool(value)
+    if isinstance(value, int | float | np.number):
+        return float(value) > 0
+    return str(value).lower() not in ("", "none", "off", "false", "0", "0.0")
+
+
+def switched(trials: pd.DataFrame, *axes: str) -> pd.Series:
+    """Per trial, whether it has one of `axes` on (`is_on`)."""
+    on = pd.Series(False, index=trials.index)
+    for a in axes:
+        if f"p_{a}" in trials:
+            on |= trials[f"p_{a}"].map(is_on)
+    return on
+
+
+def worded(trials: pd.DataFrame, axis: str, *words: str) -> pd.Series:
+    """Per trial, whether its value of `axis` is one of `words`."""
+    if f"p_{axis}" not in trials:
+        return pd.Series(False, index=trials.index)
+    return trials[f"p_{axis}"].astype(str).isin(words)
+
+
+def named(trials: pd.DataFrame, *cases: tuple[pd.Series, str], other: str) -> pd.Series:
+    """Per trial, the name of the first of `cases` (a mask, its name) it falls in, else
+    `other`."""
+    out = pd.Series(other, index=trials.index, dtype=object)
+    for mask, name in reversed(cases):
+        out[mask] = name
+    return out
+
+
+def regulariser(trials: pd.DataFrame) -> pd.Series:
+    """Where a run of lesson 4 holds overfitting back: by leaving chunks out while it
+    trains, by dropout or noise on the vectors it reads, both, or only by dropout further
+    on in the model."""
+    chunk = (
+        switched(trials, "chunk_dropout")
+        | worded(trials, "front_drop", "chunk", "both")
+        | worded(trials, "front_reg", "both", "both40")
+    )
+    read = (
+        switched(trials, "input_dropout", "input_noise", "noise")
+        | worded(trials, "front_drop", "both")
+        | switched(trials, "front_reg")
+    )
+    later = switched(
+        trials, "dropout", "detector_dropout", "expert_dropout", "drophead"
+    )
+    return named(
+        trials, (chunk & read, "chunk + input"), (chunk, "chunk dropout"),
+        (read, "on the input"), (later, "dropout in the model"), other="no regulariser",
+    )  # fmt: skip
+
+
+OPINIONS = 4000  # training opinions of lesson 4 as handed out
+
+
+def data_of(trials: pd.DataFrame) -> pd.Series:
+    """How many opinions a run of lesson 4 trains on, beside the 4000 handed out."""
+    rows_ = column(trials, "n_train")
+    out = named(
+        trials, (rows_ < OPINIONS, f"under {OPINIONS} opinions"),
+        (rows_ > OPINIONS, f"over {OPINIONS} opinions"), other=f"{OPINIONS} opinions",
+    )  # fmt: skip
+    return out.where(rows_.notna())
+
+
+def first_layer(trials: pd.DataFrame) -> pd.Series:
+    """What brings a chunk's vector down to the model's width: a projection that is
+    learned, or one that is fixed and has no weights (a selection of its numbers, or a
+    fixed mix of them)."""
+    return named(
+        trials, (worded(trials, "projection", "first", "best"), "fixed selection"),
+        (worded(trials, "projection", "random", "hash"), "fixed mix"),
+        other="learned projection",
+    )  # fmt: skip
+
+
+def mixing(trials: pd.DataFrame) -> pd.Series:
+    """What lets a chunk read other chunks before they are pooled."""
+    kernels, attention = switched(trials, "conv"), switched(trials, "attention")
+    return named(
+        trials, (kernels & attention, "kernels + attention"), (kernels, "kernels"),
+        (attention, "attention"), other="no mixing",
+    )  # fmt: skip
+
+
+def pooling(trials: pd.DataFrame) -> pd.Series:
+    """How the chunks of an opinion become one vector."""
+    out = trials.p_aggregate.map(word) if "p_aggregate" in trials else pd.Series("mean", index=trials.index, dtype=object)  # fmt: skip
+    out[switched(trials, "beta")] = "smooth max"
+    return out
+
+
+def classifier(trials: pd.DataFrame) -> pd.Series:
+    """What stands between the opinion's vector and the scores."""
+    experts = switched(trials, "moe") | (column(trials, "p_experts") > 1)
+    return named(
+        trials,
+        (experts, "experts"),
+        (switched(trials, "dense"), "dense"),
+        other="linear",
+    )
+
+
+def loss_of(trials: pd.DataFrame) -> pd.Series:
+    """What a run changes in the loss, beside plain cross-entropy."""
+    parts = (
+        (switched(trials, "class_weight"), "class weights"),
+        (switched(trials, "gamma"), "focal"),
+        (switched(trials, "tau"), "logit adjusted"),
+        (switched(trials, "handicap"), "handicap"),
+    )
+    out = pd.Series("", index=trials.index, dtype=object)
+    for mask, name in parts:
+        out[mask] = out[mask].map(
+            lambda had, name=name: f"{had} + {name}" if had else name
+        )
+    return out.where(out != "", "plain loss")
+
+
+class Theme(NamedTuple):
+    """An axis a lesson reads from a run's params: its name, how it reads the trials, and
+    its levels in the order a picture shows them (a level not named there comes after)."""
+
+    name: str
+    of: Callable[[pd.DataFrame], pd.Series]
+    order: tuple[str, ...] = ()
+
+
+THEMES: dict[str, tuple[Theme, ...]] = {
+    "language": (
+        Theme("regulariser", regulariser, ("no regulariser", "dropout in the model", "on the input", "chunk dropout", "chunk + input")),
+        Theme("data", data_of, (f"under {OPINIONS} opinions", f"{OPINIONS} opinions", f"over {OPINIONS} opinions")),
+        Theme("first_layer", first_layer, ("learned projection", "fixed selection", "fixed mix")),
+        Theme("mixing", mixing, ("no mixing", "attention", "kernels", "kernels + attention")),
+        Theme("pooling", pooling, ("mean", "weighted")),
+        Theme("classifier", classifier, ("linear", "dense", "experts")),
+        Theme("loss", loss_of, ("plain loss", "class weights")),
+    ),
+}  # fmt: skip
+
+
+def themes_of(card: LessonCard) -> tuple[Theme, ...]:
+    """The themes of a card's lesson."""
+    return THEMES.get(card.themes, ())
+
+
+def with_themes(trials: pd.DataFrame, card: LessonCard) -> pd.DataFrame:
+    """`trials` with every theme of the card as a param of its own, `p_<theme>`."""
+    if trials.empty:
+        return trials
+    return trials.assign(**{f"p_{t.name}": t.of(trials) for t in themes_of(card)})
+
+
+def in_order(card: LessonCard, axis: str, found: list[str]) -> list[str]:
+    """The levels `found` of `axis` as a picture shows them: a theme's in its own order,
+    any other axis as found."""
+    theme = next((t for t in themes_of(card) if t.name == axis), None)
+    if theme is None:
+        return found
+    return [v for v in theme.order if v in found] + [
+        v for v in found if v not in theme.order
+    ]
 
 
 # ---- who is who ------------------------------------------------------------------------
@@ -1302,13 +1509,16 @@ def run_details(
     trials: pd.DataFrame,
     names: Mapping[str, str],
     tags: Mapping[str, list[str]],
+    themes: Iterable[str] = (),
 ) -> dict[str, dict[str, object]]:
     """Per run, keyed by its `ref`, what a click on it in view 1 opens: who ran it under
     which idea, the idea's question and expectation, what it scores and costs, its graph
     (`graph_of`, None for a run that logged none) and its layers (`layer_lines`), every
-    param it was run with, and its curves epoch by epoch."""
+    param it was run with (`themes` are read from those and are none of them), and its
+    curves epoch by epoch."""
     what = what_of(trials, tags)
-    params = [c for c in trials.columns if c.startswith("p_")]
+    read = {f"p_{t}" for t in themes}
+    params = [c for c in trials.columns if c.startswith("p_") and c not in read]
     out: dict[str, dict[str, object]] = {}
     for i, r in trials.iterrows():
         losses = r.get("losses")
@@ -1403,8 +1613,9 @@ def front_view(
     # the levels of an axis over the whole class, so a level keeps its hue on every part
     order_of: dict[str, list[str]] = {}
     for a in colours[1:]:
-        named, order_of[a] = levels(trials[f"p_{a}"])
-        trials = trials.assign(**{f"_level_{a}": named})
+        level, found = levels(trials[f"p_{a}"])
+        order_of[a] = in_order(card, a, found)
+        trials = trials.assign(**{f"_level_{a}": level})
     cards = run_cards(trials, card, names, tags, people)
     # a row under every drawing for each student who ran a trial of the class, in every part
     lined = [p for p in people if (trials.student == p).any() and not is_teacher(p)]
@@ -1455,7 +1666,8 @@ def front_view(
             name = names.get(p, p)
             reach = f"{cost_text(spent.min())}–{cost_text(spent.max())}" if len(spent) else "no study of their own"  # fmt: skip
         whos += (
-            f"<button type='button' data-who='{esc(p)}' aria-pressed='false'>{swatch(people[p])}"
+            f"<button type='button' data-who='{esc(p)}' data-colour='{esc(people[p].colour)}' "
+            f"data-symbol='{esc(people[p].symbol)}' aria-pressed='false'>{swatch(people[p])}"
             f"<span>{esc(name)}</span><small class='num'>{reach}</small></button>"
         )
         mine = ids[(ids.student == p) & (ids.author != COURSE)].sort_values("start")
@@ -1487,7 +1699,9 @@ def front_view(
         + "</div></aside></div>"
         + "<section class='run' aria-live='polite' hidden></section>"
         + "<script type='application/json' id='front-runs'>"
-        + json.dumps(run_details(trials, names, tags)).replace("</", "<\\/")
+        + json.dumps(
+            run_details(trials, names, tags, [t.name for t in themes_of(card)])
+        ).replace("</", "<\\/")
         + "</script>"
     )
     return out, figs
@@ -1516,6 +1730,8 @@ BY_IMAGE = (
     (1, 3, "1 to 3"),
     (3, math.inf, "over 3"),
 )
+MAX_PANELS = 6  # levels of an axis that still read as panels side by side
+MOST_LINES = 150  # trials a panel draws; more only darken the band they make
 
 
 def curves_view(
@@ -1527,7 +1743,9 @@ def curves_view(
     """View 2: the train and test loss of every trial per epoch, on the runs the card names,
     or the handed-out search, or every trial, in panels by the size of the model (the card's
     `sizes`). Where the trials carry a data share or know their parameters and training rows,
-    a chip regroups the same curves by data share or by parameters per training image. One
+    a chip regroups the same curves by data share or by parameters per training image, and
+    a chip per axis of the card's `panels` gives a panel to each level of that axis (up to
+    `MAX_PANELS`). A panel draws `MOST_LINES` trials at most, spread over its scores. One
     figure per grouping, keyed `curves|<column>`. Hovering a line shows the card of its
     trial and a click opens the trial in the run panel under the picture (`cards`, as
     `run_cards` gives them; the cost on the card is the card's first)."""
@@ -1535,6 +1753,8 @@ def curves_view(
     on = trials[f"p_{axis}"].astype(str) == value if f"p_{axis}" in trials else None
     if on is not None and on.any():
         part, which = trials[on], f"every trial on {axis_word(axis)} {value}"
+    elif card.every_curve:
+        part, which = trials, "every finished trial"
     elif (trials.origin == "notebook").any():
         part, which = trials[trials.origin == "notebook"], "the handed-out search"
     else:
@@ -1549,6 +1769,19 @@ def curves_view(
         groupings.append(("per_class", axis_word("per_class"), BY_SHARE, "p_per_class"))
     if part._per_image.notna().any():
         groupings.append(("per_image", "parameters per image", BY_IMAGE, "_per_image"))
+    for a in card.panels:
+        if f"p_{a}" not in part:
+            continue
+        level, found = levels(part[f"p_{a}"])
+        order = in_order(card, a, found)
+        if not 2 <= len(order) <= MAX_PANELS:
+            continue
+        # a level is a panel: the block groups by a number, here the place of the level
+        part = part.assign(
+            **{f"_panel_{a}": level.map({v: k for k, v in enumerate(order)})}
+        )
+        groups = tuple((k, k + 1, v) for k, v in enumerate(order))
+        groupings.append((a, axis_word(a), groups, f"_panel_{a}"))
     figs = {
         f"curves|{by}": blocks.curves(
             part,
@@ -1556,6 +1789,7 @@ def curves_view(
             groups=groups,
             size=size,
             noun="trials",
+            most=MOST_LINES,
             cost=cost,
             label=have.get("label"),
             detail=have.get("detail"),
@@ -1570,6 +1804,11 @@ def curves_view(
         "the model. A test loss that turns up while the train loss keeps falling is a model learning "
         "its training set by heart."
     )
+    if len(part) > MOST_LINES:
+        lead += (
+            f" A panel draws at most {MOST_LINES} of its trials, spread from its lowest score to its "
+            "highest; its title counts them all."
+        )
     chips = ""
     if len(groupings) > 1:
         names = [name for _, name, _, _ in groupings[1:]]
@@ -1594,7 +1833,7 @@ def curves_view(
 
 
 # axes a grid reads in bins of a fixed width, whatever values a search drew
-BINS = {"dropout": 0.05}
+BINS = {"dropout": 0.05, "chunk_dropout": 0.05, "input_dropout": 0.05}
 # what a run cost, which a grid may cross with a choice; it reads them per half a power of ten
 COSTS = ("n_params", "flops_per_image", "training_flops")
 # sizes a grid reads at their nearest power of two
@@ -1707,6 +1946,32 @@ def tried_both(trials: pd.DataFrame, a: str, b: str) -> pd.DataFrame:
     return trials[(varied > 1).all(axis=1)]
 
 
+MAX_GRIDS = 14  # heatmaps one row of chips still holds
+# what a search repeats or fixes, which is no choice to cross with another
+NO_CHOICE = {"dataset", "seed", "repeat", "epochs", "n_train"}
+
+
+def crossed_pairs(
+    trials: pd.DataFrame, skip: Iterable[str] = (), most: int = MAX_GRIDS
+) -> list[tuple[str, str]]:
+    """The pairs of axes that one search tried together, each at more than one value,
+    `most` pairs at most. A search shares its trials over the pairs it crossed, and the
+    pair with the most trials comes first: a search of two axes counts in full for its
+    one pair, a search of four axes for a sixth in each of its six. `skip` and `NO_CHOICE`
+    are no axis of a pair."""
+    if trials.empty or "experiment" not in trials:
+        return []
+    out = NO_CHOICE | set(skip)
+    axes = [c for c in trials.columns if c.startswith("p_") and c[2:] not in out]
+    count: dict[tuple[str, str], float] = {}
+    for _, g in trials.groupby("experiment"):
+        varied = [c[2:] for c in axes if g[c].dropna().astype(str).nunique() > 1]
+        pairs = list(itertools.combinations(varied, 2))
+        for pair in pairs:
+            count[pair] = count.get(pair, 0.0) + len(g) / len(pairs)
+    return sorted(count, key=lambda pair: -count[pair])[:most]
+
+
 def grid_name(rows: str, cols: str, *facets: str) -> str:
     """A grid's name as a file name takes it: its two axes and, when the grid is one part of
     the class (a data share, an encoder, or both), that part: `depth_width_256`."""
@@ -1721,7 +1986,8 @@ def grids_view(
     metric: str,
     cards: RunCards | None = None,
 ) -> tuple[str, dict[str, go.Figure]]:
-    """View 3: one grid at a time. A chip per pair of the card, a grid over every search
+    """View 3: one grid at a time. A chip per pair of the card (a card that names none:
+    per pair of axes one search tried together, `crossed_pairs`), a grid over every search
     that tried both axes (a cost of the run, `COSTS`, may be one of the two). Every axis
     never pooled over that is not one of the two has a row of chips, also when the class
     tried one value of it: a chip per value narrows the grid to that part, `all` reads
@@ -1740,7 +2006,8 @@ def grids_view(
     seen: list[float] = []  # the value of every tried cell of the lesson's grids
     # a cost crosses a choice as if it were one: under the name of a param
     crossed = trials.assign(**{f"p_{c}": trials[c] for c in COSTS if c in trials and f"p_{c}" not in trials})  # fmt: skip
-    for i, (a, b) in enumerate(card.grids):
+    pairs_of = card.grids or crossed_pairs(trials, [t.name for t in themes_of(card)])
+    for i, (a, b) in enumerate(pairs_of):
         tried = tried_both(crossed, a, b)
         title = f"{axis_word(a)} × {axis_word(b)}"
         if tried.empty:
@@ -2525,7 +2792,7 @@ VIEWS = (
 )
 
 
-def page_style(fig: go.Figure, height: int, title: str, **layout) -> go.Figure:
+def page_style(fig: go.Figure, height: int, title: str, **layout: object) -> go.Figure:
     """A picture of the page's own in the blocks' frame."""
     return look_style(fig, height, title, **layout)
 
@@ -2613,6 +2880,46 @@ def figures_json(figs: Mapping[str, go.Figure]) -> str:
     return ("{" + body + "}").replace("</", "<\\/")
 
 
+def is_card(value: object) -> bool:
+    """Whether a point's `customdata` is the card of a run, as the blocks write it."""
+    return isinstance(value, list) and len(value) == 8 and isinstance(value[0], str)
+
+
+def figures_and_cards(figs: Mapping[str, go.Figure]) -> tuple[str, str]:
+    """The figures of a class page and the cards of their runs, each as JSON safe inside
+    a script tag. A run's card stands at every point of it in every figure it is drawn
+    in; here each card is written once, in a table, and a point holds its place in that
+    table. The second JSON is that table (`table`) and, per figure, the traces whose
+    `customdata` are places in it (`at`); the page puts the cards back when it draws a
+    figure. The hover text of such a trace per point says what its card says and is left
+    out."""
+    table: dict[str, int] = {}
+    at: dict[str, list[int]] = {}
+    out: dict[str, object] = {}
+    for key, fig in figs.items():
+        drawn = json.loads(fig.to_json())
+        for i, trace in enumerate(drawn.get("data", [])):
+            points = trace.get("customdata")
+            if (
+                not isinstance(points, list)
+                or not points
+                or not all(map(is_card, points))
+            ):
+                continue
+            trace["customdata"] = [
+                table.setdefault(json.dumps(card), len(table)) for card in points
+            ]
+            if isinstance(trace.get("hovertext"), list):
+                del trace["hovertext"]
+            at.setdefault(key, []).append(i)
+        out[key] = drawn
+    cards = {"table": [json.loads(card) for card in table], "at": at}
+    drawn, written = (
+        json.dumps(x, separators=(",", ":")).replace("</", "<\\/") for x in (out, cards)
+    )
+    return drawn, written
+
+
 def build_page(
     df: pd.DataFrame,
     lesson: int,
@@ -2672,7 +2979,7 @@ def build_page(
         per = {(c.student, c.study): c.final_classes for c in rows(cmp)}
         ids["final_classes"] = [per.get((r.student, r.study)) for r in rows(ids)]
     eds = edges(ids, noise, metric)
-    trials = all_trials(df)
+    trials = with_themes(all_trials(df), card)
     tags = {r.name: idea_tags(df, r) for r in rows(ids)}
     seen = df.sort_values("start").student
     newcomers = [s for s in dict.fromkeys(seen) if not is_teacher(s)]
@@ -2724,6 +3031,7 @@ def build_page(
         if noise is not None
         else "<p class='yardstick'>Too few runs of the handed-out baseline to say how far a score moves.</p>"
     )
+    drawn, run_cards_json = figures_and_cards(figs)
     other = [m for m in others if m != metric and "/" not in m]
     reads = (
         f" The runs also log {esc(', '.join(other))}; read one with "
@@ -2738,7 +3046,8 @@ def build_page(
         f"<footer><details><summary>Where these runs come from</summary>"
         f"<p class='source'>{esc(source_line(source, submitted, len(df)))} Every picture reads "
         f"<b>{esc(metric)}</b>.{reads}</p></details></footer>"
-        f"<script type='application/json' id='figs'>{figures_json(figs)}</script>"
+        f"<script type='application/json' id='figs'>{drawn}</script>"
+        f"<script type='application/json' id='cards'>{run_cards_json}</script>"
         f"<script>{SCRIPT}</script></body></html>"
     )
 
@@ -3051,6 +3360,8 @@ footer{max-width:1500px;margin:0 auto;padding:0 22px 30px;font-size:14px;color:v
 
 SCRIPT = r"""
 const FIGS = JSON.parse(document.getElementById('figs').textContent);
+// the card of every run, written once; a point of a trace named in CARDS.at holds its place
+const CARDS = JSON.parse(document.getElementById('cards')?.textContent || '{"table":[],"at":{}}');
 const CFG = {displayModeBar: false, responsive: true};
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 function draw(div, key) {
@@ -3060,6 +3371,7 @@ function draw(div, key) {
   // a run of a figure marked data-runs is told by a card of its own, not by plotly's label
   const runs = 'runs' in div.dataset;
   const data = structuredClone(f.data);
+  (CARDS.at[key] || []).forEach(i => { data[i].customdata = data[i].customdata.map(n => CARDS.table[n]); });
   if (runs) data.forEach(t => { if (t.customdata) t.hoverinfo = 'none'; });
   Plotly.react(div, data, structuredClone(f.layout), CFG);
   div.dataset.drawn = key;
@@ -3291,9 +3603,13 @@ function front() {
   light();
   focus();
 }
-// coloured by a choice, one value at a time: its runs in colour with its front, the rest grey;
-// a chip per value with runs in the drawing, opening on the value with the most runs
-st.level = null;
+// coloured by a choice: the runs of the chosen values in colour, each value with its front,
+// the rest grey. A chip per value with runs in the drawing, any number of them chosen at
+// once (`all`: every one), opening on the value with the most runs. The chosen runs take
+// the hue of their value, or, with `dots by who`, the colour and marker of who ran them;
+// then a click on a student lights up their runs among the chosen ones.
+st.levels = new Set();
+st.dots = 'level';
 function focus() {
   const div = document.getElementById('front-fig'), box = $('#front-level');
   if (!div || !box || !div._fullData) return;
@@ -3311,20 +3627,42 @@ function focus() {
     if (t.mode === 'markers' && t.legendgroup) { pos[String(t.meta)] = i; hue[String(t.meta)] = t.marker.color; }
   });
   const counts = dots.map(i => [value(i), size(i)]).sort((x, y) => pos[x[0]] - pos[y[0]]);
-  if (!counts.some(([v]) => v === st.level)) st.level = counts.reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  const here = counts.map(([v]) => v);
+  st.levels = new Set(here.filter(v => st.levels.has(v)));
+  if (!st.levels.size) st.levels = new Set([counts.reduce((a, b) => (b[1] > a[1] ? b : a))[0]]);
+  const every = st.levels.size === here.length;
   const word = $('#view-front .chips[data-dim=colour] button[aria-pressed=true]')?.textContent || '';
-  box.innerHTML = `<span class='lbl'>${html(word)}</span>` + counts.map(([v]) =>
-    `<button type='button' class='chip' data-value='${html(v)}' aria-pressed='${v === st.level}'>${html(v)}</button>`).join('');
-  box.querySelectorAll('button').forEach(b => b.onclick = () => { st.level = b.dataset.value; focus(); });
-  const on = i => value(i) === st.level;
+  const chip = (v, text, pressed, group) =>
+    `<button type='button' class='chip' data-${group}='${html(v)}' aria-pressed='${pressed}'>${html(text)}</button>`;
+  box.innerHTML = `<span class='lbl'>${html(word)}</span>` + chip('all', 'all', every, 'every')
+    + counts.map(([v]) => chip(v, v, st.levels.has(v), 'value')).join('')
+    + `<span class='lbl'>dots by</span>` + chip('level', word, st.dots === 'level', 'dots')
+    + chip('who', 'who', st.dots === 'who', 'dots');
+  box.querySelectorAll('button[data-value]').forEach(b => b.onclick = () => {
+    const v = b.dataset.value, chosen = new Set(st.levels);
+    if (!chosen.has(v)) chosen.add(v);
+    else if (chosen.size > 1) chosen.delete(v);
+    st.levels = chosen;
+    focus();
+  });
+  box.querySelector('button[data-every]').onclick = () => { st.levels = new Set(every ? [] : here); focus(); };
+  box.querySelectorAll('button[data-dots]').forEach(b => b.onclick = () => { st.dots = b.dataset.dots; focus(); });
+  const who = st.dots === 'who';
+  $('aside.who').hidden = !who;
+  const face = who && st.who ? $$('.who-list button').find(x => x.dataset.who === st.who)?.dataset : null;
+  const on = i => st.levels.has(value(i));
+  const cards = i => div.data[i].customdata || [];
   Plotly.restyle(div, {
-    'marker.color': dots.map(i => (on(i) ? hue[value(i)] : '#bdbfb8')),
-    'marker.opacity': dots.map(i => (on(i) ? 0.9 : 0.3)),
+    'marker.color': dots.map(i => (!on(i) ? '#bdbfb8' : who ? cards(i).map(c => c[3]) : hue[value(i)])),
+    'marker.symbol': dots.map(i => (on(i) && who ? cards(i).map(c => c[4]) : 'circle')),
+    'marker.opacity': dots.map(i => (!on(i) ? 0.3 : !face ? 0.9
+      : cards(i).map(c => (c[3] === face.colour && c[4] === face.symbol ? 0.95 : 0.08)))),
     'marker.size': dots.map(i => (on(i) ? 9 : 6)),
   }, dots);
   Plotly.restyle(div, {visible: lines.map(on)}, lines);
-  const mine = dots.find(on);
-  if (mine !== undefined && mine !== div.data.length - 1) Plotly.moveTraces(div, mine);
+  // the chosen dots on top of the grey ones
+  const chosen = dots.filter(on), top = div.data.length - chosen.length;
+  if (chosen.some(i => i < top)) Plotly.moveTraces(div, chosen);
 }
 // view 3: one grid at a time, its pair and its part kept as the reader moves between them;
 // a row of chips per axis never pooled over, the rows combined into one part
@@ -3373,11 +3711,12 @@ function light() {
     op.push(!st.who ? (t.yaxis === 'y2' ? .7 : .85) : (t.meta === st.who ? .95 : .08));
   });
   if (idx.length) Plotly.restyle(div, {'marker.opacity': op}, idx);
-  $('.who-list').classList.toggle('dim', !!(people && st.who));
+  const named = people || st.dots === 'who';
+  $('.who-list').classList.toggle('dim', !!(named && st.who));
   $$('.who-list button').forEach(b => b.setAttribute('aria-pressed', b.dataset.who === st.who));
   $$('.detail [data-who]').forEach(d => d.hidden = d.dataset.who !== (st.who || ''));
 }
-$$('.who-list button').forEach(b => b.onclick = () => { st.who = st.who === b.dataset.who ? null : b.dataset.who; light(); });
+$$('.who-list button').forEach(b => b.onclick = () => { st.who = st.who === b.dataset.who ? null : b.dataset.who; light(); focus(); });
 $$('#curves-by button').forEach(b => b.onclick = () => {
   $$('#curves-by button').forEach(o => o.setAttribute('aria-pressed', o === b));
   const div = document.getElementById('curves');

@@ -951,8 +951,12 @@ def test_lesson_three_reads_flops_per_image_or_of_training_and_says_how_many_it_
         for k in keys
         if k.startswith("flops_per_image|student|") and k.endswith("|all")
     ]
-    hover = " ".join(" ".join(t.get("hovertext") or []) for t in people["data"])
-    assert "encoder large" in hover  # the encoder is read per point
+    written = re.search(r"id='cards'>(.*?)</script>", page, re.DOTALL)
+    assert written is not None
+    table = class_analysis.json.loads(written.group(1))["table"]
+    places = {n for t in people["data"] for n in t.get("customdata") or []}
+    # the encoder is read per point, on the card of its run
+    assert "encoder large" in " ".join(table[n][2] for n in places)
 
 
 # ---- who is who ------------------------------------------------------------------------
@@ -1386,6 +1390,24 @@ def test_a_card_without_grids_crosses_what_one_search_tried_together() -> None:
     ]
     html, figs = class_analysis.grids_view(trials, card, None, "score")
     assert "chunk dropout × input dropout" in html and "grid0-0" in figs
+
+
+def test_a_page_writes_the_card_of_a_run_once_however_often_it_is_drawn() -> None:
+    card = class_analysis.card_of(4)
+    trials = class_analysis.with_themes(language_trials(), card)
+    people = class_analysis.looks(["a"])
+    cards = class_analysis.run_cards(trials, card, {}, {}, people)
+    _, figs = class_analysis.curves_view(trials, card, "score", cards)
+    drawn, written = (
+        class_analysis.json.loads(x) for x in class_analysis.figures_and_cards(figs)
+    )
+    assert len(written["table"]) == len(
+        trials
+    )  # six runs, in six figures of two lines each
+    key = "curves|regulariser"
+    trace = drawn[key]["data"][written["at"][key][0]]
+    # a point holds the place of its run's card, and the card is whole
+    assert {written["table"][n][7] for n in trace["customdata"]} <= set(trials.ref)
 
 
 def test_training_counts_the_rows_an_epoch_passes_where_a_run_logs_them() -> None:

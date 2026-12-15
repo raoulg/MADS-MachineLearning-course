@@ -431,6 +431,7 @@ def curves(
     size: str = "n_params",
     losses: str = "losses",
     noun: str = "runs",
+    most: int | None = None,
     height: int = 460,
     score: str = "score",
     cost: str | None = None,
@@ -445,7 +446,9 @@ def curves(
     another, one panel per group of `groups` (from, up to, its name) of the runs' `size`, with the
     number of runs in its title (counted as `noun`). `losses` holds a run's (train, test)
     loss per epoch. The loss axis ends just above what all but a few points reach, so a
-    run that blew up does not flatten the others.
+    run that blew up does not flatten the others. A panel of more than `most` runs draws
+    `most` of them, spread evenly from its lowest `score` to its highest, and its title
+    says so (`150 of 2725 runs`).
 
     With a `key`, every point of a run's two lines carries the run's card in its
     `customdata`, as `front` does for a dot: `[label, detail, facts, colour, symbol, score,
@@ -459,9 +462,18 @@ def curves(
         return empty(title, "no run logged its train and test loss")
     sizes = pd.to_numeric(has[size], errors="coerce")
     parts = [has[(sizes >= lo) & (sizes < hi)] for lo, hi, _ in groups]
+    counts = [f"{len(p)} {noun}" for p in parts]
+    if most is not None:
+        for k, part in enumerate(parts):
+            if len(part) > most:
+                ranked = part.sort_values(score) if score in part else part
+                parts[k] = ranked.iloc[
+                    np.linspace(0, len(part) - 1, most).round().astype(int)
+                ]
+                counts[k] = f"{most} of {len(part)} {noun}"
     fig = make_subplots(
         rows=1, cols=len(groups), shared_yaxes=True, horizontal_spacing=0.04,
-        subplot_titles=[plain(f"{w} · {len(p)} {noun}") for (_, _, w), p in zip(groups, parts, strict=True)],
+        subplot_titles=[plain(f"{w} · {n}") for (_, _, w), n in zip(groups, counts, strict=True)],
     )  # fmt: skip
     seen: list[float] = []
     cards = None

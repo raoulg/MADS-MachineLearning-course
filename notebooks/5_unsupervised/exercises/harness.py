@@ -446,6 +446,7 @@ class Lesson5:
                 "n_frozen": left - unfrozen,
                 "n_labels": n_labels,
                 "steps_per_epoch": STEPS_PER_EPOCH,
+                "rows_per_epoch": STEPS_PER_EPOCH * BATCH,
             },
         )
 
