@@ -3353,6 +3353,7 @@ article.idea code.build{background:var(--surface);border-radius:4px;padding:3px 
 footer{max-width:1500px;margin:0 auto;padding:0 22px 30px;font-size:14px;color:var(--muted)}
 .effort-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:8px 0 6px}
+.chips .tick{display:inline-flex;align-items:center;gap:5px;font-size:13px;margin:0 10px 0 4px;cursor:pointer}
 .legend .key{display:inline-flex;align-items:center;gap:6px}
 .legend .key i{display:inline-block;width:14px;height:14px;border-radius:3px}
 @media (max-width:900px){.front-wrap,.effort-grid{grid-template-columns:1fr}}
@@ -3604,12 +3605,14 @@ function front() {
   focus();
 }
 // coloured by a choice: the runs of the chosen values in colour, each value with its front,
-// the rest grey. A chip per value with runs in the drawing, any number of them chosen at
-// once (`all`: every one), opening on the value with the most runs. The chosen runs take
+// the rest grey. A chip per value with runs in the drawing, opening on the value with the
+// most runs: a click moves to that value, or, with `multiselect` ticked, adds it to the
+// chosen ones or takes it off (`all`: every one, and ticks it). The chosen runs take
 // the hue of their value, or, with `dots by who`, the colour and marker of who ran them;
 // then a click on a student lights up their runs among the chosen ones.
 st.levels = new Set();
 st.dots = 'level';
+st.multi = false;
 function focus() {
   const div = document.getElementById('front-fig'), box = $('#front-level');
   if (!div || !box || !div._fullData) return;
@@ -3636,16 +3639,27 @@ function focus() {
     `<button type='button' class='chip' data-${group}='${html(v)}' aria-pressed='${pressed}'>${html(text)}</button>`;
   box.innerHTML = `<span class='lbl'>${html(word)}</span>` + chip('all', 'all', every, 'every')
     + counts.map(([v]) => chip(v, v, st.levels.has(v), 'value')).join('')
+    + `<label class='tick'><input type='checkbox' id='front-multi'${st.multi ? ' checked' : ''}> multiselect</label>`
     + `<span class='lbl'>dots by</span>` + chip('level', word, st.dots === 'level', 'dots')
     + chip('who', 'who', st.dots === 'who', 'dots');
   box.querySelectorAll('button[data-value]').forEach(b => b.onclick = () => {
-    const v = b.dataset.value, chosen = new Set(st.levels);
+    const v = b.dataset.value, chosen = new Set(st.multi ? st.levels : []);
     if (!chosen.has(v)) chosen.add(v);
     else if (chosen.size > 1) chosen.delete(v);
     st.levels = chosen;
     focus();
   });
-  box.querySelector('button[data-every]').onclick = () => { st.levels = new Set(every ? [] : here); focus(); };
+  box.querySelector('button[data-every]').onclick = () => {
+    st.multi = !every;
+    st.levels = new Set(every ? [] : here);
+    focus();
+  };
+  // unticked with several chosen: the one with the most runs stays
+  box.querySelector('#front-multi').onchange = e => {
+    st.multi = e.target.checked;
+    if (!st.multi) st.levels = new Set([counts.filter(([v]) => st.levels.has(v)).reduce((a, b) => (b[1] > a[1] ? b : a))[0]]);
+    focus();
+  };
   box.querySelectorAll('button[data-dots]').forEach(b => b.onclick = () => { st.dots = b.dataset.dots; focus(); });
   const who = st.dots === 'who';
   $('aside.who').hidden = !who;
