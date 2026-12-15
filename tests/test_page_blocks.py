@@ -727,3 +727,14 @@ def test_the_cost_axis_of_a_front_sits_above_the_rows_of_strips():
     assert fig.layout.xaxis.anchor == "y"
     assert fig.layout.yaxis2.domain[1] < fig.layout.yaxis.domain[0]
     assert len(fig.layout.xaxis.tickvals) >= 5
+
+
+def test_a_lower_score_is_better_on_the_front_and_in_the_grid_when_asked():
+    points = pd.DataFrame({"flops": [1, 2, 3, 4], "score": [900, 950, 700, 800]})
+    assert list(pareto(points, "flops").score) == [900, 950]
+    assert list(pareto(points, "flops", lower_is_better=True).score) == [900, 700]
+    table = pd.DataFrame(
+        {"row": ["a", "b"], "col": ["x", "x"], "median": [5.0, 3.0], "n": [3, 3]}
+    )
+    assert best_cell(table) == ("a", "x")
+    assert best_cell(table, lower_is_better=True) == ("b", "x")

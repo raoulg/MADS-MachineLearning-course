@@ -15,7 +15,15 @@ from torch.optim.lr_scheduler import LRScheduler
 from torch.utils.data import DataLoader
 from vectormesh.training import Trainer, TrainerSettings
 
-from hpo.measure.metrics import OBJECTIVES, Confusion, Repeats, Scorer, Scores
+from hpo.measure.metrics import (
+    OBJECTIVES,
+    Confusion,
+    MetricName,
+    Repeats,
+    Scorer,
+    Scores,
+    check_measures,
+)
 from hpo.measure.tensors import Batch
 
 
@@ -46,22 +54,35 @@ class Curves(BaseModel):
 
 class Fit(BaseModel):
     """What training a model gave: the confusion after the last epoch, the seconds spent
-    in training steps, and the curves."""
+    in training steps, the curves, and the measures a lesson's harness takes of the
+    trained model besides its confusion (`hpo.measure.metrics`, empty when it takes
+    none)."""
 
     confusion: Confusion | None = None
     seconds: float = 0.0
     curves: Curves = Field(default_factory=Curves)
+    measures: dict[str, float] = Field(default_factory=dict)
 
     def scores(self) -> Scores:
         if self.confusion is None:
             raise ValueError("this fit ran no epoch, so it has no scores")
         return self.confusion.scores()
 
+    def get(self, name: MetricName) -> float:
+        """One metric: a measure by its name, else a metric of the confusion
+        (`Scores.get`)."""
+        if name in self.measures:
+            return self.measures[name]
+        return self.scores().get(name)
+
     def as_repeats(self) -> Repeats:
         """This fit as a run of one repeat."""
-        if self.confusion is None:
+        if self.confusion is None and not self.measures:
             raise ValueError("this fit ran no epoch, so it has no scores")
-        return Repeats(runs=[self.confusion], seconds=self.seconds)
+        check_measures(self.measures)
+        measures = [dict(self.measures)] if self.measures else []
+        runs = [self.confusion] if self.confusion is not None else []
+        return Repeats(runs=runs, seconds=self.seconds, measures=measures)
 
 
 # Called after every epoch with the epoch's number and the fit so far; it may raise
@@ -176,6 +197,13 @@ def repeat(
     """`n` runs of the model `make()` builds, each from other random weights (nothing is
     seeded); `fit(model)` trains one."""
     fits = [fit(make()) for _ in range(n)]
-    confusions = [f.confusion for f in fits if f.confusion is not None]
+    scored = [f for f in fits if f.confusion is not None or f.measures]
     seconds = sum(f.seconds for f in fits) / max(1, len(fits))
-    return Repeats(runs=confusions, seconds=seconds)
+    measures = (
+        [dict(f.measures) for f in scored] if any(f.measures for f in scored) else []
+    )
+    return Repeats(
+        runs=[f.confusion for f in scored if f.confusion is not None],
+        seconds=seconds,
+        measures=measures,
+    )

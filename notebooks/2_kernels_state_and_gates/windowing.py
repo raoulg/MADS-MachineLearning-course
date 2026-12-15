@@ -12,10 +12,11 @@ import torch
 
 
 def window_index(n: int, size: int, stride: int = 1) -> torch.Tensor:
-    """(n_windows, size) index matrix — the broadcast trick of `6_uncertainty/00_forecasting_baselines`.
+    """(n_windows, size) index matrix of window positions, built by broadcasting.
 
-    Section 0.1 there derives it: a `(1, size)` row of offsets plus an `(n_windows, 1)`
-    column of start positions broadcasts to one row of indices per window.
+    A `(1, size)` row of offsets plus an `(n_windows, 1)` column of start positions
+    broadcasts to one row of indices per window (the same function sits in
+    `6_uncertainty/windowing.py`).
 
     `stride` exists because consecutive windows overlap by everything but one step: two
     neighbours at stride 1 share `size - 1` of their `size` steps, so a stride of `s`

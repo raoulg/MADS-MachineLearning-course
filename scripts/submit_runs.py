@@ -46,6 +46,8 @@ from pydantic import ValidationError
 from run_submission import (
     ARTIFACT_SUFFIXES,
     MAX_ARTIFACT_BYTES,
+    SCHEMA,
+    SCHEMA_MEASURES,
     Submission,
     explain,
     load,
@@ -178,6 +180,16 @@ class Found:
         return self.trial.user_attrs.get("run_id", "")
 
     @property
+    def measured(self) -> bool:
+        """True for a run of schema `mads-run/3`: it logs measures, or its study names
+        measures as better lower or minimises."""
+        return (
+            "measures" in self.trial.user_attrs
+            or bool(self.study_attrs.get("minimised"))
+            or self.direction != "maximize"
+        )
+
+    @property
     def name(self) -> str:
         return str(
             self.trial.user_attrs.get("name") or f"trial-{self.trial.number:02d}"
@@ -293,7 +305,7 @@ def to_submission(
     }
     return Submission.model_validate(
         {
-            "schema": "mads-run/2",
+            "schema": SCHEMA_MEASURES if found.measured else SCHEMA,
             "lesson": lesson,
             "student": student,
             "submitted_at": now,

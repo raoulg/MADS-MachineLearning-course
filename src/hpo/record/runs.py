@@ -11,13 +11,19 @@ writes on Optuna's studies and trials, in the shape the protocol asks:
   trial in a second study (`StudyLog.runs` + `log`), with the params it was given and
   one value per repeat.
 
-A study names its objective, the metric of `hpo.measure.metrics.Objective` that is the value of
-its trials and that its search maximises, and carries the idea it investigates. It holds
-one idea, the trials of one space and one objective, and refuses another.
+A study names its objective, the metric that is the value of its trials: a metric of
+the confusion (`hpo.measure.metrics.Objective`), which its search maximises, or a measure
+of the lesson's harness. A study of a lesson whose harness minimises some measures names
+them in the study attr `minimised`; the study minimises its objective when it is one of
+them (`hpo.measure.metrics.lower_is_better`), and maximises it otherwise. It carries the
+idea it investigates, and holds one idea, the trials of one space and one objective in
+one direction, and refuses another.
 
 Every trial carries, as user attrs, what the protocol asks of a run (`RunRecord`): its
 `run_id`, `role`, `session`, `dataset`, `train_seconds`, curves, every metric
-(`metrics`, `metrics_std`), the confusion over its repeats (`confusion`), and with an
+(`metrics`, `metrics_std`), the confusion over its repeats (`confusion`), the measures
+of a lesson that takes them (`measures`, with the spread of each under
+`<measure>_std` as for every scalar metric), and with an
 architecture the model's `n_params`, its `flops_per_image` and `latency_us` (the cost of
 one image's forward pass) and its one-line `architecture`. The layer table goes
 along as the trial's note; the artifact `architecture.json` holds the layer table and
@@ -52,12 +58,17 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hpo.measure.architecture import Architecture
 from hpo.measure.metrics import (
+    DECIMALS,
+    MEASURE_NAME,
     OBJECTIVES,
     Confusion,
-    Objective,
+    Direction,
+    MetricName,
     Repeats,
     Results,
     Scores,
+    check_measures,
+    lower_is_better,
 )
 from hpo.measure.training import Curves
 from hpo.record.ideas import Idea
@@ -113,7 +124,10 @@ class RunRecord(BaseModel):
     scores: Scores | None = None
     spread: Scores | None = None
     confusion: Confusion | None = None
-    # per scalar metric the spread over the repeats, under `<metric>_std`
+    # the measures a lesson's harness takes besides the confusion, the mean over the
+    # repeats
+    measures: dict[str, float] = Field(default_factory=dict)
+    # per scalar metric and per measure the spread over the repeats, under `<name>_std`
     scalar_spread: dict[str, float] = Field(default_factory=dict)
     n_repeats: int | None = None
     # the classmates' runs this one builds on, by their submission_ref
@@ -125,19 +139,23 @@ class RunRecord(BaseModel):
     def _builds_on(cls, value: str | Sequence[str] | None) -> list[str]:
         return _refs(value)
 
+    @field_validator("measures")
+    @classmethod
+    def _measures(cls, value: dict[str, float]) -> dict[str, float]:
+        check_measures(value)
+        return value
+
     @classmethod
     def of_results(cls, role: Role, results: Results, **fields: object) -> RunRecord:
         """The record of a run that is given its params, from what its repeats logged."""
         logged = {m: results.values(m) for m in results.logged()}
-        every = (
-            {
-                "scores": results.mean(),
-                "spread": results.std(),
-                "confusion": results.confusion(),
-            }
-            if isinstance(results, Repeats)
-            else {}
-        )
+        every: dict[str, object] = {}
+        if isinstance(results, Repeats):
+            every["measures"] = results.measures_mean()
+            if results.counted:  # a run with a confusion has its metrics too
+                every["scores"] = results.mean()
+                every["spread"] = results.std()
+                every["confusion"] = results.confusion()
         return cls.model_validate(
             {
                 "role": role,
@@ -170,6 +188,8 @@ class RunRecord(BaseModel):
             out["metrics_std"] = self.spread.rounded().model_dump()
         if self.confusion is not None:
             out["confusion"] = self.confusion.model_dump()
+        if self.measures:
+            out["measures"] = {m: round(v, DECIMALS) for m, v in self.measures.items()}
         out.update({f"{m}_std": round(v, 5) for m, v in self.scalar_spread.items()})
         if self.n_repeats is not None:
             out["n_repeats"] = self.n_repeats
@@ -244,9 +264,12 @@ class StudyLog:
         return self.study.study_name
 
     @property
-    def objective(self) -> Objective:
-        held = self.study.user_attrs.get("objective", "accuracy")
-        return held if held in OBJECTIVES else "accuracy"
+    def objective(self) -> MetricName:
+        return str(self.study.user_attrs.get("objective", "accuracy"))
+
+    @property
+    def direction(self) -> Direction:
+        return "minimize" if self.study.direction.name == "MINIMIZE" else "maximize"
 
     @classmethod
     def search(
@@ -254,15 +277,17 @@ class StudyLog:
         name: str,
         space: Space,
         idea: Idea | None = None,
-        objective: Objective = "accuracy",
+        objective: MetricName = "accuracy",
         *,
+        minimised: Sequence[str] = (),
         sampler: optuna.samplers.BaseSampler | None = None,
         pruner: optuna.pruners.BasePruner | None = None,
         attrs: Mapping[str, Json] | None = None,
         store: Store | None = None,
     ) -> StudyLog:
         """The search study `name`, made if it does not exist yet, that maximises
-        `objective` over `space`. `sampler=None` draws every trial at random and
+        `objective` over `space`, or minimises it when `minimised` (the measures the
+        lesson minimises) names it. `sampler=None` draws every trial at random and
         independently; `pruner=None` lets every trial run to its last epoch. The study
         carries its space (`search_space`, `searched_axes`), `idea`, `objective` and
         whatever `attrs` holds; a study that exists already gets the new trials."""
@@ -271,6 +296,7 @@ class StudyLog:
             name,
             idea,
             objective,
+            minimised,
             space=space,
             sampler=sampler or optuna.samplers.RandomSampler(),
             pruner=pruner or optuna.pruners.NopPruner(),
@@ -286,15 +312,17 @@ class StudyLog:
         cls,
         name: str,
         idea: Idea | None = None,
-        objective: Objective = "accuracy",
+        objective: MetricName = "accuracy",
         *,
+        minimised: Sequence[str] = (),
         choices: Mapping[str, Sequence[str]] | None = None,
         store: Store | None = None,
     ) -> StudyLog:
         """The study `name` of the runs that are given their params, made if it does not
-        exist yet. The value of its trials is `objective`."""
+        exist yet. The value of its trials is `objective`, lower the better when
+        `minimised` names it."""
         return cls._open(
-            store or Store.default(), name, idea, objective, choices=choices
+            store or Store.default(), name, idea, objective, minimised, choices=choices
         )
 
     @classmethod
@@ -311,33 +339,45 @@ class StudyLog:
         store: Store,
         name: str,
         idea: Idea | None,
-        objective: Objective,
+        objective: MetricName,
+        minimised: Sequence[str] = (),
         *,
         space: Space | None = None,
         choices: Mapping[str, Sequence[str]] | None = None,
         sampler: optuna.samplers.BaseSampler | None = None,
         pruner: optuna.pruners.BasePruner | None = None,
     ) -> StudyLog:
-        """A study that holds another idea, trials of another space or of another
-        objective raises a `ValueError`; under notebooktester it is started again, since
-        the tester's store only says whether the code runs."""
-        if objective not in OBJECTIVES:
+        """A study that holds another idea, trials of another space, of another
+        objective or in another direction raises a `ValueError`; under notebooktester it
+        is started again, since the tester's store only says whether the code runs. The
+        objective is a metric of the confusion or a measure (`MEASURE_NAME`); the study
+        minimises it when `minimised`, the measures the lesson minimises, names it, and
+        carries those names as the study attr `minimised`."""
+        check_measures(dict.fromkeys(minimised, 0.0))
+        if objective not in OBJECTIVES and not MEASURE_NAME.fullmatch(objective):
             raise ValueError(
-                f"objective must be one of {OBJECTIVES}, got {objective!r}"
+                f"objective must be one of {OBJECTIVES} or the name of a measure, in "
+                f"lowercase letters, digits and underscores; got {objective!r}"
             )
+        lower = lower_is_better(objective, minimised)
+        direction: Direction = "minimize" if lower else "maximize"
 
         def create() -> optuna.Study:
             return optuna.create_study(
                 study_name=name,
                 storage=store.url,
-                direction="maximize",
+                direction=direction,
                 load_if_exists=True,
                 sampler=sampler,
                 pruner=pruner,
             )
 
         log = cls(create(), store, choices)
-        problem = log.refuses(idea, space, objective)
+        if log.direction != direction and not log.study.trials:
+            # a study without trials is made again, in the direction of its objective
+            optuna.delete_study(study_name=name, storage=store.url)
+            log = cls(create(), store, choices)
+        problem = log.refuses(idea, space, objective, direction)
         if problem is not None:
             if not store.testing:
                 raise ValueError(problem)
@@ -345,14 +385,21 @@ class StudyLog:
             log = cls(create(), store, choices)
         log.study.set_metric_names([objective])
         log.study.set_user_attr("objective", objective)
+        if minimised:
+            log.study.set_user_attr("minimised", sorted(minimised))
         for key, value in (idea.attrs() if idea else {}).items():
             log.study.set_user_attr(key, value)
         return log
 
     def refuses(
-        self, idea: Idea | None, space: Space | None, objective: Objective
+        self,
+        idea: Idea | None,
+        space: Space | None,
+        objective: MetricName,
+        direction: Direction = "maximize",
     ) -> str | None:
-        """Why this study cannot take `idea`, `space` and `objective`, or None."""
+        """Why this study cannot take `idea`, `space`, `objective` and `direction`, or
+        None."""
         attrs, name = self.study.user_attrs, self.name
         held_objective = attrs.get("objective", "accuracy")
         if held_objective != objective and self.study.trials:
@@ -360,6 +407,11 @@ class StudyLog:
                 f"the study {name!r} holds trials on the objective {held_objective!r}, "
                 f"not {objective!r}: values on two metrics cannot be read on one axis, "
                 "so give the study with this objective another name"
+            )
+        if self.direction != direction:
+            return (
+                f"the study {name!r} is made to {self.direction} its objective, not to "
+                f"{direction} it, so give the study that does another name"
             )
         held = attrs.get("idea_id")
         if idea is not None and held is not None and held != idea.id:
@@ -448,7 +500,7 @@ class StudyLog:
           names a trial of a search carries them."""
         if self.objective not in results.logged():
             raise ValueError(
-                f"log: the study {self.name!r} maximises {self.objective!r}, which this "
+                f"log: the study {self.name!r} searches {self.objective!r}, which this "
                 f"run does not log (it logs {results.logged()})"
             )
         given: dict[str, Param] = {}

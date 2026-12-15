@@ -1,25 +1,15 @@
-"""One Australian state's half-hourly electricity demand, loaded once and imported by
-`6_uncertainty/00_forecasting_baselines` and `6_uncertainty/01_probabilistic`.
+"""Half-hourly electricity demand of one Australian state, cut in calendar time into
+four parts.
 
-`Monash-University/monash_tsf`, config `australian_electricity_demand` — five states'
-worth of half-hourly demand (MW), 2002 onward, CC-BY-4.0. Three things worth knowing:
-
-**1. Read from the parquet-convert branch.** The dataset ships as a plain dataset; this
-module reads it through `refs/convert/parquet`, the revision the other Monash loaders in
-this course use.
-
-**2. There are five series (`T1`-`T5`); this module loads `T1`.** The choice is arbitrary
-among five near-identical demand series. To use another, change `ITEM_ID` below; nothing
-else changes shape.
-
-**3. The splits are cut in calendar time here, not taken from the dataset.** Monash's
-train/validation/test rows follow the GluonTS rolling-evaluation convention: they are
-prefixes of one another and differ by 60 half-hourly steps (30 hours), far too little to
-window. This module takes the longest row (`test`, the whole series) and cuts it itself:
-the last full year is test, the year before that validation, everything earlier train.
-
-The series has a clean daily and weekly pattern, which makes it a good first series to
-read calibration on.
+The series is `T1` (or another of `SERIES`) of `australian_electricity_demand` in the
+Monash archive
+(`Monash-University/monash_tsf`, read from a pinned commit of its parquet-convert
+branch, CC-BY-4.0): 230 736 half-hours of demand in MW, 2002-01-01 to 2015-02-28. The
+archive's own rows differ by a few hours only, so this module takes the whole series and
+cuts it itself:
+the last 365 days are test, the 365 days before them calibration, the 365 days before
+those validation, and everything earlier train. Each held-out part is a full year, so
+each holds every season.
 """
 
 from __future__ import annotations
@@ -30,78 +20,76 @@ import numpy as np
 import pandas as pd
 import torch
 from datasets import load_dataset
+from jaxtyping import Float
+from torch import Tensor
 
 REPO = "Monash-University/monash_tsf"
-REVISION = "refs/convert/parquet"
+# a fixed commit of refs/convert/parquet, so the data does not change under the course
+REVISION = "7bf79ee8270e340b6c5848b7b56d8e1c35305fb6"
 CONFIG = "australian_electricity_demand"
-FREQ = "30min"
 ITEM_ID = "T1"
+SERIES = ("T1", "T2", "T3", "T4", "T5")  # one per state; every one has its own scale
+FREQUENCY = "30min"
 
-TARGET_NAME = "demand"
+STEPS_PER_DAY = 48
+YEAR = 365 * STEPS_PER_DAY
+PARTS = ("train", "val", "cal", "test")
 
 
 @dataclass(frozen=True)
-class AusElec:
-    """One state's demand history: the target and when each reading happened.
+class Demand:
+    """The whole series and where each part ends.
 
-    values      (T,)      half-hourly demand, MW
-    timestamps  (T,)      half-hourly DatetimeIndex
-    n_train     int       index where the training span ends
-    n_val       int       index where the following validation span ends
+    values      half-hourly demand, MW
+    timestamps  the time of every reading
+    ends        the index where train, val, cal and test end
+    series      the item of the archive it is
     """
 
-    values: torch.Tensor
+    values: Float[Tensor, " steps"]
     timestamps: pd.DatetimeIndex
-    n_train: int
-    n_val: int
-
-    def __len__(self) -> int:
-        return len(self.values)
+    ends: tuple[int, int, int, int]
+    series: str = ITEM_ID
 
     @property
-    def splits(self) -> dict[str, slice]:
+    def parts(self) -> dict[str, slice]:
+        """Each part's slice of the series, in time order."""
+        starts = (0, *self.ends[:-1])
         return {
-            "train": slice(0, self.n_train),
-            "val": slice(self.n_train, self.n_val),
-            "test": slice(self.n_val, len(self)),
+            name: slice(start, end)
+            for name, start, end in zip(PARTS, starts, self.ends, strict=True)
         }
 
+    def part(self, name: str) -> Float[Tensor, " steps"]:
+        """The demand of one part, MW."""
+        return self.values[self.parts[name]]
+
     def __repr__(self) -> str:
-        a, b = self.timestamps[0], self.timestamps[-1]
-        return (
-            f"AusElec({ITEM_ID}, {len(self)} half-hourly steps, {a:%Y-%m-%d} .. {b:%Y-%m-%d}, "
-            f"split {self.n_train}/{self.n_val - self.n_train}/{len(self) - self.n_val})"
+        sizes = ", ".join(
+            f"{name} {span.stop - span.start}" for name, span in self.parts.items()
         )
+        first, last = self.timestamps[0], self.timestamps[-1]
+        period = f"{first:%Y-%m-%d} .. {last:%Y-%m-%d}"
+        return f"Demand({self.series}, {period}, half-hours: {sizes})"
 
 
-STEPS_PER_DAY = 48
-TEST_DAYS = 365
-VAL_DAYS = 365
-
-
-def _row(split: str):
-    """The `ITEM_ID` row of one split, from the parquet-convert branch."""
-    ds = load_dataset(
-        REPO, revision=REVISION, data_files={split: f"{CONFIG}/{split}/0000.parquet"}
-    )[split]
-    return ds[ds["item_id"].index(ITEM_ID)]
-
-
-def load_ausalia() -> AusElec:
-    """`ITEM_ID`'s full demand series, split by calendar time (see module docstring
-    point 3): last full year test, the year before that validation, the rest train.
-    """
-    full = _row("test")
-    values = torch.tensor(np.asarray(full["target"], dtype="float32"))
-    timestamps = pd.date_range(start=full["start"], periods=len(values), freq=FREQ)
-
-    n_test = TEST_DAYS * STEPS_PER_DAY
-    n_val = VAL_DAYS * STEPS_PER_DAY
-    n_train = len(values) - n_test - n_val
-
-    return AusElec(
+def load_demand(series: str = ITEM_ID) -> Demand:
+    """The demand series `series` (`ITEM_ID` unless given), cut into train, val, cal
+    and test."""
+    if series not in SERIES:
+        raise KeyError(f"no series {series!r}; the archive holds {list(SERIES)}")
+    archive = load_dataset(
+        REPO, revision=REVISION, data_files={"test": f"{CONFIG}/test/0000.parquet"}
+    )["test"]
+    row = archive[archive["item_id"].index(series)]
+    values: Float[Tensor, " steps"] = torch.tensor(
+        np.asarray(row["target"], dtype="float32")
+    )
+    timestamps = pd.date_range(start=row["start"], periods=len(values), freq=FREQUENCY)
+    steps = len(values)
+    return Demand(
         values=values,
         timestamps=timestamps,
-        n_train=n_train,
-        n_val=n_train + n_val,
+        ends=(steps - 3 * YEAR, steps - 2 * YEAR, steps - YEAR, steps),
+        series=series,
     )

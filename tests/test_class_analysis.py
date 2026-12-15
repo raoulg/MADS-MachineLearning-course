@@ -868,8 +868,8 @@ def test_the_axes_of_a_lesson_without_a_list_are_those_its_studies_varied():
 # ---- the lesson cards ---------------------------------------------------------------------
 
 
-def test_lessons_one_to_three_have_a_card_and_another_lesson_reads_flops():
-    assert set(class_analysis.CARDS) == {1, 2, 3}
+def test_lessons_one_to_three_and_six_have_a_card_and_another_lesson_reads_flops():
+    assert set(class_analysis.CARDS) == {1, 2, 3, 6}
     for card in class_analysis.CARDS.values():
         assert card.title and card.metric and card.costs
         for a, b in card.grids:
@@ -878,6 +878,10 @@ def test_lessons_one_to_three_have_a_card_and_another_lesson_reads_flops():
     three = class_analysis.CARDS[3]
     assert [c for c, _ in three.costs] == ["flops_per_image", "training_flops"]
     assert {"encoder", "per_class"} <= set(three.never_pooled)
+    six = class_analysis.CARDS[6]
+    # the cost every study is read on alike, at the costs as handed out
+    assert six.metric == "crps"
+    assert six.never_pooled == ("series",)
     other = class_analysis.card_of(9)
     assert other.costs == (("flops", "FLOPs"),) and not other.grids and not other.own
 
@@ -1247,7 +1251,7 @@ def encoder_trials():
 def test_a_choice_moved_is_read_per_encoder_and_the_encoder_per_search():
     people = class_analysis.looks(["a"])
     _, fig = class_analysis.effects_view(
-        encoder_trials(), class_analysis.card_of(1), None, people, {}, "score"
+        encoder_trials(), class_analysis.card_of(1), None, people, {}, "accuracy"
     )
     [dots] = [t for t in fig.data if t.meta == "a"]
     rows = list(dots.y)
@@ -1960,3 +1964,69 @@ def test_the_idea_bars_start_at_the_lower_fence_so_one_low_final_does_not_squeez
     assert "bar cut" in class_analysis.score_cell(low, lo, hi)
     high = types.SimpleNamespace(final=0.90, final_n=1, final_std=float("nan"))
     assert "bar cut" not in class_analysis.score_cell(high, lo, hi)
+
+
+def minimised(s, cost: float):
+    """`s` as a run of a study that minimises the measure `total_cost`, at `cost`."""
+    study = s.run.study.model_copy(
+        update={
+            "direction": "minimize",
+            "attrs": {
+                **s.run.study.attrs,
+                "objective": "total_cost",
+                "minimised": ["total_cost", "total_cost_handed_out"],
+            },
+        }
+    )
+    attrs = {
+        **s.run.attrs,
+        "measures": {"total_cost": cost, "total_cost_handed_out": cost + 1},
+    }
+    attrs.pop("accuracy_std", None)
+    run = s.run.model_copy(update={"study": study, "attrs": attrs, "value": cost})
+    dumped = s.model_copy(update={"run": run}).model_dump(by_alias=True)
+    return class_analysis.Submission.model_validate(dumped | {"schema": "mads-run/3"})
+
+
+def cost_runs():
+    trials = [(cost / 1000, "COMPLETE", {"lr": 0.01}) for cost in (900, 700, 800)]
+    runs = study_runs("alice", "alice-a", ALICE, 0.0, 0.0, trials=trials)
+    costs = [1000.0, 760.0, 900.0, 700.0, 800.0]  # baseline, winner, the three trials
+    return [minimised(r, c) for r, c in zip(runs, costs, strict=True)]
+
+
+@pytest.mark.parametrize("metric", ["total_cost", "total_cost_handed_out"])
+def test_a_minimised_measure_is_read_in_its_own_units_and_its_lowest_trial_is_best(
+    metric,
+):
+    df = class_analysis.runs_frame(cost_runs(), metric)
+    # the direction is data of the runs: any metric the studies name as minimised,
+    # their objective or not, is read lower the better
+    assert class_analysis.lower_is_better(metric, class_analysis.minimised_of(df))
+    assert class_analysis.scale_of(metric) == 1.0
+    assert class_analysis.unit_of(metric) == ""
+    [row] = class_analysis.comparisons(df).itertuples()
+    assert row.gain_pt == pytest.approx(-240.0)  # in its own units, not times 100
+    assert row.best_trial == pytest.approx(700.0 + (metric != "total_cost"))
+    assert row.survived == pytest.approx(240 / 300)
+    # a metric of the confusion stays in points, and is better higher
+    assert class_analysis.scale_of("accuracy") == 100.0
+    assert not class_analysis.lower_is_better(
+        "accuracy", class_analysis.minimised_of(df)
+    )
+
+
+def test_the_class_page_of_a_cost_puts_the_lowest_first_and_flips_the_grid():
+    runs = cost_runs()
+    df = class_analysis.runs_frame(runs, "total_cost_handed_out")
+    trials = class_analysis.all_trials(df)
+    lower = class_analysis.lower_is_better(
+        "total_cost_handed_out", class_analysis.minimised_of(trials)
+    )
+    assert lower
+    assert class_analysis.best_of(trials.score, lower) == trials.score.idxmin()
+    fig = class_analysis.blocks.grid(
+        trials.assign(a="x", b="y"), "a", "b", title="t", order={"a": ["x"], "b": ["y"]},
+        row_label="a", col_label="b", lower_is_better=True,
+    )  # fmt: skip
+    assert fig.data[0].colorscale[0][1].lower() == "#b2182b"  # red is the better end

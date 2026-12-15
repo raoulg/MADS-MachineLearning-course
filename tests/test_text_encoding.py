@@ -44,9 +44,19 @@ def text_mode(call: ast.Call) -> bool:
 
 
 def sources() -> list[tuple[str, str]]:
-    """(place, code) for every tracked Python file and every notebook code cell."""
+    """(place, code) for every Python file and notebook code cell that is tracked or
+    untracked and not ignored, and exists on disk."""
     tracked = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "*.py", "*.ipynb"],
+        [
+            "git",
+            "-C",
+            str(ROOT),
+            "ls-files",
+            "-co",
+            "--exclude-standard",
+            "*.py",
+            "*.ipynb",
+        ],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -54,6 +64,8 @@ def sources() -> list[tuple[str, str]]:
     ).stdout.split()
     out = []
     for rel in tracked:
+        if not (ROOT / rel).is_file():  # tracked but deleted in the working tree
+            continue
         text = (ROOT / rel).read_text(encoding="utf-8")
         if rel.endswith(".py"):
             out.append((rel, text))

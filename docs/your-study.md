@@ -7,7 +7,7 @@ reads the same steps, with what each is for, on
 [Your study, as a loop](https://raoulg.github.io/MADS-MachineLearning-course/huiswerk/your-study.html)
 (`pages/huiswerk/your-study.html`); what a lesson brings to it (its data, its baseline, its
 exercise notebook, its harness) stands there under "Per lesson", `#lesson-1`,
-`#lesson-2`, `#lesson-3`, `#lesson-4` and `#lesson-5`. Run every command from the root of the course repository (the directory with
+`#lesson-2`, `#lesson-3`, `#lesson-4`, `#lesson-5` and `#lesson-6`. Run every command from the root of the course repository (the directory with
 `pyproject.toml` and `Makefile`).
 
 ## How you coach
@@ -44,6 +44,7 @@ tells you which you have). The plain form is what the `Makefile` recipe runs.
 | run the study | 3 | `make study LESSON=3` | `uv run notebooks/3_scaling_and_search/exercises/study.py` |
 | run the study | 4 | `make study LESSON=4` | `uv run notebooks/4_language/exercises/study.py` |
 | run the study | 5 | `make study LESSON=5` | `uv run notebooks/5_unsupervised/exercises/study.py` |
+| run the study | 6 | `make study LESSON=6` | `uv run notebooks/6_uncertainty/exercises/study.py` |
 | read the student's own runs | any | `make optuna-dashboard` | `uv run optuna-dashboard sqlite:///artefacts/optuna/studies.db --artifact-dir artefacts/optuna/artifacts --port 8088` |
 | build and open the student's page | any | `make page LESSON=<N>` | `uv run scripts/study_page.py --lesson <N> --open` |
 | hand in | 1 | `make share LESSON=1` | `uv run scripts/submit_runs.py --lesson 1` |
@@ -51,11 +52,13 @@ tells you which you have). The plain form is what the `Makefile` recipe runs.
 | hand in | 3 | `make share LESSON=3` | `uv run scripts/submit_runs.py --lesson 3` |
 | hand in | 4 | `make share LESSON=4` | `uv run scripts/submit_runs.py --lesson 4` |
 | hand in | 5 | `make share LESSON=5` | `uv run scripts/submit_runs.py --lesson 5` |
+| hand in | 6 | `make share LESSON=6` | `uv run scripts/submit_runs.py --lesson 6` |
 | the class's ideas and runs | 1 | `make dashboard LESSON=1` | `uv run scripts/class_analysis.py --lesson 1 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 1 --no-pull --ui` |
 | the class's ideas and runs | 2 | `make dashboard LESSON=2` | `uv run scripts/class_analysis.py --lesson 2 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 2 --no-pull --ui` |
 | the class's ideas and runs | 3 | `make dashboard LESSON=3` | `uv run scripts/class_analysis.py --lesson 3 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 3 --no-pull --ui` |
 | the class's ideas and runs | 4 | `make dashboard LESSON=4` | `uv run scripts/class_analysis.py --lesson 4 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 4 --no-pull --ui` |
 | the class's ideas and runs | 5 | `make dashboard LESSON=5` | `uv run scripts/class_analysis.py --lesson 5 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 5 --no-pull --ui` |
+| the class's ideas and runs | 6 | `make dashboard LESSON=6` | `uv run scripts/class_analysis.py --lesson 6 --open --no-pull`, then `uv run scripts/collect_runs.py --lesson 6 --no-pull --ui` |
 
 `make optuna-dashboard` serves on `http://127.0.0.1:8088` (`OPTUNA_PORT=<port>` for
 another port); its store exists once Part 1 of the lesson's exercise notebook has run.
@@ -67,10 +70,14 @@ own).
 
 The lesson folders are `notebooks/1_representation_and_head/exercises/`,
 `notebooks/2_kernels_state_and_gates/exercises/`,
-`notebooks/3_scaling_and_search/exercises/`, `notebooks/4_language/exercises/` and
-`notebooks/5_unsupervised/exercises/`. The exercise notebook is `05_exercises.ipynb` in
-lesson 1, `04_exercise.ipynb` in lesson 2, `05_exercise.ipynb` in lesson 3,
-`06_exercise.ipynb` in lesson 4 and `05_exercise.ipynb` in lesson 5.
+`notebooks/3_scaling_and_search/exercises/`, `notebooks/4_language/exercises/`,
+`notebooks/5_unsupervised/exercises/` and `notebooks/6_uncertainty/exercises/`. The
+exercise notebook is `05_exercises.ipynb` in lesson 1, `04_exercise.ipynb` in lesson 2,
+`05_exercise.ipynb` in lesson 3, `06_exercise.ipynb` in lesson 4 and `05_exercise.ipynb`
+in lesson 5. Lesson 6 has no exercise notebook of its own: its study continues the
+search of notebook 6.2 (`02_probabilistic.ipynb`), and the first `make study LESSON=6`
+on a machine trains one handed-out design to measure what a trial costs there (the
+study `lesson6-notebook`).
 
 Lesson 3 adds two things to the loop. Every run logs what one image costs it,
 `flops_per_image` and `latency_us`, beside `n_params`, so step 6 reads accuracy against
@@ -117,6 +124,37 @@ every session, so their `study.py` and `designs.py` are uploaded into it or kept
    MADS_OPTUNA_ROOT=~/Downloads/optuna make share LESSON=5
    ```
 
+In lesson 6 a run forecasts tomorrow's electricity demand as a distribution, as notebook
+6.2 does: four days of half-hourly history in, a distribution over the next 48 half
+hours out. The design `Forecast` starts from the seasonal naive forecast (tomorrow is
+today) and learns a correction on it: an optional pair of kernels (`kernels`), a linear
+trunk of `hidden` units, `depth` hidden layers, and a head, `head`: Gaussian (a mean and
+a standard deviation per half hour) or quantile (ten quantiles, 0.05 to 0.95). The
+harness trains a Gaussian head on the negative log-likelihood and a quantile head on the
+pinball loss, with early stopping on the validation loss. The series is cut in calendar
+time, and each part has one job:
+
+- the train years give the weights;
+- the validation year gives the number the search chooses on: the objective is `crps`,
+  the CRPS of the forecast, and the search **minimises** it (the harness names the
+  measures that are better lower, and the study carries those names). Every run logs
+  on it `mae` (the error of the middle), `coverage_90` (the share of truths inside the
+  90% interval) and `width_90_mw` (that interval's mean width in MW);
+- the calibration year gives the correction of 6.2.8: a shift of the middle and a
+  widening of every interval, fitted there without touching the weights (a Gaussian
+  head is read as its ten quantiles first);
+- the test year is only reported, for every run: the same measures with the prefix
+  `test_`, and after the correction `test_crps_corrected`,
+  `test_coverage_90_corrected` and `test_width_90_mw_corrected`. Nothing is chosen on it.
+
+The baseline is the naive distribution of 6.2.5: a bell around the copied day, with the
+spread of the naive errors on train per half hour ahead. `series` (the state, `T1` to
+`T5`) and `epochs` (the most epochs a run trains) are settings of the study: fixed
+values in the space, never drawn, which the baseline takes too. CRPS and MAE are in the
+series' scaled units, so they read alike across series; a width in MW reads only against
+runs on the same series. The class page of lesson 6 reads `crps` and never pools runs of
+two series.
+
 `MADS_OPTUNA_ROOT` names the folder of the store for every command that reads it
 (`make study`, `make page`, `make share`, `make optuna-dashboard`, the notebooks); without
 it they read
@@ -149,6 +187,7 @@ atlas-code-nightly view notebooks/2_kernels_state_and_gates/exercises   # lesson
 atlas-code-nightly view notebooks/3_scaling_and_search/exercises        # lesson 3
 atlas-code-nightly view notebooks/4_language/exercises                  # lesson 4
 atlas-code-nightly view notebooks/5_unsupervised/exercises              # lesson 5
+atlas-code-nightly view notebooks/6_uncertainty/exercises               # lesson 6
 ```
 
 ## 2. Build
@@ -167,6 +206,7 @@ uv run notebooks/2_kernels_state_and_gates/exercises/designs.py    # lesson 2
 uv run notebooks/3_scaling_and_search/exercises/designs.py         # lesson 3
 uv run notebooks/4_language/exercises/designs.py                   # lesson 4
 uv run notebooks/5_unsupervised/exercises/designs.py               # lesson 5
+uv run notebooks/6_uncertainty/exercises/designs.py                # lesson 6
 ```
 
 ## 3. Baseline

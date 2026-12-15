@@ -19,16 +19,24 @@ RANGES = 5  # ranges of a number without a few values or a wide span
 OFF_WORDS = ("False", "none", "off", "no", "0")
 
 
-def pareto(points: pd.DataFrame, cost: str, score: str = "score") -> pd.DataFrame:
+def pareto(
+    points: pd.DataFrame,
+    cost: str,
+    score: str = "score",
+    *,
+    lower_is_better: bool = False,
+) -> pd.DataFrame:
     """The points no other point beats on both `cost` and `score`: the cheapest way to
-    each score, from the cheapest up."""
+    each score, from the cheapest up. With `lower_is_better` a lower score beats a
+    higher one (a CRPS)."""
+    sign = -1.0 if lower_is_better else 1.0
     best = -math.inf
     keep = []
-    order = points.sort_values([cost, score], ascending=[True, False])
+    order = points.sort_values([cost, score], ascending=[True, lower_is_better])
     for i, value in zip(order.index, order[score], strict=True):
-        if value > best:
+        if sign * value > best:
             keep.append(i)
-            best = value
+            best = sign * value
     return points.loc[keep]
 
 
@@ -118,13 +126,17 @@ def cells(
     return out.reset_index()
 
 
-def best_cell(table: pd.DataFrame, least: int = LEAST) -> tuple[str, str] | None:
+def best_cell(
+    table: pd.DataFrame, least: int = LEAST, *, lower_is_better: bool = False
+) -> tuple[str, str] | None:
     """The row and column level of the cell of `cells` with the best median among those
-    with `least` runs or more; None when no cell has that many."""
+    with `least` runs or more, the lowest with `lower_is_better`; None when no cell has
+    that many."""
     read = table[table.n >= least]
     if read.empty:
         return None
-    best = read.loc[read["median"].idxmax()]
+    at = read["median"].idxmin() if lower_is_better else read["median"].idxmax()
+    best = read.loc[at]
     return str(best.row), str(best.col)
 
 

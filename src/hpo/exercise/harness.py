@@ -39,7 +39,14 @@ class Baseline:
 
 
 class Harness(Protocol):
-    """What a lesson's `exercises/harness.py` gives `hpo.exercise.study.Exercise`."""
+    """What a lesson's `exercises/harness.py` gives `hpo.exercise.study.Exercise`.
+
+    A harness that measures a trained model beyond its confusion, or without one, puts
+    the numbers in the `measures` of the `Fit` its `fit` returns, and may give
+    `directions`, a mapping of the measures a study may search to the way each is better
+    (`"minimize"` or `"maximize"`). It may give `settings` too: keys of its trainer that
+    a study fixes (the series a forecast is made for), which the baseline is run with as
+    well and which the space may not draw."""
 
     lesson: int
     epochs: int

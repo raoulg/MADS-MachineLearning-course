@@ -15,6 +15,12 @@ Cohen's kappa) can be added later and read from those same runs.
                    (0 for a class that is never predicted)
     f1             per class: the harmonic mean of the two
 
+A lesson may measure more on a trained model than its confusion, or measure it without
+one: lesson 6 forecasts a distribution and scores it with its CRPS, its error and the
+coverage of its intervals. Those numbers are a run's measures (`Repeats.measures`), each under a name of its own (`MEASURE_NAME`); a
+measure is not bounded to 0 and 1, and a study may search one, minimising or
+maximising it (`Direction`).
+
 A class without rows in the test set has no recall and no F1: it is left out of `recall`,
 `f1` and the means of `macro_recall` and `macro_f1`, rather than counted as 0. It keeps its precision,
 since a model can still predict it.
@@ -26,14 +32,15 @@ of a rare class, so these are never averaged over batches.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Literal, get_args
 
 import numpy as np
 import torch
 from beartype import beartype
 from jaxtyping import jaxtyped
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from torch import nn
 
 from hpo.measure.tensors import Batch, Counts, Labels, PerRepeat, Targets
@@ -44,9 +51,40 @@ OBJECTIVES: tuple[Objective, ...] = get_args(Objective)
 # The metrics with one value per class.
 PerClass = Literal["recall", "precision", "f1"]
 PER_CLASS: tuple[PerClass, ...] = get_args(PerClass)
-# A scalar (`macro_recall`), or one class of a metric per class (`recall/F`).
+# A scalar (`macro_recall`), one class of a metric per class (`recall/F`), or a measure
+# (`total_cost`).
 MetricName = str
+# The way a study's objective is better: every metric of the confusion is maximised; a
+# measure says its own way.
+Direction = Literal["maximize", "minimize"]
+# The name of a measure: lowercase letters, digits and underscores.
+MEASURE_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 DECIMALS = 5
+
+
+def is_share(name: MetricName) -> bool:
+    """True for a metric of the confusion, a share between 0 and 1 that a difference
+    reads in points; False for a measure, read in its own units."""
+    head, _, cls = name.partition("/")
+    return (head in OBJECTIVES and not cls) or (head in PER_CLASS and bool(cls))
+
+
+def lower_is_better(metric: MetricName, minimised: Iterable[str]) -> bool:
+    """True when a lower `metric` is the better one: a measure that the studies name as
+    minimised (`minimised`, the study attr of that name). A metric of the confusion is
+    always better higher."""
+    return not is_share(metric) and metric in set(minimised)
+
+
+def check_measures(measures: Mapping[str, float]) -> None:
+    """A `ValueError` for a measure whose name is no `MEASURE_NAME` or that shadows a
+    metric of the confusion."""
+    for name in measures:
+        if not MEASURE_NAME.fullmatch(name) or name in OBJECTIVES or name in PER_CLASS:
+            raise ValueError(
+                f"measure {name!r}: a measure is named in lowercase letters, digits and "
+                f"underscores, and is none of the metrics of the confusion"
+            )
 
 
 class Scores(BaseModel):
@@ -202,33 +240,54 @@ class Scorer:
 
 class Repeats(BaseModel):
     """The repeats of one run, each from other random weights: the confusion of every
-    repeat and the mean seconds a repeat spent in training steps."""
+    repeat, the mean seconds a repeat spent in training steps, and, when the lesson
+    measures more than the confusion, the measures of every repeat. A lesson whose model
+    gives no classes (a forecast) has measures only, and no confusion."""
 
     model_config = ConfigDict(frozen=True)
 
     runs: list[Confusion]
     seconds: float
+    measures: list[dict[str, float]] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _some(self) -> Repeats:
-        if not self.runs:
+        if not self.runs and not self.measures:
             raise ValueError("a run has at least one repeat")
         if any(r.classes != self.runs[0].classes for r in self.runs):
             raise ValueError("the repeats of a run are scored on the same classes")
+        if self.measures:
+            if self.runs and len(self.measures) != len(self.runs):
+                raise ValueError("a run with measures has them for every repeat")
+            if any(set(m) != set(self.measures[0]) for m in self.measures):
+                raise ValueError("every repeat of a run has the same measures")
+            check_measures(self.measures[0])
         return self
 
     def __len__(self) -> int:
-        return len(self.runs)
+        return len(self.runs) or len(self.measures)
+
+    @property
+    def counted(self) -> bool:
+        """True when every repeat has a confusion, so the metrics of the confusion exist."""
+        return bool(self.runs)
 
     def scores(self) -> list[Scores]:
         return [r.scores() for r in self.runs]
 
-    def logged(self) -> list[Objective]:
-        """The scalar metrics: a run with its confusion logs them all."""
-        return list(OBJECTIVES)
+    def measured(self) -> list[str]:
+        """The names of the measures, in the order the lesson gives them."""
+        return list(self.measures[0]) if self.measures else []
+
+    def logged(self) -> list[MetricName]:
+        """The scalar metrics: a run with its confusion logs them all, and its measures."""
+        return [*(OBJECTIVES if self.counted else []), *self.measured()]
 
     def values(self, name: MetricName = "accuracy") -> PerRepeat:
-        """One metric of every repeat: `repeats.values("recall/F")`."""
+        """One metric of every repeat: `repeats.values("recall/F")`,
+        `repeats.values("total_cost")`."""
+        if name in self.measured():
+            return np.array([m[name] for m in self.measures], dtype=float)
         return np.array([s.get(name) for s in self.scores()], dtype=float)
 
     def mean(self) -> Scores:
@@ -237,6 +296,11 @@ class Repeats(BaseModel):
     def std(self) -> Scores:
         """The spread over the repeats, in the shape of the scores."""
         return self._over(spread=True)
+
+    def measures_mean(self) -> dict[str, float]:
+        """Every measure, the mean over the repeats; its spread is logged as every
+        scalar's is, under `<measure>_std`."""
+        return {m: float(self.values(m).mean()) for m in self.measured()}
 
     def confusion(self) -> Confusion:
         """The counts of every repeat together."""
@@ -282,7 +346,7 @@ class Scalars(BaseModel):
     def __len__(self) -> int:
         return len(next(getattr(self, m) for m in OBJECTIVES if getattr(self, m)))
 
-    def logged(self) -> list[Objective]:
+    def logged(self) -> list[MetricName]:
         return [m for m in OBJECTIVES if getattr(self, m) is not None]
 
     def values(self, name: MetricName = "accuracy") -> PerRepeat:

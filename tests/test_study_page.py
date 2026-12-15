@@ -2,6 +2,7 @@
 first; nothing here trains, downloads or runs atlas."""
 
 import json
+import math
 import re
 import threading
 import urllib.error
@@ -635,7 +636,7 @@ def test_an_idea_shows_what_it_moved_from_the_idea_it_builds_on():
         return pd.Series({"score": score, "std": std, "n": n, "dataset": "dtd"})
 
     parent = SimpleNamespace(final=winner(0.8406, 0.002), short="dinov2")
-    child = SimpleNamespace(final=winner(0.8408, 0.002))
+    child = SimpleNamespace(final=winner(0.8408, 0.002), scale=100.0)  # accuracy
     points, se = study_page.on_parent(child, parent)
     assert points == pytest.approx(0.02)
     assert se == pytest.approx(100 * study_page.standard_error((0.002, 3), (0.002, 3)))
@@ -644,3 +645,14 @@ def test_an_idea_shows_what_it_moved_from_the_idea_it_builds_on():
         final=pd.Series({"score": 0.9, "std": 0.0, "n": 3, "dataset": "eurosat"})
     )
     assert study_page.on_parent(child, other) is None  # never across datasets
+
+
+def test_an_idea_on_a_cost_shows_what_it_moved_in_its_own_units():
+    def winner(score):
+        return pd.Series({"score": score, "std": 0.0, "n": 1, "dataset": "mitbih"})
+
+    parent = SimpleNamespace(final=winner(1200.0), short="handed out")
+    child = SimpleNamespace(final=winner(1000.0), scale=1.0)  # total_cost, a measure
+    points, _ = study_page.on_parent(child, parent)
+    assert points == pytest.approx(-200.0)
+    assert study_page.pm(points, math.nan, "") == "−200.0"

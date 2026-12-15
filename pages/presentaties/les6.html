@@ -3,34 +3,453 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MADS-ML · Lesson 6 · Slides</title>
-<meta name="description" content="The slides of lesson 6 of MADS-ML, Uncertainty: not published yet.">
+<title>MADS-ML · Lesson 6 · Uncertainty</title>
+<meta name="description" content="The slides of lesson 6 of MADS-ML, Uncertainty: from a distribution to a decision.">
+<link rel="stylesheet" href="../assets/deck.css">
 <style>
-*{box-sizing:border-box}
-html,body{margin:0}
-body{font-family:Outfit,Arial,sans-serif;font-size:17px;line-height:1.45}
-main{max-width:780px;margin:0 auto;padding:40px 16px 64px}
-.kick{font-family:'JetBrains Mono',monospace;font-size:13px;letter-spacing:2.4px;text-transform:uppercase;margin:0 0 14px}
-h1{font-size:clamp(34px,6vw,60px);font-weight:500;line-height:1.05;letter-spacing:-1.2px;margin:0 0 16px}
-.lead{margin:0 0 24px;font-size:18px}
-.links{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px}
-.links a{display:inline-block;font-family:'JetBrains Mono',monospace;font-size:13px;text-decoration:none;color:var(--course-green);border:1px solid var(--course-rule);padding:5px 9px}
-.links a:hover{background:var(--course-surface);border-color:var(--course-green)}
+.kick a{color:inherit;text-decoration:none;border-bottom:2px solid currentColor}
+.kick a+a{margin-left:14px}
+.stack{position:relative;flex-shrink:0}
+.stack img{position:absolute;left:0;top:0;width:100%;height:100%}
+.a-fo{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-family:Outfit,Arial,sans-serif;color:#111111}
+svg .a-l{font-family:Outfit,Arial,sans-serif;font-size:28px;font-weight:500;fill:#111111}
+svg .a-c{font-family:Outfit,Arial,sans-serif;font-size:24px;fill:#5a544d}
+svg .a-m{font-family:'JetBrains Mono',monospace;font-size:24px;fill:#5a544d}
+svg .a-v{fill:#c43a14}
+svg .a-p{fill:#1d5a73}
+.deck p.s{max-width:1600px}
+.mapmark{position:absolute;border:5px solid #c43a14}
+.rule{font-family:Outfit,Arial,sans-serif;font-size:34px;color:#111111;padding:18px 28px;border-left:4px solid #c43a14;background:#ebe6de;align-self:flex-start}
 </style>
-<link rel="stylesheet" href="../assets/course-ui.css">
-<link rel="stylesheet" href="../assets/course-bar.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'\\(',right:'\\)',display:false}]})"></script>
 </head>
-<body>
-<div data-course-bar="slides" data-lesson="6" data-base="../"></div><script src="../assets/course-bar.js"></script>
-<main id="top">
-<p class="kick">MADS-ML · Lesson 6 · Slides</p>
-<h1>Uncertainty</h1>
-<p class="lead">The slides of this lesson are not published yet. Its learning goals and its notebooks are.</p>
-<ul class="links">
-  <li><a href="../leerdoelen/les6.html">Learning goals</a></li>
-  <li><a href="../huiswerk/your-study.html#lesson-6">Your research</a></li>
-  <li><a href="https://github.com/raoulg/MADS-MachineLearning-course/tree/master/notebooks/6_uncertainty">Notebooks</a></li>
-</ul>
-</main>
+<body data-lesson="6">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<marker id="mg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a544d"/></marker>
+<marker id="mv" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#c43a14"/></marker>
+<marker id="mp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#1d5a73"/></marker>
+</defs></svg>
+<div id="stage"><div class="deck">
+
+<!-- s1 -->
+<section id="cover" class="ink" style="display:flex; flex-direction:column; padding:236px 100px 56px">
+  <img src="../img/lesson1/band_title_ink.png" alt="pttrn logo in a Rule 30 band" style="position:absolute; left:0; top:0; width:1920px; height:201px; object-fit:contain">
+  <img src="../img/lesson6/cover.png" alt="The forecast of one day of electricity demand with its band, and the demand that came" style="position:absolute; top:290px; right:100px; width:860px; height:330px">
+  <div class="kick"><p style="color:#b8b0a5">MADS-ML</p><p style="color:#b8b0a5">Machine Learning</p></div>
+  <div style="flex:1"></div>
+  <div style="display:flex; flex-direction:column; gap:32px">
+    <div style="width:280px; height:2px; background:#f2643c"></div>
+    <h1 style="font-family:Outfit, Arial, sans-serif; font-size:132px; font-weight:500; line-height:0.98; letter-spacing:-4px; color:#f4f1ec">Uncertainty</h1>
+    <p style="max-width:1100px; font-family:Outfit, Arial, sans-serif; font-size:40px; line-height:1.3; color:#b8b0a5">From a distribution to a decision</p>
+  </div>
+  <div class="foot" style="border-top-color:#2b2621"><p style="color:#b8b0a5">Lesson 6</p><p style="color:#b8b0a5">Hogeschool Utrecht</p></div>
+</section>
+
+<!-- s2 -->
+<section id="map" class="paper std" data-crumb="course">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>Lesson 6</p><p>in the course</p><p><a href="../leerdoelen/les6.html">all goals</a></p></div>
+  <div class="body" style="gap:40px">
+    <h2 class="t">Lesson 6 in the course</h2>
+    <div class="stack" style="width:1720px; height:430px">
+      <img src="../img/course-map.svg" alt="The seven lessons of the course as one tensor passing through seven operations; lesson 6, Uncertainty, a decision, is marked">
+      <div class="mapmark" style="left:1218px; top:180px; width:233px; height:215px"></div>
+    </div>
+    <p class="s">Today a model gives a distribution instead of one number, we check whether that distribution keeps its promise, and we take a decision on it. The lesson ends on the heartbeats of lesson 2.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s3 -->
+<section id="series" class="paper std" data-crumb="a forecast">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 01 — a forecast</p><p>goal <a href="../leerdoelen/les6.html#g6-1">6.1</a></p><p>notebook 6.1</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Half-hourly <span class="v">electricity demand</span></h2>
+    <img src="../img/lesson6/week.png" alt="One week of half-hourly electricity demand, Monday to Sunday: a low night and two peaks every day, lower on Saturday and Sunday" style="width:1720px; height:500px">
+    <p class="s">The demand of one Australian state in megawatts, every half hour from 2002 to 2015: 48 numbers a day, 230 736 in all. Every day has a low night and two peaks, and the weekend lies lower.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s4 -->
+<section id="split-window" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 01 — a forecast</p><p>goal <a href="../leerdoelen/les6.html#g6-1">6.1</a></p><p>notebook 6.1</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">First <span class="v">split in time</span>, then cut windows</h2>
+    <svg viewBox="0 -24 1720 584" style="width:1720px; height:584px; flex-shrink:0" role="img" aria-label="Top: the series from 2002 to 2015 as a time bar, cut into train (ten years), validation, calibration and test (one year each). Below: the days around the boundary of train and validation, with windows of four days of history and one day of horizon cut inside each part; a window that crosses the boundary is not cut. The mean and standard deviation come from train.">
+      <rect x="0" y="40" width="1328" height="60" fill="#56B4E9" fill-opacity="0.35"/>
+      <rect x="1328" y="40" width="130" height="60" fill="#009E73" fill-opacity="0.35"/>
+      <rect x="1458" y="40" width="131" height="60" fill="#CC79A7" fill-opacity="0.35"/>
+      <rect x="1589" y="40" width="131" height="60" fill="#E69F00" fill-opacity="0.35"/>
+      <g stroke="#f4f1ec" stroke-width="3"><line x1="1328" y1="40" x2="1328" y2="100"/><line x1="1458" y1="40" x2="1458" y2="100"/><line x1="1589" y1="40" x2="1589" y2="100"/></g>
+      <text x="664" y="80" text-anchor="middle" class="a-l">train: 2002 to early 2012</text>
+      <text x="1393" y="28" text-anchor="middle" class="a-c" style="font-size:22px">validation</text>
+      <text x="1524" y="4" text-anchor="middle" class="a-c" style="font-size:22px">held apart,</text><text x="1524" y="28" text-anchor="middle" class="a-c" style="font-size:22px">used in 6.2</text>
+      <text x="1655" y="28" text-anchor="middle" class="a-c" style="font-size:22px">test</text>
+      <text x="1720" y="128" text-anchor="end" class="a-c" style="font-size:22px">a year each</text>
+      <g data-build-in>
+        <rect x="1316" y="36" width="24" height="68" fill="none" stroke="#5a544d" stroke-width="2.5"/>
+        <path d="M 1316 104 L 0 190 M 1340 104 L 1720 190" stroke="#5a544d" stroke-width="2" fill="none"/>
+        <rect x="0" y="190" width="860" height="330" fill="#56B4E9" fill-opacity="0.15"/>
+        <rect x="860" y="190" width="860" height="330" fill="#009E73" fill-opacity="0.15"/>
+        <line x1="860" y1="190" x2="860" y2="520" stroke="#111111" stroke-width="3"/>
+        <text x="20" y="224" class="a-c">train: the days before the boundary</text>
+        <text x="1700" y="224" text-anchor="end" class="a-c">validation: the days after it</text>
+        <rect x="246" y="262" width="491" height="34" fill="#1d5a73"/>
+        <rect x="737" y="262" width="123" height="34" fill="#c9dde4" stroke="#1d5a73" stroke-width="2.5"/>
+        <text x="491" y="254" text-anchor="middle" class="a-c a-p">history: 192 half-hours in</text>
+        <text x="850" y="322" text-anchor="end" class="a-c a-p">horizon: 48 out</text>
+      </g>
+      <g data-build-in>
+        <rect x="185" y="340" width="491" height="30" fill="#1d5a73"/><rect x="676" y="340" width="123" height="30" fill="#c9dde4" stroke="#1d5a73" stroke-width="2.5"/>
+        <rect x="123" y="382" width="491" height="30" fill="#1d5a73"/><rect x="614" y="382" width="123" height="30" fill="#c9dde4" stroke="#1d5a73" stroke-width="2.5"/>
+        <rect x="860" y="262" width="491" height="30" fill="#1d5a73"/><rect x="1351" y="262" width="123" height="30" fill="#c9dde4" stroke="#1d5a73" stroke-width="2.5"/>
+        <rect x="983" y="304" width="491" height="30" fill="#1d5a73"/><rect x="1474" y="304" width="123" height="30" fill="#c9dde4" stroke="#1d5a73" stroke-width="2.5"/>
+        <text x="20" y="444" class="a-c">in train a window every half day</text>
+        <text x="1700" y="370" text-anchor="end" class="a-c">here one a day</text>
+        <rect x="553" y="460" width="614" height="30" fill="none" stroke="#c43a14" stroke-width="3" stroke-dasharray="10 7"/>
+        <text x="1185" y="484" class="a-c a-v">crosses the boundary: not cut</text>
+        <path d="M 2 38 V 32 H 1326 V 38" fill="none" stroke="#c43a14" stroke-width="2.5"/>
+        <text x="0" y="22" class="a-c" style="fill:#c43a14">mean and std for scaling: from train only</text>
+      </g>
+    </svg>
+    <p class="s">The series is cut into parts by date, and windows are cut inside each part: four days of history in, the next day out, so no window reaches across a boundary. Mean and standard deviation for scaling come from train only.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s5 -->
+<section id="naive" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 01 — a forecast</p><p>goal <a href="../leerdoelen/les6.html#g6-1">6.1</a></p><p>notebook 6.1</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Seasonal naive: <span class="v">a copy of the last day</span></h2>
+    <div class="stack" style="width:1720px; height:520px">
+      <img src="../img/lesson6/naive_1.png" alt="A Sunday of demand, copied forward as the forecast of Monday 23 July 2012; the copy lies far under the true Monday, the gap shaded">
+      <img data-build-in src="../img/lesson6/naive_2.png" alt="The same day with the GRU's forecast added, close to the truth">
+    </div>
+    <p class="s">Seasonal naive copies the last day of the history as the forecast; on the validation year it misses by 430 MW on average (MAE 0.31 in scaled units). A GRU of 16 units that learns a correction on the copy misses by 300 MW (0.22).</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s6 -->
+<section id="limit" class="paper std" data-crumb="a distribution">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 02 — a distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-2">6.2</a></p><p>notebook 6.2</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">The chance that demand <span class="v">passes the capacity</span></h2>
+    <div class="stack" style="width:1720px; height:540px">
+      <img src="../img/lesson6/limit_1.png" alt="The forecast of Tuesday 10 July 2012 as one line under a capacity line of 9 600 MW">
+      <img data-build-in src="../img/lesson6/limit_2.png" alt="The same forecast with its band, and at 18:00 a bell on its side; the part of the bell above the capacity, 16 percent, is shaded">
+    </div>
+    <p class="s">A grid operator asks whether demand will pass the capacity tomorrow. One line says yes or no; a distribution gives the probability, as its share above the line.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s7 -->
+<section id="two-kinds" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 02 — a distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-3">6.3</a></p><p>slides</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Two kinds of <span class="v">uncertainty</span></h2>
+    <div class="stack" style="width:1720px; height:520px">
+      <img src="../img/lesson6/fan_1.png" alt="Forty days from the train years whose last day looked like this one, and the forty next days, which fan out">
+      <img data-build-in src="../img/lesson6/fan_2.png" alt="The fan as a band, with an extra width around it at little data">
+      <img data-build-in src="../img/lesson6/fan_3.png" alt="With more data the extra width shrinks, and at much data the band is the fan's own width">
+    </div>
+    <p class="s">Days that end alike still differ the day after: that spread is the world varying, aleatoric. The extra width a model adds because it has seen too few such days is epistemic, and only that part shrinks with more data.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s8 -->
+<section id="gaussian-head" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 02 — a distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-5">6.5</a></p><p>notebook 6.2</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">A Gaussian head predicts <span class="v">μ and σ</span></h2>
+    <svg viewBox="0 0 1720 450" style="width:1720px; height:450px; flex-shrink:0" role="img" aria-label="The history of shape B by 192 goes through the trunk to a vector of B by 16, and through the head to B by 48 by 2: a mean mu and a width sigma for every half hour. Right: one bell with mu and sigma marked and the truth as a dot; where the bell is high the loss is low. Below: the loss, log sigma plus one half times the squared miss in units of sigma.">
+      <rect x="0" y="40" width="200" height="110" fill="#c9dde4" stroke="#1d5a73" stroke-width="2.5"/>
+      <text x="100" y="90" text-anchor="middle" class="a-l">history</text>
+      <text x="100" y="128" text-anchor="middle" class="a-m">(B, 192)</text>
+      <line x1="206" y1="95" x2="250" y2="95" stroke="#5a544d" stroke-width="3" marker-end="url(#mg)"/>
+      <rect x="256" y="40" width="200" height="110" fill="#f3cdbf" stroke="#c43a14" stroke-width="2.5"/>
+      <text x="356" y="82" text-anchor="middle" class="a-l">trunk</text>
+      <text x="356" y="110" text-anchor="middle" class="a-c">(the encoder)</text>
+      <text x="356" y="136" text-anchor="middle" class="a-c">GRU, 16 units</text>
+      <line x1="462" y1="95" x2="556" y2="95" stroke="#5a544d" stroke-width="3" marker-end="url(#mg)"/>
+      <text x="509" y="176" text-anchor="middle" class="a-m">(B, 16)</text>
+      <rect x="562" y="40" width="180" height="110" fill="#f3cdbf" stroke="#c43a14" stroke-width="2.5"/>
+      <text x="652" y="90" text-anchor="middle" class="a-l">head</text>
+      <text x="652" y="128" text-anchor="middle" class="a-c">Linear</text>
+      <line x1="748" y1="95" x2="792" y2="95" stroke="#5a544d" stroke-width="3" marker-end="url(#mg)"/>
+      <rect x="798" y="40" width="300" height="110" fill="#c9dde4" stroke="#1d5a73" stroke-width="2.5"/>
+      <text x="948" y="84" text-anchor="middle" class="a-m" style="fill:#111111">(B, 48, 2)</text>
+      <foreignObject x="798" y="96" width="300" height="44"><div class="a-fo" style="font-size:26px"><span>\(\mu\) and \(\sigma\) per half hour</span></div></foreignObject>
+      <g data-build-in>
+        <path d="M 1220 330 C 1320 330, 1360 330, 1400 290 C 1440 240, 1460 90, 1490 90 C 1520 90, 1540 240, 1580 290 C 1620 330, 1660 330, 1720 330 Z" fill="#c9dde4" stroke="#1d5a73" stroke-width="3"/>
+        <line x1="1220" y1="330" x2="1720" y2="330" stroke="#5a544d" stroke-width="2"/>
+        <line x1="1490" y1="80" x2="1490" y2="330" stroke="#1d5a73" stroke-width="2.5" stroke-dasharray="8 6"/>
+        <foreignObject x="1460" y="30" width="60" height="46"><div class="a-fo" style="font-size:32px; color:#1d5a73"><span>\(\mu\)</span></div></foreignObject>
+        <line x1="1494" y1="232" x2="1556" y2="232" stroke="#1d5a73" stroke-width="2.5" marker-end="url(#mp)"/>
+        <foreignObject x="1560" y="206" width="50" height="50"><div class="a-fo" style="font-size:32px; color:#1d5a73"><span>\(\sigma\)</span></div></foreignObject>
+        <circle cx="1438" cy="330" r="13" fill="#111111"/>
+        <line x1="1438" y1="317" x2="1438" y2="190" stroke="#111111" stroke-width="2.5" stroke-dasharray="4 5"/>
+        <text x="1438" y="372" text-anchor="middle" class="a-l">the truth</text>
+        <text x="1470" y="420" text-anchor="middle" class="a-c">the bell is high at the truth: a low loss</text>
+      </g>
+      <g data-build-in>
+        <text x="0" y="236" class="a-c">the loss: −log p of the truth under the bell, the negative log-likelihood (NLL)</text>
+        <foreignObject x="0" y="252" width="1000" height="140"><div class="a-fo" style="font-size:46px; justify-content:flex-start"><span>\(\mathcal{L} = \log \sigma + \tfrac{1}{2}\left(\dfrac{y-\mu}{\sigma}\right)^{2}\)</span></div></foreignObject>
+        <text x="150" y="420" text-anchor="middle" class="a-c a-v">a wide bell pays here</text>
+        <text x="470" y="420" text-anchor="middle" class="a-c a-v">a truth far outside pays here</text>
+      </g>
+    </svg>
+    <p class="s">The head gives two numbers per half hour: the middle \(\mu\) and the width \(\sigma\) of a bell. The loss is low when the truth lies where the bell is high, and it assumes the errors are symmetric and bell-shaped.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s9 -->
+<section id="quantile-head" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 02 — a distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-5">6.5</a></p><p>notebook 6.2</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">A quantile head predicts <span class="v">q05 to q95</span></h2>
+    <div class="stack" style="width:1720px; height:520px">
+      <img src="../img/lesson6/quantile_1.png" alt="Saturday 4 August 2012: the quantile head's q05, middle and q95 around the day, and the truth along the lower edge">
+      <img data-build-in src="../img/lesson6/quantile_2.png" alt="Beside it the pinball loss of q95: a V that rises steeply when the truth lies above q95 and slowly when it lies below">
+    </div>
+    <p class="s">The head gives ten quantiles per half hour, \((B, 48, 10)\); three are drawn. Each is trained with the pinball loss, a V tilted by its level, so the band can lean to one side.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s10 -->
+<section id="crps" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 02 — a distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-4">6.4</a></p><p>notebook 6.2</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">MAE scores the middle, <span class="v">CRPS the whole distribution</span></h2>
+    <div class="stack" style="width:1720px; height:520px">
+      <img src="../img/lesson6/crps_1.png" alt="A narrow and a wide bell with the same middle, 0.3 from the truth: both have MAE 0.30">
+      <img data-build-in src="../img/lesson6/crps_2.png" alt="The CRPS of the narrow bell is 0.20, of the wide bell 0.27">
+    </div>
+    <p class="s">Two forecasts with the same middle have the same MAE. The CRPS (continuous ranked probability score) scores the whole distribution, in the unit of the MAE, and is lower for the one that is narrow around the truth.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s11 -->
+<section id="search" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 02 — a distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-10">6.10</a></p><p>notebook 6.2</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">A search on <span class="v">CRPS</span></h2>
+    <img src="../img/lesson6/search.png" alt="The CRPS on validation of the sixteen trials of the search, coloured by head and shaped by trunk, all under the dashed line of the naive distribution at 0.249; the lowest, a kernel trunk of 58 units with a quantile head, is circled at 0.119" style="width:1720px; height:520px">
+    <p class="s">Sixteen trials of trunk, size and head, each trained once and scored by its CRPS on the validation year. The best designs lie around 0.12, against 0.25 for the naive distribution, seasonal naive with a width.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s12 -->
+<section id="calibrated" class="paper std" data-crumb="is it right">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 03 — checking the distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-6">6.6</a></p><p>notebook 6.2</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Calibrated: a 90% interval <span class="v">holds the truth 90% of the time</span></h2>
+    <div class="stack" style="width:1720px; height:540px">
+      <img src="../img/lesson6/calibrated_1.png" alt="Ten intervals of 90 percent with the truth as a dot; six dots lie inside">
+      <img data-build-in src="../img/lesson6/calibrated_2.png" alt="The example as one point, 90 asked and 60 reached, under the diagonal of coverage asked against reached">
+      <img data-build-in src="../img/lesson6/calibrated_3.png" alt="Our forecast on the calibration year at five levels, a curve just under the diagonal">
+    </div>
+    <p class="s">Count how often the intervals hold the truth, and set that against what they promised. Under the diagonal the model promises more than it keeps: our best design's 90% interval, about 840 MW wide, held 85% of a year held apart.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s13 -->
+<section id="reliability" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 03 — checking the distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-6">6.6</a></p><p>notebook 6.4</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Calibration <span class="v">for a classifier</span></h2>
+    <div class="row" style="gap:80px; align-items:center">
+      <img src="../img/lesson6/reliability.png" alt="Reliability plot of the heartbeat model on the calibration patients: ten bins of p(abnormal) as dots, sized by the number of beats; between 0.1 and 0.9 the dots lie under the diagonal; of the beats given 0.85 on average, 61 percent are abnormal" style="width:900px; height:560px">
+      <div class="col" style="gap:30px">
+        <p class="m" style="color:#111111">The heartbeats of lesson 2, read as normal against abnormal: the model gives each beat a p(abnormal).</p>
+        <p class="m" style="color:#111111">Sort the beats into ten bins by that p and count the share that is abnormal: of the beats given 0.8, 80% should be. This model's bins between 0.1 and 0.9 lie under the diagonal: it promises more than it keeps.</p>
+      </div>
+    </div>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s14 -->
+<section id="calibrate" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 03 — checking the distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-11">6.11</a></p><p>notebook 6.2</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Calibrate on <span class="v">a part held apart</span></h2>
+    <div class="stack" style="width:1720px; height:560px">
+      <img src="../img/lesson6/recalibrated_1.png" alt="The four parts as a bar, not to scale: train, validation, calibration and test; the correction is fitted on calibration and checked on test">
+      <img data-build-in src="../img/lesson6/recalibrated_2.png" alt="Coverage asked against reached on the test year, before calibrating: under the diagonal">
+      <img data-build-in src="../img/lesson6/recalibrated_3.png" alt="After calibrating the curve lies closer to the diagonal">
+    </div>
+    <p class="s">After training, a correction is fitted on the calibration year and checked on the test year, which nothing was fitted on. For the forecast it shifts the middle and widens each interval: the 90% interval then held 88% of the test year instead of 81%.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s15 -->
+<section id="conformal" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 03 — checking the distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-7">6.7</a></p><p>notebook 6.3</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Conformal prediction: <span class="v">a set per item</span></h2>
+    <div class="stack" style="width:1720px; height:540px">
+      <img src="../img/lesson6/conformal_1.png" alt="Histogram of the scores, one minus the probability of the true class, of the 940 calibration textures: most near 0, a heap at 1">
+      <img data-build-in src="../img/lesson6/conformal_2.png" alt="The cut q hat at 0.927, with 90 percent of the scores left of it">
+      <img data-build-in src="../img/lesson6/conformal_3.png" alt="A new texture: its score for every class on the same axis; sprinkled, pitted and smeared lie left of the cut and form its set, the other 44 classes lie right of it">
+    </div>
+    <p class="s">A classifier now: 47 textures (lesson 1), and each calibration item is scored by \(1 - p(\text{true class})\); the cut \(\hat q\) has 90% of those scores below it. A new item's set holds every class whose score lies below \(\hat q\).</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s16 -->
+<section id="set-size" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 03 — checking the distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-7">6.7</a></p><p>notebook 6.3</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Set size <span class="v">per item</span></h2>
+    <img src="../img/lesson6/sets.png" alt="Two test textures. Cracked stone gets a set of one class, cracked at 0.92. A studded grid gets a set of five: perforated 0.36, studded 0.19, meshed 0.14, chequered 0.10, crosshatched 0.07" style="width:1720px; height:520px">
+    <p class="s">Where the model is sure the set holds one class; where it doubts, the set grows. Of the test items with a set of one class the top class is right for 0.93, with four or more for 0.28.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s17 -->
+<section id="on-average" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 03 — checking the distribution</p><p>goal <a href="../leerdoelen/les6.html#g6-7">6.7</a></p><p>notebook 6.3</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Coverage per class <span class="v">and on other data</span></h2>
+    <div class="stack" style="width:1720px; height:520px">
+      <img src="../img/lesson6/classes_1.png" alt="Coverage on test per class, the 47 classes sorted from highest to lowest, around the 90 percent line; all items together 90.3 percent">
+      <img data-build-in src="../img/lesson6/classes_2.png" alt="With a cut from the easy classes only: easy test items covered for 0.927, hard ones for 0.793">
+    </div>
+    <p class="s">With one cut from all calibration items, the 15 hardest classes are covered for 0.86, below the 0.90 asked. With the cut taken from the easy classes only, the hard classes are covered for 0.79.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s18 -->
+<section id="threshold" class="paper std" data-crumb="a decision">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 04 — a decision</p><p>goal <a href="../leerdoelen/les6.html#g6-8">6.8</a></p><p>notebook 6.4</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">The threshold <span class="v">is a choice</span></h2>
+    <div class="stack" style="width:1720px; height:540px">
+      <img src="../img/lesson6/threshold_1.png" alt="Histograms of the calibrated p(abnormal) of normal and of abnormal beats, with a threshold at 0.5; the false alarms and the missed beats are shaded; recall 0.57, precision 0.93">
+      <img data-build-in src="../img/lesson6/threshold_2.png" alt="The threshold at 0.2: fewer missed abnormal beats, more false alarms; recall 0.67, precision 0.69">
+    </div>
+    <p class="s">Above the threshold the beat gets an alarm, below it nothing is done, and 0.5 is only one choice. A lower threshold misses fewer abnormal beats and raises more false alarms.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s19 -->
+<section id="costs" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 04 — a decision</p><p>goal <a href="../leerdoelen/les6.html#g6-8">6.8</a></p><p>notebook 6.4</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Unequal costs <span class="v">move the threshold</span></h2>
+    <div class="stack" style="width:1720px; height:520px">
+      <img src="../img/lesson6/cost_1.png" alt="Total cost on the calibration beats against the threshold, with 0.5 marked at 10 450">
+      <img data-build-in src="../img/lesson6/cost_2.png" alt="The lowest cost, 10 305, lies below 0.5, on the flat stretch through the threshold of 0.33 that follows from the costs">
+    </div>
+    <div class="rule" data-build-in>alarm when \(\;p \times 10 > (1-p) \times 5\;\), that is when \(\;p > \tfrac{5}{15} = 0.33\)</div>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s20 -->
+<section id="refer" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 04 — a decision</p><p>goal <a href="../leerdoelen/les6.html#g6-9">6.9</a></p><p>notebook 6.4</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Referring is <span class="v">a third outcome</span></h2>
+    <div class="row" style="gap:40px; align-items:center">
+      <div class="stack" style="width:1180px; height:540px; overflow:hidden">
+        <img src="../img/lesson6/refer_1.png" alt="Expected cost of one beat against p: doing nothing costs 10 times p, an alarm 5 times one minus p; they cross at 0.33, below it nothing, above it an alarm" style="width:1720px">
+        <img data-build-in src="../img/lesson6/refer_2.png" alt="A referral costs 2 whatever p is; it is the cheapest between 0.2 and 0.6, which become the zone where beats are referred" style="width:1720px">
+      </div>
+      <div class="col" style="gap:30px">
+        <p class="m" style="color:#111111">For a calibrated p, doing nothing costs 10 × p on average and an alarm 5 × (1 − p).</p>
+        <p class="m" style="color:#111111">A referral costs 2 whatever the beat is, so it is cheapest between 0.2 and 0.6. On the calibration beats, referring 4.0% brings the total cost from 10 305 to 9 769.</p>
+      </div>
+    </div>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+<!-- s21 -->
+<section id="your-study" class="paper std">
+  <img class="strip" src="../img/lesson1/band_strip_paper.png" alt="pttrn logo in a Rule 30 strip">
+  <div class="kick"><p>■ 04 — a decision</p><p>goal <a href="../leerdoelen/les6.html#g6-12">6.12</a></p><p>exercises</p></div>
+  <div class="body" style="gap:20px">
+    <h2 class="t">Your study: <span class="v">two thresholds on the heartbeats</span></h2>
+    <svg viewBox="0 0 1720 520" style="width:1720px; height:520px; flex-shrink:0" role="img" aria-label="The cost table: an abnormal beat costs 10 when nothing is done, 2 when referred, 0 with an alarm; a normal beat costs 0 when nothing is done, 2 when referred, 5 with an alarm. Below it the p(abnormal) axis in three zones, nothing, refer and alarm, with thresholds at 0.2 and 0.6 for these costs. Right: the loop of the study, from the design to handing it in.">
+      <text x="230" y="40" text-anchor="middle" class="a-l">nothing</text>
+      <text x="420" y="40" text-anchor="middle" class="a-l">refer</text>
+      <text x="610" y="40" text-anchor="middle" class="a-l">alarm</text>
+      <text x="120" y="106" text-anchor="end" class="a-l">abnormal</text>
+      <text x="120" y="196" text-anchor="end" class="a-l">normal</text>
+      <rect x="140" y="60" width="180" height="80" fill="#f3cdbf" stroke="#c43a14" stroke-width="2.5"/><text x="230" y="112" text-anchor="middle" class="a-m" style="font-size:34px; fill:#c43a14">10</text>
+      <rect x="330" y="60" width="180" height="80" fill="#f4f1ec" stroke="#cfc7bb" stroke-width="2"/><text x="420" y="112" text-anchor="middle" class="a-m" style="font-size:34px">2</text>
+      <rect x="520" y="60" width="180" height="80" fill="#f4f1ec" stroke="#cfc7bb" stroke-width="2"/><text x="610" y="112" text-anchor="middle" class="a-m" style="font-size:34px">0</text>
+      <rect x="140" y="150" width="180" height="80" fill="#f4f1ec" stroke="#cfc7bb" stroke-width="2"/><text x="230" y="202" text-anchor="middle" class="a-m" style="font-size:34px">0</text>
+      <rect x="330" y="150" width="180" height="80" fill="#f4f1ec" stroke="#cfc7bb" stroke-width="2"/><text x="420" y="202" text-anchor="middle" class="a-m" style="font-size:34px">2</text>
+      <rect x="520" y="150" width="180" height="80" fill="#f3cdbf" stroke="#c43a14" stroke-width="2.5"/><text x="610" y="202" text-anchor="middle" class="a-m" style="font-size:34px; fill:#c43a14">5</text>
+      <text x="0" y="300" class="a-c">for these costs, on a calibrated p(abnormal):</text>
+      <rect x="0" y="330" width="140" height="56" fill="#009E73" fill-opacity="0.3"/>
+      <rect x="140" y="330" width="280" height="56" fill="#CC79A7" fill-opacity="0.3"/>
+      <rect x="420" y="330" width="280" height="56" fill="#E69F00" fill-opacity="0.3"/>
+      <text x="70" y="367" text-anchor="middle" class="a-c" style="fill:#111111">nothing</text>
+      <text x="280" y="367" text-anchor="middle" class="a-c" style="fill:#111111">refer</text>
+      <text x="560" y="367" text-anchor="middle" class="a-c" style="fill:#111111">alarm</text>
+      <line x1="140" y1="320" x2="140" y2="396" stroke="#c43a14" stroke-width="4"/>
+      <line x1="420" y1="320" x2="420" y2="396" stroke="#c43a14" stroke-width="4"/>
+      <text x="0" y="426" class="a-m">0</text><text x="140" y="426" text-anchor="middle" class="a-m" style="fill:#c43a14">0.2</text><text x="420" y="426" text-anchor="middle" class="a-m" style="fill:#c43a14">0.6</text><text x="700" y="426" text-anchor="end" class="a-m">1</text>
+      <g data-build-in>
+        <text x="900" y="40" class="a-l">the loop</text>
+        <g font-family="'JetBrains Mono',monospace" font-size="22">
+          <rect x="900" y="64" width="420" height="52" fill="#c9dde4" stroke="#1d5a73" stroke-width="2"/><text x="918" y="98" fill="#111111">exercises/designs.py</text><text x="1340" y="98" class="a-c">your design</text>
+          <rect x="900" y="136" width="420" height="52" fill="#c9dde4" stroke="#1d5a73" stroke-width="2"/><text x="918" y="170" fill="#111111">exercises/study.py</text><text x="1340" y="170" class="a-c">IDEA, EXPECTS, SPACE</text>
+          <rect x="900" y="208" width="420" height="52" fill="#c9dde4" stroke="#1d5a73" stroke-width="2"/><text x="918" y="242" fill="#111111">make study LESSON=6</text><text x="1340" y="242" class="a-c">train, calibrate, decide</text>
+          <rect x="900" y="280" width="420" height="52" fill="#c9dde4" stroke="#1d5a73" stroke-width="2"/><text x="918" y="314" fill="#111111">make dashboard LESSON=6</text><text x="1340" y="314" class="a-c">the class's designs and costs</text>
+          <rect x="900" y="352" width="420" height="52" fill="#c9dde4" stroke="#1d5a73" stroke-width="2"/><text x="918" y="386" fill="#111111">make share LESSON=6</text><text x="1340" y="386" class="a-c">hand it in</text>
+        </g>
+        <g stroke="#5a544d" stroke-width="2"><line x1="1110" y1="116" x2="1110" y2="132" marker-end="url(#mg)"/><line x1="1110" y1="188" x2="1110" y2="204" marker-end="url(#mg)"/><line x1="1110" y1="260" x2="1110" y2="276" marker-end="url(#mg)"/><line x1="1110" y1="332" x2="1110" y2="348" marker-end="url(#mg)"/></g>
+      </g>
+    </svg>
+    <p class="s">Train a design of your own, calibrate its p(abnormal) on the calibration patients, choose the two thresholds with the lowest total cost there, and count what the decisions cost on the test patients. On the class page you compare designs and costs.</p>
+    <p class="credit">The nine steps are in docs/your-study.md, the same in every lesson.</p>
+  </div>
+  <p class="pn n"></p>
+</section>
+
+</div></div>
+<nav id="crumbs"></nav>
+<div id="notes"><div class="count"></div><div class="text"></div></div>
+<div id="hint">← → or click to move · F full screen · N speaker notes</div>
+<script src="../assets/deck.js"></script>
 </body>
 </html>
