@@ -53,6 +53,26 @@ After a change on your laptop: commit, `git push fork HEAD`, and run the first c
 again; it fetches the newest commit. Edit the code on your laptop, not in the clone on
 Colab: that clone is gone when the session ends.
 
+## The same notebook from VS Code
+
+The [Colab extension for VS Code](https://marketplace.visualstudio.com/items?itemName=Google.colab)
+runs a notebook you open in VS Code on a Colab runtime. You keep your editor, and the
+outputs land in the notebook file on your laptop, beside the rest of your work.
+
+1. In VS Code, install the extension **Colab** (publisher Google). It asks for the
+   Jupyter extension, which you already have.
+2. Open `05_exercise.ipynb`, or your own copy of it.
+3. Select Kernel > Colab > New Colab Server, sign in with your Google account and choose
+   a GPU (T4).
+4. Run the notebook as in Part 1 or Part 2. The first code cell sees that it runs on
+   Colab: it fetches the course or your fork, mounts your Drive and points the store at
+   `MyDrive/MADS-ML/optuna`. The Setup cell prints `the runs train on cuda`.
+5. When you are done, stop the Colab server, so your GPU time is not spent idle.
+
+The notebook file lives on your laptop, but the code runs on Colab, and the runtime does
+not see your laptop's files. Your `study.py` and `designs.py` still reach Colab through
+your fork, and the runs still come back through Drive, as below.
+
 ## From Colab back to your laptop
 
 `make page` and `make share` run on your laptop: the page is served there, and handing in
