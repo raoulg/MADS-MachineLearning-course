@@ -31,6 +31,7 @@ from pathlib import Path
 
 import numpy as np
 from datasets import Dataset, concatenate_datasets, load_dataset
+from jaxtyping import Int
 from loguru import logger
 from vectormesh import VectorCache, Vectorizer
 from vectormesh.data.vectorizers import detect_device
@@ -41,20 +42,20 @@ DOC_CHARS = 24_000
 CACHE_DIR = Path(__file__).resolve().parents[2] / "artefacts"
 
 
-def with_provenance(ds, split_name: str):
+def with_provenance(split: Dataset, split_name: str) -> Dataset:
     """Stamp each row with where it came from, before anything reorders it.
 
     A cached vector is only useful to this lesson if you can get the opinion *text* back:
     the LLM half of the router is fed text, not embeddings. `source_idx` alone cannot do
     that here, because the cache draws on two LexGLUE splits, so the split travels with it.
     """
-    return ds.add_column("source_idx", list(range(len(ds)))).add_column(
-        "source_split", [split_name] * len(ds)
+    return split.add_column("source_idx", list(range(len(split)))).add_column(
+        "source_split", [split_name] * len(split)
     )
 
 
-def build(split_name: str, ds) -> VectorCache:
-    vec = Vectorizer(
+def build(split_name: str, split: Dataset) -> VectorCache:
+    encoder = Vectorizer(
         model_name=ENCODER,
         col_name="embed",
         input_col="text",
@@ -63,39 +64,46 @@ def build(split_name: str, ds) -> VectorCache:
     )
     payload = Dataset.from_dict(
         {
-            "text": [r["text"][:DOC_CHARS] for r in ds],
-            "label": [int(r["label"]) for r in ds],
-            "source_idx": [int(r["source_idx"]) for r in ds],
-            "source_split": [r["source_split"] for r in ds],
+            "text": [row["text"][:DOC_CHARS] for row in split],
+            "label": [int(row["label"]) for row in split],
+            "source_idx": [int(row["source_idx"]) for row in split],
+            "source_split": [row["source_split"] for row in split],
         }
     )
     cache = VectorCache.get_or_create(
-        CACHE_DIR, f"scotus_{split_name}", vec, payload, remove_columns=["text"]
+        CACHE_DIR, f"scotus_{split_name}", encoder, payload, remove_columns=["text"]
     )
-    y = np.asarray(cache.dataset.with_format("numpy")["label"])
+    labels: Int[np.ndarray, " opinions"] = np.asarray(
+        cache.dataset.with_format("numpy")["label"]
+    )
     logger.info(
-        f"{split_name}: {len(y)} opinions, "
-        f"per-class {np.bincount(y, minlength=13).tolist()}"
+        f"{split_name}: {len(labels)} opinions, "
+        f"per-class {np.bincount(labels, minlength=13).tolist()}"
     )
     return cache
 
 
 def main() -> None:
-    tr = load_dataset("coastalcph/lex_glue", "scotus", split="train")
-    va = load_dataset("coastalcph/lex_glue", "scotus", split="validation")
-    te = load_dataset("coastalcph/lex_glue", "scotus", split="test")
+    lexglue_train = load_dataset("coastalcph/lex_glue", "scotus", split="train")
+    lexglue_validation = load_dataset(
+        "coastalcph/lex_glue", "scotus", split="validation"
+    )
+    lexglue_test = load_dataset("coastalcph/lex_glue", "scotus", split="test")
 
     # train + validation is every labelled document LexGLUE gives you outside the test
     # split: 6400 of them. The rare classes stay rare -- Attorneys has 35 in the entire
     # dataset -- and that scarcity is what this lesson is about, not an artefact of
     # subsampling.
     full_train = concatenate_datasets(
-        [with_provenance(tr, "train"), with_provenance(va, "validation")]
+        [
+            with_provenance(lexglue_train, "train"),
+            with_provenance(lexglue_validation, "validation"),
+        ]
     ).shuffle(seed=0)
-    logger.info(f"train+validation {len(full_train)}, test {len(te)}")
+    logger.info(f"train+validation {len(full_train)}, test {len(lexglue_test)}")
 
     build("train", full_train)
-    build("test", with_provenance(te, "test"))
+    build("test", with_provenance(lexglue_test, "test"))
     logger.info(
         "built. The two folders above are what scripts/publish_cache.py wants; "
         "run it with --dry-run first to inspect the repo id and the card."

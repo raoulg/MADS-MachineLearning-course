@@ -15,9 +15,11 @@ labels would I have to collect before the thing that costs nothing to run wins?*
 import json
 import time
 from pathlib import Path
+from typing import NamedTuple, TypedDict
 
 import numpy as np
 from datasets import Dataset, load_dataset
+from jaxtyping import Float, Int
 from loguru import logger
 from vectormesh import VectorCache, Vectorizer
 from vectormesh.data.vectorizers import detect_device
@@ -35,105 +37,199 @@ SCOTUS_SIZES = [100, 400, 1600, 4800]
 LAMBDAS = [1e-2, 1e-1, 1.0, 10.0, 100.0, 1000.0]
 
 
-def embed(tag: str, texts: list[str], labels: list[int]) -> np.ndarray:
+class RidgeFit(NamedTuple):
+    """A fitted ridge probe: one weight column per class, the bias in the last row."""
+
+    weights: Float[np.ndarray, "dim_plus_bias classes"]
+    classes: Int[np.ndarray, " classes"]
+
+
+class ProbeResult(NamedTuple):
+    accuracy: float
+    ridge_penalty: float
+
+
+class CurvePoint(TypedDict):
+    n: int
+    acc: float
+    std: float
+
+
+class CurveResult(TypedDict):
+    points: list[CurvePoint]
+    n_eval: int
+    majority: float
+
+
+def embed(
+    tag: str, texts: list[str], labels: list[int]
+) -> Float[np.ndarray, "documents dim"]:
     """Encode with the course's own Vectorizer, then mean-pool chunks and L2-normalise.
 
     Normalising matters more than it looks: these embeddings have norm ~15, and an
     unnormalised ridge fit on them scores several points worse.
     """
-    vec = Vectorizer(
+    encoder = Vectorizer(
         model_name=EMBEDDER,
         col_name="embed",
         input_col="text",
         max_length=MAX_TOKENS,
         device=detect_device(),
     )
-    ds = Dataset.from_dict({"text": texts, "label": labels})
-    cache = VectorCache.get_or_create(CACHE_DIR, tag, vec, ds, remove_columns=["text"])
-    rows = cache.dataset.with_format("numpy")["embed"]
-    X = np.stack(
-        [np.asarray(r, dtype="float64").reshape(-1, DIM).mean(0) for r in rows]
+    documents = Dataset.from_dict({"text": texts, "label": labels})
+    cache = VectorCache.get_or_create(
+        CACHE_DIR, tag, encoder, documents, remove_columns=["text"]
     )
-    return X / np.linalg.norm(X, axis=1, keepdims=True)
+    chunks_per_document = cache.dataset.with_format("numpy")["embed"]
+    embeddings = np.stack(
+        [
+            np.asarray(chunks, dtype="float64").reshape(-1, DIM).mean(0)
+            for chunks in chunks_per_document
+        ]
+    )
+    return embeddings / np.linalg.norm(embeddings, axis=1, keepdims=True)
 
 
-def ridge_fit(X, y, lam):
-    A = np.c_[X, np.ones(len(X))]
-    classes = np.unique(y)
-    Y = (y[:, None] == classes[None, :]).astype(float)
-    W = np.linalg.solve(A.T @ A + lam * np.eye(A.shape[1]), A.T @ Y)
-    return W, classes
+def ridge_fit(
+    embeddings: Float[np.ndarray, "documents dim"],
+    labels: Int[np.ndarray, " documents"],
+    ridge_penalty: float,
+) -> RidgeFit:
+    with_bias = np.c_[embeddings, np.ones(len(embeddings))]
+    classes = np.unique(labels)
+    onehot_targets = (labels[:, None] == classes[None, :]).astype(float)
+    weights = np.linalg.solve(
+        with_bias.T @ with_bias + ridge_penalty * np.eye(with_bias.shape[1]),
+        with_bias.T @ onehot_targets,
+    )
+    return RidgeFit(weights, classes)
 
 
-def ridge_score(W, classes, X, y):
-    return float((classes[np.argmax(np.c_[X, np.ones(len(X))] @ W, 1)] == y).mean())
+def ridge_score(
+    fit: RidgeFit,
+    embeddings: Float[np.ndarray, "documents dim"],
+    labels: Int[np.ndarray, " documents"],
+) -> float:
+    with_bias = np.c_[embeddings, np.ones(len(embeddings))]
+    predictions = fit.classes[np.argmax(with_bias @ fit.weights, 1)]
+    return float((predictions == labels).mean())
 
 
-def probe_at(Xtr, ytr, Xte, yte, n, seed=0):
-    """Fit on `n` examples, choosing the ridge penalty on a held-out slice of the train set."""
+def probe_at(
+    train_embeddings: Float[np.ndarray, "train_documents dim"],
+    train_labels: Int[np.ndarray, " train_documents"],
+    eval_embeddings: Float[np.ndarray, "eval_documents dim"],
+    eval_labels: Int[np.ndarray, " eval_documents"],
+    n_examples: int,
+    seed: int = 0,
+) -> ProbeResult:
+    """Fit on `n_examples` examples, choosing the ridge penalty on a held-out slice of the train set."""
     rng = np.random.default_rng(seed)
-    idx = rng.permutation(len(Xtr))[:n]
-    cut = max(20, int(0.8 * n))
-    fit_i, val_i = idx[:cut], idx[cut:]
-    best, best_lam = -1.0, LAMBDAS[0]
-    for lam in LAMBDAS:
-        W, cls = ridge_fit(Xtr[fit_i], ytr[fit_i], lam)
-        s = ridge_score(W, cls, Xtr[val_i], ytr[val_i])
-        if s > best:
-            best, best_lam = s, lam
-    W, cls = ridge_fit(Xtr[idx], ytr[idx], best_lam)  # refit on all n with the winner
-    return ridge_score(W, cls, Xte, yte), best_lam
+    sample_indices = rng.permutation(len(train_embeddings))[:n_examples]
+    n_fit = max(20, int(0.8 * n_examples))
+    fit_indices, valid_indices = sample_indices[:n_fit], sample_indices[n_fit:]
+    best_valid_accuracy, best_penalty = -1.0, LAMBDAS[0]
+    for ridge_penalty in LAMBDAS:
+        fit = ridge_fit(
+            train_embeddings[fit_indices], train_labels[fit_indices], ridge_penalty
+        )
+        valid_accuracy = ridge_score(
+            fit, train_embeddings[valid_indices], train_labels[valid_indices]
+        )
+        if valid_accuracy > best_valid_accuracy:
+            best_valid_accuracy, best_penalty = valid_accuracy, ridge_penalty
+    # refit on all n_examples with the winning penalty
+    fit = ridge_fit(
+        train_embeddings[sample_indices], train_labels[sample_indices], best_penalty
+    )
+    return ProbeResult(ridge_score(fit, eval_embeddings, eval_labels), best_penalty)
 
 
-def curve(name, texts_tr, y_tr, texts_te, y_te, sizes):
-    t0 = time.time()
-    Xtr = embed(f"{name}_curve_train", texts_tr, y_tr)
-    Xte = embed(f"{name}_eval", texts_te, y_te)
-    ytr, yte = np.asarray(y_tr), np.asarray(y_te)
-    logger.info(f"[{name}] embedded {len(Xtr)} + {len(Xte)} in {time.time() - t0:.0f}s")
+def curve(
+    name: str,
+    train_texts: list[str],
+    train_labels: list[int],
+    eval_texts: list[str],
+    eval_labels: list[int],
+    sizes: list[int],
+) -> CurveResult:
+    start_time = time.time()
+    train_embeddings = embed(f"{name}_curve_train", train_texts, train_labels)
+    eval_embeddings = embed(f"{name}_eval", eval_texts, eval_labels)
+    train_label_array = np.asarray(train_labels)
+    eval_label_array = np.asarray(eval_labels)
+    logger.info(
+        f"[{name}] embedded {len(train_embeddings)} + {len(eval_embeddings)} "
+        f"in {time.time() - start_time:.0f}s"
+    )
 
-    points = []
-    for n in sizes:
-        if n > len(Xtr):
+    points: list[CurvePoint] = []
+    for n_examples in sizes:
+        if n_examples > len(train_embeddings):
             continue
-        accs = [probe_at(Xtr, ytr, Xte, yte, n, seed=s)[0] for s in (0, 1, 2)]
-        points.append({"n": n, "acc": float(np.mean(accs)), "std": float(np.std(accs))})
+        seed_accuracies = [
+            probe_at(
+                train_embeddings,
+                train_label_array,
+                eval_embeddings,
+                eval_label_array,
+                n_examples,
+                seed=seed,
+            ).accuracy
+            for seed in (0, 1, 2)
+        ]
+        points.append(
+            {
+                "n": n_examples,
+                "acc": float(np.mean(seed_accuracies)),
+                "std": float(np.std(seed_accuracies)),
+            }
+        )
         logger.info(
-            f"[{name}] n={n:5d}  probe {np.mean(accs):.4f} +- {np.std(accs):.4f}"
+            f"[{name}] n={n_examples:5d}  "
+            f"probe {np.mean(seed_accuracies):.4f} +- {np.std(seed_accuracies):.4f}"
         )
     return {
         "points": points,
-        "n_eval": len(yte),
-        "majority": float(max(np.bincount(yte) / len(yte))),
+        "n_eval": len(eval_label_array),
+        "majority": float(max(np.bincount(eval_label_array) / len(eval_label_array))),
     }
 
 
 def main() -> None:
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    results = {"embedder": EMBEDDER, "max_tokens": MAX_TOKENS}
+    results: dict[str, object] = {"embedder": EMBEDDER, "max_tokens": MAX_TOKENS}
 
-    ds = load_dataset("stanfordnlp/imdb", split="test").shuffle(seed=0)
-    n_need = N_EVAL + max(IMDB_SIZES)
-    rows = ds.select(range(n_need))
-    texts = [r["text"][:IMDB_CHARS] for r in rows]
-    labels = [int(r["label"]) for r in rows]
+    imdb = load_dataset("stanfordnlp/imdb", split="test").shuffle(seed=0)
+    imdb_rows = imdb.select(range(N_EVAL + max(IMDB_SIZES)))
+    imdb_texts = [row["text"][:IMDB_CHARS] for row in imdb_rows]
+    imdb_labels = [int(row["label"]) for row in imdb_rows]
     results["imdb"] = curve(
         "imdb",
-        texts[N_EVAL:],
-        labels[N_EVAL:],
-        texts[:N_EVAL],
-        labels[:N_EVAL],
+        imdb_texts[N_EVAL:],
+        imdb_labels[N_EVAL:],
+        imdb_texts[:N_EVAL],
+        imdb_labels[:N_EVAL],
         IMDB_SIZES,
     )
 
-    tr = load_dataset("coastalcph/lex_glue", "scotus", split="train").shuffle(seed=0)
-    te = load_dataset("coastalcph/lex_glue", "scotus", split="test").shuffle(seed=0)
-    n_tr = min(max(SCOTUS_SIZES), len(tr))
-    s_tr = [r["text"][:SCOTUS_CHARS] for r in tr.select(range(n_tr))]
-    y_tr = [int(r["label"]) for r in tr.select(range(n_tr))]
-    s_te = [r["text"][:SCOTUS_CHARS] for r in te.select(range(N_EVAL))]
-    y_te = [int(r["label"]) for r in te.select(range(N_EVAL))]
-    results["scotus"] = curve("scotus", s_tr, y_tr, s_te, y_te, SCOTUS_SIZES)
+    scotus_train = load_dataset("coastalcph/lex_glue", "scotus", split="train").shuffle(
+        seed=0
+    )
+    scotus_test = load_dataset("coastalcph/lex_glue", "scotus", split="test").shuffle(
+        seed=0
+    )
+    n_scotus_train = min(max(SCOTUS_SIZES), len(scotus_train))
+    train_rows = scotus_train.select(range(n_scotus_train))
+    eval_rows = scotus_test.select(range(N_EVAL))
+    results["scotus"] = curve(
+        "scotus",
+        [row["text"][:SCOTUS_CHARS] for row in train_rows],
+        [int(row["label"]) for row in train_rows],
+        [row["text"][:SCOTUS_CHARS] for row in eval_rows],
+        [int(row["label"]) for row in eval_rows],
+        SCOTUS_SIZES,
+    )
 
     OUT.write_text(json.dumps(results, indent=1), encoding="utf-8")
     logger.info(f"wrote {OUT}")
