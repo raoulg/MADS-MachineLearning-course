@@ -9,12 +9,17 @@ one call:
 
 The search goes to the study `lesson<N>-study-<study>`, the baseline and the winner to
 `lesson<N>-study-<study>-runs`.
+
+The objective is a metric of the confusion, which the search maximises, or a measure the
+harness takes of a trained model (`Fit.measures`) and names in its optional
+`directions`, with the way it is better: lesson 6 minimises the CRPS of its forecasts.
 """
 
 from __future__ import annotations
 
+import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import optuna
@@ -27,7 +32,14 @@ from vectormesh.design import Design
 from hpo.exercise.harness import Baseline, Data, Harness
 from hpo.measure.architecture import Architecture
 from hpo.measure.compare import Comparison
-from hpo.measure.metrics import Objective, Repeats
+from hpo.measure.metrics import (
+    OBJECTIVES,
+    Direction,
+    MetricName,
+    Repeats,
+    is_share,
+    lower_is_better,
+)
 from hpo.measure.training import Fit, repeat
 from hpo.record.ideas import Idea, study_name
 from hpo.record.runs import DesignScript, RunRecord, StudyLog
@@ -52,8 +64,9 @@ class Questions(BaseModel):
     idea: Idea
     # what you expect to happen, and why: one line, written before you run
     expects: str
-    # the metric the search maximises; every run logs them all
-    objective: Objective = "accuracy"
+    # the metric the search maximises (or, for a measure, searches the way the harness
+    # says); every run logs them all
+    objective: MetricName = "accuracy"
     # the time you give the study on this machine
     minutes: float
 
@@ -78,7 +91,8 @@ class Outcome(BaseModel):
     """What a study found, as data."""
 
     study: str
-    objective: Objective
+    objective: MetricName
+    direction: Direction = "maximize"
     budget: Budget
     best: Config
     baseline: Comparison
@@ -120,10 +134,39 @@ class Exercise:
         # space.
         testing = "-script" if self.store.testing else ""
         self.name = f"lesson{harness.lesson}-study-{questions.study}{testing}"
+        directions: Mapping[str, Direction] = getattr(harness, "directions", {})
+        # the measures the harness minimises, carried by both studies as data
+        self.minimised = sorted(m for m, d in directions.items() if d == "minimize")
+        self.direction = self.direction_of(questions.objective)
+        settings: frozenset[str] = getattr(harness, "settings", frozenset())
+        drawn = sorted(set(space.searched()) & settings)
+        if drawn:
+            raise ValueError(
+                f"SPACE draws {drawn[0]!r}, a setting of the study: give it one value "
+                f"({drawn[0]!r}: 2.0), since a study is read at the settings it fixes"
+            )
 
     @property
-    def objective(self) -> Objective:
+    def objective(self) -> MetricName:
         return self.questions.objective
+
+    def direction_of(self, objective: MetricName) -> Direction:
+        """The way `objective` is better: up for a metric of the confusion and for a
+        measure the harness does not minimise (`lower_is_better`). A `ValueError` names
+        the objectives there are."""
+        directions: Mapping[str, Direction] = getattr(self.harness, "directions", {})
+        if objective.startswith("test_"):
+            raise ValueError(
+                f"OBJECTIVE {objective!r} is counted on the test part, which is read "
+                f"once for the winner; the search chooses on {objective[5:]!r}"
+            )
+        if objective in OBJECTIVES or objective in directions:
+            lower = lower_is_better(objective, self.minimised)
+            return "minimize" if lower else "maximize"
+        raise ValueError(
+            f"OBJECTIVE {objective!r}: the study searches one of "
+            f"{[*OBJECTIVES, *directions]}"
+        )
 
     def budget(self) -> Budget:
         try:
@@ -137,9 +180,11 @@ class Exercise:
                 repeats=self.harness.repeats,
             )
         except ValueError as error:
+            measured = re.match(r"lesson(\d+)", self.like)
+            lesson = measured.group(1) if measured else self.harness.lesson
             raise ValueError(
-                f"budget: run Part 1 of lesson {self.harness.lesson}'s exercise notebook "
-                f"on this machine first; it measures what one trial costs here ({error})"
+                f"budget: run Part 1 of lesson {lesson}'s exercise notebook on this "
+                f"machine first; it measures what one trial costs here ({error})"
             ) from None
 
     def repeats(
@@ -152,12 +197,18 @@ class Exercise:
         )
 
     def baselines(self) -> dict[str, tuple[Baseline, Data, Repeats]]:
-        """The baseline of every dataset the space can draw, measured before the search."""
+        """The baseline of every dataset the space can draw, measured before the search.
+        A harness that names `settings` (keys of its trainer, such as the series a
+        forecast is made for) has the baseline run with the values the space fixes for
+        them, so the baseline and the winner are measured alike."""
         drawn = self.space.get("dataset")
         datasets = drawn.choices if isinstance(drawn, Choice) else [drawn]
+        settings: frozenset[str] = getattr(self.harness, "settings", frozenset())
+        shared = {k: v for k, v in self.space.fixed().items() if k in settings}
         out = {}
         for dataset in map(str, datasets):
             base = self.harness.baseline(dataset)
+            base = Baseline(config={**base.config, **shared}, make=base.make)
             data = self.harness.data(base.config)
             make = base.make
             out[dataset] = (
@@ -175,6 +226,10 @@ class Exercise:
         the harness, report the objective after every epoch, and return it after the
         last. A pruned trial is recorded as well, with the epochs it ran."""
 
+        # a measure is taken once training ends, so a trial on one reports no value
+        # per epoch, and no pruner can stop it early
+        per_epoch = self.objective in OBJECTIVES
+
         def run_trial(trial: optuna.Trial) -> float:
             config = self.space.draw(trial)
             data = self.harness.data(config)
@@ -186,13 +241,15 @@ class Exercise:
             def to_optuna(epoch: int, fit: Fit) -> None:
                 nonlocal seen
                 seen = fit
+                if not per_epoch:
+                    return
                 trial.report(fit.scores().get(self.objective), epoch)
                 if trial.should_prune():
                     raise optuna.TrialPruned()
 
             try:
                 seen = self.harness.fit(model, data, config, to_optuna)
-                return seen.scores().get(self.objective)
+                return seen.get(self.objective)
             finally:
                 search.record(
                     trial,
@@ -205,6 +262,7 @@ class Exercise:
                         curves=seen.curves,
                         scores=seen.confusion.scores() if seen.confusion else None,
                         confusion=seen.confusion,
+                        measures=seen.measures,
                         extra=dict(data.dims),
                     ),
                     Architecture.of(model, data.example),
@@ -235,6 +293,7 @@ class Exercise:
             self.space,
             idea,
             self.objective,
+            minimised=self.minimised,
             sampler=self.sampler,
             pruner=self.pruner,
             attrs={
@@ -289,15 +348,16 @@ class Exercise:
                 f"and make study runs the {left - ran} left"
             )
         table = pd.DataFrame([{self.objective: t.value, **t.params} for t in done])
+        lowest_first = self.direction == "minimize"
         print(
-            table.sort_values(self.objective, ascending=False)
+            table.sort_values(self.objective, ascending=lowest_first)
             .head(6)
             .to_string(index=False)
         )
 
         best = search.best()
         runs = StudyLog.runs(
-            f"{self.name}-runs", idea, self.objective,
+            f"{self.name}-runs", idea, self.objective, minimised=self.minimised,
             choices=self.harness.choices, store=self.store,
         )  # fmt: skip
         base, base_data, base_runs = baselines[str(best.get("dataset"))]
@@ -323,25 +383,31 @@ class Exercise:
             attrs={"search_space": self.space.line()},
         )
 
+        share = is_share(self.objective)
         baseline = Comparison.of(
-            f"baseline on {best.get('dataset')}", base_runs.values(self.objective)
+            f"baseline on {best.get('dataset')}",
+            base_runs.values(self.objective),
+            share=share,
         )
         winner = Comparison.of(
             "your search winner",
             win_runs.values(self.objective),
             versus=base_runs.values(self.objective),
+            share=share,
         )
+        better = "lower" if self.direction == "minimize" else "higher"
         print()
         print("winner   :", {k: v for k, v in best.items() if k != "epochs"})
-        print(f"objective: {self.objective}")
+        print(f"objective: {self.objective} ({better} is better)")
         print(baseline)
         print(winner)
-        print(f"\nthe winner against the baseline: {winner.points:+.2f} pt")
+        print(f"\nthe winner against the baseline: {winner.difference()}")
         print(f"idea     : {idea}")
         print(f"studies  : {self.name}, {self.name}-runs  (make optuna-dashboard)")
         return Outcome(
             study=self.name,
             objective=self.objective,
+            direction=self.direction,
             budget=budget,
             best=best,
             baseline=baseline,

@@ -9,14 +9,23 @@ where <student> is the student's GitHub login and <run_id> the trial's user attr
 Optuna holds it: its params with the distribution each was drawn from, its final value
 and the value after every epoch, its user attrs (role, dataset, architecture, ...), the
 user attrs of its study (the search space), small text/JSON artifacts (the architecture,
-the design script `design.py`), and where the code came from. Schema `mads-run/2`.
+the design script `design.py`), and where the code came from. Schema `mads-run/2`, or
+`mads-run/3` for a run with measures or of a study that minimises (below).
 
 A run logs every metric of `hpo.measure.metrics` in the user attrs `metrics` (the value after the
 last epoch, or the mean over the repeats) and `metrics_std` (the spread over the
 repeats), and the confusion matrix over all its repeats in `confusion`, from which a
-metric that counts can be derived later. Its study names its objective, the metric that is the trial's value, in the
-study attr `objective`. A run without `metrics` logs its value only, and a study without
-`objective` is on accuracy.
+metric that counts can be derived later. Its study names its objective, the metric
+that is the trial's value, in the study attr `objective`. A run without `metrics` logs
+its value only, and a study without `objective` is on accuracy.
+
+Schema `mads-run/3` adds measures. A lesson that measures more of a trained model than
+its confusion (lesson 6: the CRPS of its forecasts) logs those numbers as the user attr
+`measures`, a mapping of name to number, with the spread of each under `<name>_std` as
+for a scalar metric. Its study names the measures that are better lower in the study
+attr `minimised`, a list of names. The objective may be a measure; a study minimizes its
+objective when `minimised` names it, and maximizes it otherwise. A run of schema
+`mads-run/2` has neither.
 
 This module depends on pydantic and the standard library only, so the runs repository's
 CI can validate a push or a pull request without installing Optuna:
@@ -54,6 +63,8 @@ from pydantic import (
 )
 
 SCHEMA = "mads-run/2"
+# the schema of a run with measures, or of a study that minimises
+SCHEMA_MEASURES = "mads-run/3"
 MAX_FILE_BYTES = 2_000_000
 MAX_ARTIFACT_BYTES = 256_000
 # One user attr, measured as JSON: large enough for the confusion of 321 classes.
@@ -89,6 +100,8 @@ SCALAR_METRICS = ("accuracy", "macro_recall", "macro_f1")
 PER_CLASS_METRICS = ("recall", "precision", "f1")
 OBJECTIVES = SCALAR_METRICS
 DEFAULT_OBJECTIVE = "accuracy"
+# The name of a measure (the user attr `measures`), which may be a study's objective.
+MEASURE_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 # A class name as a dataset writes it, `domain/class` in a mix of datasets.
 CLASS_NAME = re.compile(r"[\w\-.,/() ]{1,128}", re.ASCII)
 CLASS_NAME_RULE = "at most 128 letters, digits, spaces and _ - . , / ( )"
@@ -275,6 +288,27 @@ def check_metrics(key: str, metrics: Any, spread: bool = False) -> None:
             number(f"{name}/{cls}", value)
 
 
+def check_measures(key: str, measures: Any, spread: bool = False) -> None:
+    """The user attr `measures`: per measure, named by `MEASURE_NAME` and none of the
+    metrics of the confusion, a finite number (with `spread`, at least 0)."""
+    if not isinstance(measures, dict):
+        raise ValueError(f"attr {key!r} is a mapping of measure to value")  # noqa: TRY004
+    for name, value in measures.items():
+        if (
+            not isinstance(name, str)
+            or not MEASURE_NAME.fullmatch(name)
+            or name in (*SCALAR_METRICS, *PER_CLASS_METRICS)
+        ):
+            raise ValueError(
+                f"attr {key!r}: {str(name)[:64]!r} is no measure; a measure is named in "
+                "lowercase letters, digits and underscores, and is no metric of the "
+                "confusion"
+            )
+        if not is_number(value) or (spread and value < 0):
+            bound = "a number at least 0" if spread else "a finite number"
+            raise ValueError(f"attr {key!r}: {name} is {bound}")
+
+
 def check_confusion(confusion: Any) -> None:
     """The user attr `confusion`: the names of the classes, and per true class the count
     of test rows predicted as each class, over every repeat of the run."""
@@ -425,6 +459,16 @@ class Distribution(BaseModel):
         return abs(steps - round(steps)) < 1e-8
 
 
+def needs_measures(run: Run) -> bool:
+    """True for a run of schema `mads-run/3`: with measures, or of a study that names
+    measures as better lower or minimises."""
+    return (
+        "measures" in run.attrs
+        or bool(run.study.minimised())
+        or run.study.direction != "maximize"
+    )
+
+
 class StudyInfo(BaseModel):
     """The study a trial belongs to: its direction and its user attrs (the search space
     of a search, the study's name, its budget, ...)."""
@@ -440,11 +484,28 @@ class StudyInfo(BaseModel):
         check_json_size("study attr", v)
         check_idea(v)
         objective = v.get("objective", DEFAULT_OBJECTIVE)
-        if objective not in OBJECTIVES:
+        if objective not in OBJECTIVES and not (
+            isinstance(objective, str) and MEASURE_NAME.fullmatch(objective)
+        ):
             raise ValueError(
-                f"study attr 'objective': {str(objective)[:40]!r} is not one of {OBJECTIVES}"
+                f"study attr 'objective': {str(objective)[:40]!r} is not one of "
+                f"{OBJECTIVES}, nor the name of a measure"
             )
+        minimised = v.get("minimised", [])
+        if not isinstance(minimised, list):
+            raise ValueError("study attr 'minimised' is a list of measure names")  # noqa: TRY004
+        check_measures("minimised", dict.fromkeys(map(str, minimised), 0.0))
+        if not all(isinstance(m, str) for m in minimised):
+            raise ValueError("study attr 'minimised' is a list of measure names")
         return v
+
+    def minimised(self) -> list[str]:
+        """The measures this study names as better lower (the study attr `minimised`)."""
+        return list(self.attrs.get("minimised", []))
+
+    def lower_is_better(self, metric: str) -> bool:
+        """True when a lower `metric` is the better one: a measure `minimised` names."""
+        return metric in self.minimised()
 
 
 class Run(BaseModel):
@@ -509,6 +570,8 @@ class Run(BaseModel):
             check_metrics("metrics_std", v["metrics_std"], spread=True)
         if "confusion" in v:
             check_confusion(v["confusion"])
+        if "measures" in v:
+            check_measures("measures", v["measures"])
         for ref in builds_on(v):
             if not SUBMISSION_REF.fullmatch(ref):
                 raise ValueError(
@@ -530,10 +593,24 @@ class Run(BaseModel):
                 raise ValueError(
                     f"param {key!r} is not a value of the distribution it names"
                 )
-        if HANDED_OUT.fullmatch(self.experiment) and self.study.direction != "maximize":
-            raise ValueError("a handed-out study maximizes")
         objective = self.study.attrs.get("objective", DEFAULT_OBJECTIVE)
-        logged = self.attrs.get("metrics", {}).get(objective)
+        way = "minimize" if self.study.lower_is_better(objective) else "maximize"
+        if self.study.direction != way:
+            raise ValueError(
+                f"a study on {objective} is to {way} it (the study attr 'minimised' "
+                f"names the measures that are better lower), not to {self.study.direction} it"
+            )
+        measures = self.attrs.get("measures", {})
+        if (
+            objective not in OBJECTIVES
+            and self.status == "COMPLETE"
+            and objective not in measures
+        ):
+            raise ValueError(
+                f"study attr 'objective': {objective!r} is not one of {OBJECTIVES}, nor "
+                "a measure this run logs in the attr 'measures'"
+            )
+        logged = self.attrs.get("metrics", {}).get(objective, measures.get(objective))
         if (
             self.status == "COMPLETE"
             and self.value is not None
@@ -583,7 +660,7 @@ class Code(BaseModel):
 
 class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
-    schema_: Literal["mads-run/2"] = Field(alias="schema")
+    schema_: Literal["mads-run/2", "mads-run/3"] = Field(alias="schema")
     lesson: int = Field(ge=1, le=8)
     student: str
     submitted_at: datetime
@@ -596,6 +673,15 @@ class Submission(BaseModel):
         if not LOGIN.fullmatch(v):
             raise ValueError("student must be a GitHub login")
         return v
+
+    @model_validator(mode="after")
+    def _schema(self) -> Submission:
+        if self.schema_ == SCHEMA and needs_measures(self.run):
+            raise ValueError(
+                f"a run with measures, or of a study that minimises, is schema "
+                f"{SCHEMA_MEASURES!r}"
+            )
+        return self
 
     @model_validator(mode="after")
     def _not_on_itself(self) -> Submission:
@@ -626,10 +712,18 @@ class Submission(BaseModel):
         """The metric that is this run's value: its study's objective."""
         return self.run.study.attrs.get("objective", DEFAULT_OBJECTIVE)
 
+    def minimised(self) -> list[str]:
+        """The measures this run's study names as better lower."""
+        return self.run.study.minimised()
+
     def metric(self, name: str) -> float | None:
-        """One metric of this run: a scalar (`macro_recall`) or one class of a metric per
-        class (`recall/F`). Read from the attr `metrics`; for a run without it, the
-        value stands for its objective. None when the run does not log it."""
+        """One metric of this run: a scalar (`macro_recall`), one class of a metric per
+        class (`recall/F`), or a measure (`total_cost`). Read from the attrs `metrics`
+        and `measures`; for a run without them, the value stands for its objective.
+        None when the run does not log it."""
+        measures = self.run.attrs.get("measures")
+        if isinstance(measures, dict) and name in measures:
+            return lookup(measures, name)
         logged = self.run.attrs.get("metrics")
         if isinstance(logged, dict):
             return lookup(logged, name)
@@ -639,9 +733,12 @@ class Submission(BaseModel):
 
     def spread(self, name: str) -> float | None:
         """The spread over the repeats of one metric, as `metric` names it; None for a
-        run that was not repeated or does not log it."""
+        run that was not repeated or does not log it. A measure's spread is the attr
+        `<measure>_std`, as a scalar's is in a run without `metrics_std`."""
         logged = self.run.attrs.get("metrics_std")
-        if isinstance(logged, dict):
+        measures = self.run.attrs.get("measures")
+        measured = isinstance(measures, dict) and name in measures
+        if isinstance(logged, dict) and not measured:
             return lookup(logged, name)
         found = self.run.attrs.get(f"{name}_std")
         if "/" in name or not isinstance(found, int | float) or not is_number(found):
@@ -651,13 +748,17 @@ class Submission(BaseModel):
     def metric_names(self) -> list[str]:
         """Every metric this run logs, as `metric` names them."""
         logged = self.run.attrs.get("metrics")
+        measures = self.run.attrs.get("measures")
+        measured = list(measures) if isinstance(measures, dict) else []
         if not isinstance(logged, dict):
+            if measured:
+                return measured
             return [self.objective()] if self.run.value is not None else []
         names = [m for m in SCALAR_METRICS if m in logged]
         for m in PER_CLASS_METRICS:
             if isinstance(logged.get(m), dict):
                 names += [f"{m}/{cls}" for cls in logged[m]]
-        return names
+        return names + measured
 
     def ref(self) -> str:
         """The submission_ref: where the file sits, without `.json`."""

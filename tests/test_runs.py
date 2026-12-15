@@ -414,7 +414,161 @@ def test_a_study_refuses_another_objective(store):
 
 def test_an_objective_that_is_no_metric_is_refused(store):
     with pytest.raises(ValueError, match="objective must be one of"):
-        StudyLog.runs("lesson2-study-x-runs", objective="loss", store=store)  # ty: ignore[invalid-argument-type]
+        StudyLog.runs("lesson2-study-x-runs", objective="Total Cost", store=store)
+
+
+def test_a_metric_of_the_confusion_is_never_named_as_minimised(store):
+    with pytest.raises(ValueError, match="measure 'accuracy'"):
+        StudyLog.runs(
+            "lesson6-study-x-runs", objective="accuracy", minimised=["accuracy"],
+            store=store,
+        )  # fmt: skip
+
+
+def test_a_study_on_a_metric_of_the_confusion_maximises_beside_minimised_measures(
+    store,
+):
+    log = StudyLog.runs(
+        "lesson6-study-x-runs", objective="macro_recall", minimised=["total_cost"],
+        store=store,
+    )  # fmt: skip
+    assert log.direction == "maximize"
+    assert log.study.user_attrs["minimised"] == ["total_cost"]
+
+
+def test_a_study_of_a_lesson_that_minimises_nothing_carries_no_minimised(store):
+    log = StudyLog.runs("lesson2-study-x-runs", objective="macro_recall", store=store)
+    assert "minimised" not in log.study.user_attrs
+
+
+def with_cost(*costs: float) -> Repeats:
+    return Repeats(
+        runs=[confusion(9, 2) for _ in costs],
+        seconds=1,
+        measures=[{"total_cost": c, "referred": 0.1} for c in costs],
+    )
+
+
+def test_a_study_minimises_a_measure_and_its_runs_log_the_measures(store):
+    log = StudyLog.runs(
+        "lesson6-study-sam-cost-runs", objective="total_cost", minimised=["total_cost"],
+        store=store,
+    )  # fmt: skip
+    log.log("winner", "final", with_cost(300.0, 500.0))
+    trial = only_trial(log)
+    assert log.direction == "minimize"
+    assert log.study.direction == optuna.study.StudyDirection.MINIMIZE
+    assert trial.value == pytest.approx(400.0)
+    assert trial.user_attrs["measures"] == {"total_cost": 400.0, "referred": 0.1}
+    # the spread of a measure is logged as every scalar's is, under `<name>_std`
+    assert "measures_std" not in trial.user_attrs
+    assert trial.user_attrs["total_cost_std"] == pytest.approx(100.0)
+    assert trial.user_attrs["metrics"]["accuracy"] == pytest.approx(0.55)
+
+
+def test_a_search_on_a_measure_takes_the_lowest_as_its_best(store):
+    log = StudyLog.search(
+        "lesson6-study-sam-cost", SPACE, objective="total_cost",
+        minimised=["total_cost"], store=store,
+    )  # fmt: skip
+    values = iter([5.0, 2.0, 9.0])
+
+    def run(trial: optuna.Trial) -> float:
+        config = SPACE.draw(trial)
+        trial.set_user_attr("config", config)
+        return next(values)
+
+    log.optimize(run, 3)
+    assert log.study.best_value == 2.0
+    assert log.best() == log.study.trials[1].user_attrs["config"]
+
+
+def test_a_study_refuses_another_direction(store):
+    log = StudyLog.runs(
+        "lesson6-study-sam-cost-runs", objective="total_cost", minimised=["total_cost"],
+        store=store,
+    )  # fmt: skip
+    log.log("winner", "final", with_cost(300.0))
+    with pytest.raises(ValueError, match="to minimize its objective, not to maximize"):
+        StudyLog.runs(
+            "lesson6-study-sam-cost-runs", objective="total_cost", store=store
+        )
+
+
+def test_an_empty_study_takes_another_direction(store):
+    StudyLog.runs("lesson6-study-sam-cost-runs", objective="total_cost", store=store)
+    again = StudyLog.runs(
+        "lesson6-study-sam-cost-runs", objective="total_cost", minimised=["total_cost"],
+        store=store,
+    )  # fmt: skip
+    assert again.direction == "minimize"
+
+
+def test_a_measure_named_like_a_metric_of_the_confusion_is_refused():
+    with pytest.raises(ValueError, match="measure 'accuracy'"):
+        Repeats(runs=[confusion(9, 2)], seconds=1, measures=[{"accuracy": 0.5}])
+
+
+def test_a_study_on_a_measure_passes_the_check(store, tmp_path):
+    import submit_runs  # ty: ignore[import-not-found]
+    from run_submission import check  # ty: ignore[import-not-found]
+
+    log = StudyLog.runs(
+        "lesson6-study-sam-cost-runs",
+        Idea.of("does a referral pay", author="sam"),
+        objective="total_cost",
+        minimised=["total_cost", "referred"],
+        store=store,
+    )
+    log.log("winner", "final", with_cost(300.0, 500.0))
+    found_in = submit_runs.Store(store.db)
+    (found,) = submit_runs.select_runs(found_in, 6, None, None)
+    code = {"commit": None, "dirty": None, "remote": None}
+    sub = submit_runs.to_submission(found_in, found, 6, "sam", code, datetime.now(UTC))
+    assert sub.objective() == "total_cost"
+    assert sub.run.study.direction == "minimize"
+    assert sub.minimised() == ["referred", "total_cost"]
+    assert sub.schema_ == "mads-run/3"
+    assert sub.metric("total_cost") == pytest.approx(400.0)
+    assert sub.spread("total_cost") == pytest.approx(100.0)
+    assert sub.metric("macro_recall") is not None
+    assert "total_cost" in sub.metric_names()
+    out = tmp_path / "class"
+    (out / sub.relpath()).parent.mkdir(parents=True)
+    (out / sub.relpath()).write_text(sub.dump(), encoding="utf-8")
+    assert check(out, [sub.relpath()], "sam", set()) == []
+
+
+def test_a_run_measured_without_a_confusion_logs_its_measures_and_passes_the_check(
+    store, tmp_path
+):
+    import submit_runs  # ty: ignore[import-not-found]
+    from run_submission import check  # ty: ignore[import-not-found]
+
+    # a forecast has no classes: its repeats are measures only
+    forecast = Repeats(runs=[], seconds=1, measures=[{"crps": 0.12}, {"crps": 0.14}])
+    assert len(forecast) == 2 and forecast.logged() == ["crps"]
+    with pytest.raises(ValueError, match="at least one repeat"):
+        Repeats(runs=[], seconds=1)
+    log = StudyLog.runs(
+        "lesson6-study-sam-crps-runs", Idea.of("do kernels lower the crps", author="sam"),
+        objective="crps", minimised=["crps"], store=store,
+    )  # fmt: skip
+    log.log("winner", "final", forecast)
+    trial = only_trial(log)
+    assert trial.value == pytest.approx(0.13)
+    assert trial.user_attrs["measures"] == {"crps": 0.13}
+    assert trial.user_attrs["crps_std"] == pytest.approx(0.01)
+    assert "metrics" not in trial.user_attrs and "confusion" not in trial.user_attrs
+    found_in = submit_runs.Store(store.db)
+    (found,) = submit_runs.select_runs(found_in, 6, None, None)
+    code = {"commit": None, "dirty": None, "remote": None}
+    sub = submit_runs.to_submission(found_in, found, 6, "sam", code, datetime.now(UTC))
+    assert sub.schema_ == "mads-run/3" and sub.metric("crps") == pytest.approx(0.13)
+    out = tmp_path / "class"
+    (out / sub.relpath()).parent.mkdir(parents=True)
+    (out / sub.relpath()).write_text(sub.dump(), encoding="utf-8")
+    assert check(out, [sub.relpath()], "sam", set()) == []
 
 
 def test_a_run_that_does_not_log_the_objective_is_refused(store):
@@ -443,6 +597,7 @@ def test_a_study_on_macro_recall_passes_the_check(store, tmp_path):
     code = {"commit": None, "dirty": None, "remote": None}
     sub = submit_runs.to_submission(found_in, found, 2, "sam", code, datetime.now(UTC))
     assert sub.objective() == "macro_recall"
+    assert sub.schema_ == "mads-run/2"  # no measures: the schema of every lesson before
     assert sub.metric("macro_recall") == pytest.approx(0.6)
     assert sub.metric("recall/F") == pytest.approx(0.3)
     assert sub.spread("recall/F") == pytest.approx(0.1)

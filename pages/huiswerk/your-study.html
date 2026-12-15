@@ -433,9 +433,46 @@ svg marker.g path{fill:var(--course-green)}
     </ol></dd>
   </dl>
 </section>
-<section class="lesson soon" id="lesson-6">
+<section class="lesson" id="lesson-6">
   <h3><span>6</span>Uncertainty</h3>
-  <p>What this lesson brings to the loop, its data, its baseline and what you bring to the next lesson, is not published yet. The loop above stays the same.</p>
+  <div class="research">
+    <h4>Your research</h4>
+    <p>To lesson 7 you bring your page, built in step <a href="#step-7">7 Explain</a>: Raoul walks past and has three minutes per person. Lesson 6 has no exercise notebook of its own: your study continues the search of section 6.2.6 of <a href="https://github.com/raoulg/MADS-MachineLearning-course/blob/master/notebooks/6_uncertainty/02_probabilistic.ipynb"><code>02_probabilistic.ipynb</code></a>, and the first <code>make study LESSON=6</code> on your machine trains one handed-out design to measure what a trial costs there. Publishing your runs in step <a href="#step-8">8 Share</a> is not graded, but it gets you feedback: lesson 7 opens on the class's runs. How your research counts stands under <a href="#how-it-counts">How it counts</a>. Copy a prompt into your coding assistant:</p>
+    <div class="prompt">
+      <div class="prompt-head"><span>Start my study</span><button type="button">Copy</button></div>
+      <pre>I am starting my study of lesson 6 of the MADS Machine Learning course. Read docs/your-study.md in the course repository (outside the repository: https://raw.githubusercontent.com/raoulg/MADS-MachineLearning-course/master/docs/your-study.md) and walk the loop with me from the step I am at. Help me get to running experiments, and read the results with me after every run.</pre>
+    </div>
+    <div class="prompt">
+      <div class="prompt-head"><span>Build my page and interview me</span><button type="button">Copy</button></div>
+      <pre>My study of lesson 6 has runs. Follow step 7, Explain, of docs/your-study.md (outside the repository: https://raw.githubusercontent.com/raoulg/MADS-MachineLearning-course/master/docs/your-study.md): build my page with make page LESSON=6, then talk it through with me, one question at a time. Write my answers into exercises/page.toml in my own words.</pre>
+    </div>
+    <div class="prompt">
+      <div class="prompt-head"><span>Submit my runs</span><button type="button">Copy</button></div>
+      <pre>I want to hand in my runs of lesson 6. Follow docs/submit-runs.md (outside the repository: https://raw.githubusercontent.com/raoulg/MADS-MachineLearning-course/master/docs/submit-runs.md). Show me the list of runs first, and hand them in once I have said it is the list I mean.</pre>
+    </div>
+  </div>
+  <dl>
+    <dt>folder</dt><dd><code>notebooks/6_uncertainty/exercises/</code></dd>
+    <dt>notebook</dt><dd><code>02_probabilistic.ipynb</code>: the two heads, the CRPS, the search on CRPS (6.2.6) and the correction on the calibration year (6.2.8)</dd>
+    <dt>data</dt><dd>The half-hourly electricity demand of one Australian state, cut in calendar time: the train years, then a validation year, a calibration year and a test year. A window is four days of history and the next day. Each part has one job: the model learns on train, the search chooses on validation, the correction is fitted on the calibration year, and test is only reported.</dd>
+    <dt>design</dt><dd><code>Forecast</code> in <code>designs.py</code>: the seasonal naive day (tomorrow is today) plus a correction it learns, from the option <code>@option("kernels")</code> (two kernels over the history), a linear trunk of <code>hidden</code> units, <code>depth</code> hidden layers and a head: <code>head="gaussian"</code> (a mean and a standard deviation per half hour) or <code>head="quantile"</code> (ten quantiles, 0.05 to 0.95).</dd>
+    <dt>baseline</dt><dd>The naive distribution of 6.2.5: a bell around the copied day, with the spread of the naive errors on train per half hour ahead. It trains nothing. <code>study.py</code> measures it before the search, on the same series.</dd>
+    <dt>space</dt><dd>The head, <code>hidden</code>, <code>kernels</code>, <code>kernel_size</code>, <code>depth</code> and <code>dropout</code>. <code>series</code> (the state, <code>T1</code> to <code>T5</code>) and <code>epochs</code> (the most epochs a run trains) are settings of your study: one fixed value each in the space, never searched.</dd>
+    <dt>objective</dt><dd><code>crps</code>, the CRPS of the forecast on the validation year; the search looks for the <strong>lowest</strong>. The class page reads it too: it is in scaled units, so it reads alike across series, and runs on two series are never pooled.</dd>
+    <dt>metrics</dt><dd>On the validation year: <code>crps</code>, <code>mae</code> (the error of the middle), <code>coverage_90</code> (the share of truths inside the 90% interval) and <code>width_90_mw</code> (its mean width in MW of your series). On the test year the same with the prefix <code>test_</code>, and after the correction from the calibration year <code>test_crps_corrected</code>, <code>test_coverage_90_corrected</code> and <code>test_width_90_mw_corrected</code>.</dd>
+    <dt>harness</dt><dd>What lesson 6 gives the study: the four parts of a series, the training of 6.2 with the loss of the head and early stopping on the validation loss, the correction on the calibration year, the naive baseline and the params a run logs. <code>study.py</code> runs <code>hpo.exercise.Exercise</code>.</dd>
+    <dt>goals</dt><dd><ol>
+      <li>Design <a href="../leerdoelen/les6.html#g6-5">6.5</a><a href="../leerdoelen/les6.html#g6-10">6.10</a></li>
+      <li>Build <a href="../leerdoelen/les6.html#g6-5">6.5</a></li>
+      <li>Baseline <a href="../leerdoelen/les6.html#g6-4">6.4</a></li>
+      <li>Budget and space <a href="../leerdoelen/les3.html#g3-8">3.8</a><a href="../leerdoelen/les6.html#g6-10">6.10</a></li>
+      <li>Search <a href="../leerdoelen/les6.html#g6-10">6.10</a></li>
+      <li>Read <a href="../leerdoelen/les6.html#g6-4">6.4</a><a href="../leerdoelen/les6.html#g6-6">6.6</a><a href="../leerdoelen/les6.html#g6-11">6.11</a></li>
+      <li>Explain <a href="../leerdoelen/les6.html#g6-10">6.10</a></li>
+      <li>Share <a href="../leerdoelen/les6.html#g6-10">6.10</a></li>
+      <li>Build on <a href="../leerdoelen/les6.html#g6-10">6.10</a></li>
+    </ol></dd>
+  </dl>
 </section>
 <section class="lesson soon" id="lesson-7">
   <h3><span>7</span>Generalists and memory</h3>

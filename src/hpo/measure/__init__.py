@@ -7,6 +7,7 @@ from hpo.measure.compare import Comparison
 from hpo.measure.metrics import (
     OBJECTIVES,
     Confusion,
+    Direction,
     MetricName,
     Objective,
     Repeats,
@@ -14,6 +15,8 @@ from hpo.measure.metrics import (
     Scalars,
     Scorer,
     Scores,
+    is_share,
+    lower_is_better,
 )
 from hpo.measure.training import Curves, Fit, OnEpoch, Training, best_device, repeat
 
@@ -23,6 +26,7 @@ __all__ = [
     "Comparison",
     "Confusion",
     "Curves",
+    "Direction",
     "Fit",
     "Layer",
     "MetricName",
@@ -35,5 +39,7 @@ __all__ = [
     "Scores",
     "Training",
     "best_device",
+    "is_share",
+    "lower_is_better",
     "repeat",
 ]

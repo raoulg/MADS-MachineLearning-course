@@ -79,19 +79,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from class_analysis import (
     TRAIN_ROWS,
+    best_of,
     chip_value,
     column,
     flops_text,
     idea_depths,
+    minimised_of,
     number,
     page_metric,
     plural,
     read_class,
     runs_frame,
+    scale_of,
     signed,
     standard_error,
     study_of,
     train_flops,
+    unit_of,
+    upward,
 )
 from run_submission import (
     COURSE,
@@ -102,6 +107,7 @@ from run_submission import (
     is_number,
 )
 
+from hpo.measure.metrics import lower_is_better
 from hpo.record import Store
 
 COURSE_ROOT = Path(__file__).resolve().parents[1]
@@ -508,17 +514,18 @@ def parse_space(line: str | None) -> list[Axis]:
     return out
 
 
-def difference(a: pd.Series, b: pd.Series) -> tuple[float, float]:
-    """`a` against `b` in points, and the standard error of that difference in points
-    from the spread of their repeats; NaN for the error when one side has no spread."""
+def difference(a: pd.Series, b: pd.Series, scale: float = 100.0) -> tuple[float, float]:
+    """`a` against `b` times `scale` (in points for a share, `scale_of`), and the
+    standard error of that difference from the spread of their repeats; NaN for the
+    error when one side has no spread."""
     se = standard_error((a["std"], a["n"]), (b["std"], b["n"]))
-    return 100 * (a.score - b.score), 100 * se
+    return scale * (a.score - b.score), scale * se
 
 
 @dataclass
 class Study:
     """A study of the page: its search (`trials`) and its runs (`base`, `final`), all
-    read on its own objective."""
+    read on its own objective, which is better lower where `lower` says so."""
 
     key: str
     label: str
@@ -538,6 +545,17 @@ class Study:
     slug: str = ""
     short: str = ""
     auto: str = ""  # the short name the page gives it, before a title of the student's
+    # a lower objective is the better one (`lower_is_better`)
+    lower: bool = False
+
+    @property
+    def scale(self) -> float:
+        """100 for an objective read in points, 1 for a measure (`scale_of`)."""
+        return scale_of(self.objective)
+
+    @property
+    def unit(self) -> str:
+        return unit_of(self.objective)
 
     @property
     def trials(self) -> pd.DataFrame:
@@ -553,7 +571,7 @@ class Study:
             sel = sel[sel.dataset == dataset]
         sel = sel.sort_values("start").reset_index(drop=True)
         done = sel[(sel.status == "COMPLETE") & sel.score.notna()]
-        best = done.score.idxmax() if len(done) else None
+        best = best_of(done.score, self.lower) if len(done) else None
         return sel.assign(winner=sel.index == best)
 
     def datasets(self) -> list[str]:
@@ -616,7 +634,7 @@ class Study:
         """The winner against its own baseline (`difference`); NaN without both."""
         if self.base is None or self.final is None:
             return math.nan, math.nan
-        return difference(self.final, self.base)
+        return difference(self.final, self.base, self.scale)
 
     def params(self) -> dict[str, object]:
         """The winner's config: the final's params, else those of the best trial on the
@@ -690,6 +708,7 @@ def studies_of(subs: Sequence[Submission]) -> list[Study]:
                 space=str(attrs["search_space"]) if attrs.get("search_space") else None,
                 axes=str(axes).split(",") if isinstance(axes, str) and axes else [],
                 start=float(pd.to_numeric(df.start, errors="coerce").min()),
+                lower=lower_is_better(objective, minimised_of(df)),
             )
         )
     named = {s.idea_name: s.parents for s in out if s.idea_name}
@@ -855,13 +874,13 @@ def spread_text(score: float, std: object, n: object) -> str:
     return out
 
 
-def gain_words(points: float, se: float) -> str:
-    """The gain in points, ± the standard error of the difference where both sides were
-    run more than once: how far the winner moved from its own baseline. One run is a
-    result too, shown without a spread."""
+def gain_words(points: float, se: float, unit: str = " pt") -> str:
+    """The gain in points (in its own units for a measure, `unit`), ± the standard error
+    of the difference where both sides were run more than once: how far the winner
+    moved from its own baseline. One run is a result too, shown without a spread."""
     if math.isnan(points):
         return "no winner against a baseline yet"
-    return f"{pm(points, se)} against its baseline"
+    return f"{pm(points, se, unit)} against its baseline"
 
 
 def fig_results(study: Study) -> str:
@@ -907,7 +926,7 @@ def fig_results(study: Study) -> str:
     body.append(text(left, y + 14, tick(low), "s m"))
     body.append(text(right, y + 14, tick(high), "s m", "end"))
     body.append(text((left + right) / 2, y + 14, study.objective, "s m", "middle"))
-    gain = gain_words(*study.gain())
+    gain = gain_words(*study.gain(), study.unit)
     lines = "".join(
         f"<li><b>{n}</b> {html.escape(spread_text(r.score, r['std'], r['n']))}</li>"
         for n, r in rows
@@ -1182,12 +1201,14 @@ def fig_flops(
     b: pd.Series | None,
     dataset: str | None,
     by: str = "flops",
+    lower: bool = False,
 ) -> str:
     """The objective of every finished trial of `done` (one dataset's) against the
     parameters of its head (`by="params"`) or the FLOPs of training it
     (`class_analysis.train_flops`), on a log axis, the winner filled and the baseline
     `b` as its score ± one standard deviation: where the dots stop rising as the head
-    grows, more head buys no more score."""
+    grows, more head buys no more score. With `lower` (a lower objective is better) the
+    score axis runs downwards, so a better trial stands higher there too."""
     head = f"<p class='ds'>on {html.escape(dataset)}</p>" if dataset else ""
     if done.empty:
         return head + missing("No finished trial yet.")
@@ -1205,11 +1226,12 @@ def fig_flops(
     axis_name, counts = SCALES[by]
     ticks, words = decade_ticks(t.flops)
     low, high = ticks[0], ticks[-1]
-    ys = list(t.score)
+    up = upward(lower)  # a score times `up` is higher the better
+    ys = list(up * t.score)
     if b is not None:
         s = 0.0 if math.isnan(number(b["std"])) else float(b["std"])
-        ys += [b.score - s, b.score + s]
-    q10, q90 = np.quantile(t.score, [0.1, 0.9])
+        ys += [up * b.score - s, up * b.score + s]
+    q10, q90 = np.quantile(up * t.score, [0.1, 0.9])
     floor = q10 - (q90 - q10)  # below it a dot is drawn on the floor, as a triangle
     ylow, yhigh = max(min(ys), floor), max(ys)
     pad = (yhigh - ylow) * 0.06 or 0.01
@@ -1225,8 +1247,8 @@ def fig_flops(
     body = [
         f"<line x1='{left}' x2='{right}' y1='{bottom}' y2='{bottom}' class='track'/>",
         f"<line x1='{left}' x2='{left}' y1='{top}' y2='{bottom}' class='track'/>",
-        text(left - 4, top + 8, tick(yhigh), "s m", "end"),
-        text(left - 4, bottom, tick(ylow), "s m", "end"),
+        text(left - 4, top + 8, tick(up * yhigh), "s m", "end"),
+        text(left - 4, bottom, tick(up * ylow), "s m", "end"),
         text((left + right) / 2, bottom + 28, axis_name, "s", "middle"),
     ]  # fmt: skip
     for v, w in zip(ticks, words, strict=True):
@@ -1234,10 +1256,10 @@ def fig_flops(
     if b is not None:
         s = 0.0 if math.isnan(number(b["std"])) else float(b["std"])
         body.append(
-            f"<rect x='{left}' y='{ay(b.score + s):.1f}' width='{right - left}' "
-            f"height='{max(ay(b.score - s) - ay(b.score + s), 1):.1f}' class='band'/>"
-            f"<line x1='{left}' x2='{right}' y1='{ay(b.score):.1f}' "
-            f"y2='{ay(b.score):.1f}' class='baseline'/>"
+            f"<rect x='{left}' y='{ay(up * b.score + s):.1f}' width='{right - left}' "
+            f"height='{max(ay(up * b.score - s) - ay(up * b.score + s), 1):.1f}' class='band'/>"
+            f"<line x1='{left}' x2='{right}' y1='{ay(up * b.score):.1f}' "
+            f"y2='{ay(up * b.score):.1f}' class='baseline'/>"
         )
     below = 0
     enc = done.p_encoder.dropna() if "p_encoder" in done else pd.Series(dtype=object)
@@ -1256,7 +1278,7 @@ def fig_flops(
             f"{'FLOPs' if by == 'flops' else 'params'} · {r.score:.3f}</title>"
         )
         x = ax(r.flops)
-        if r.score < ylow:
+        if up * r.score < ylow:
             below += 1
             body.append(
                 f"<path d='M{x - 4:.1f},{bottom - 7} L{x + 4:.1f},{bottom - 7} "
@@ -1269,7 +1291,7 @@ def fig_flops(
             else ""
         )
         body.append(
-            f"<circle cx='{x:.1f}' cy='{ay(float(r.score)):.1f}' "
+            f"<circle cx='{x:.1f}' cy='{ay(up * float(r.score)):.1f}' "
             f"r='{5 if r.winner else 3.2}' class='{'win' if r.winner else 'dot'}'{paint}>"
             f"{hint}</circle>"
         )
@@ -1288,12 +1310,12 @@ def fig_flops(
     )
     return (
         head
-        + f"<p class='ylab'>{html.escape(objective)}</p>"
+        + f"<p class='ylab'>{html.escape(objective)}{' (lower stands higher)' if lower else ''}</p>"
         + svg(width, height, "".join(body), f"{objective} against {axis_name}")
         + key
         + f"<p class='foot'>one dot per finished trial, the best ringed · {counts} · "
         "dotted with its band: the baseline ± one standard deviation"
-        + (f" · ▼ on the floor: {plural(below, 'trial')} far below the others" if below else "")
+        + (f" · ▼ on the floor: {plural(below, 'trial')} far {'above' if lower else 'below'} the others" if below else "")
         + (f" · {plural(left_out, 'trial')} without known FLOPs left out" if left_out else "")
         + "</p>"
     )  # fmt: skip
@@ -1436,6 +1458,14 @@ def metrics_table(study: Study) -> str:
                 f"<tr><th>{html.escape(name)}{mark}</th><td>{v:.4f}</td>"
                 f"<td>{'' if not isinstance(s, int | float) else f'± {s:.4f}'}</td></tr>"
             )
+    measures = attrs.get("measures")
+    for name, v in (measures if isinstance(measures, dict) else {}).items():
+        s = attrs.get(f"{name}_std")
+        mark = " (objective)" if name == study.objective else ""
+        scalars.append(
+            f"<tr><th>{html.escape(name)}{mark}</th><td>{v:.4g}</td>"
+            f"<td>{'' if not isinstance(s, int | float) else f'± {s:.4g}'}</td></tr>"
+        )
     for name, key in (("train_seconds", "train_seconds"), ("parameters", "n_params")):
         v = attrs.get(key)
         if isinstance(v, int | float):
@@ -1485,7 +1515,8 @@ def gain_line(study: Study) -> str:
         if b is not None and f is not None
         else ""
     )
-    return f"<p class='gain'>{scores}{html.escape(gain_words(*study.gain()))}</p>"
+    gain = gain_words(*study.gain(), study.unit)
+    return f"<p class='gain'>{scores}{html.escape(gain)}</p>"
 
 
 def expects_line(study: Study) -> str:
@@ -1531,18 +1562,18 @@ def idea_detail(study: Study, known: Mapping[str, Study], parent: Study | None) 
 
 def on_parent(study: Study, parent: Study | None) -> tuple[float, float] | None:
     """The winner against the winner of the idea it builds on: the difference in points
-    and its standard error in points (NaN without spread); None without both winners
-    on one dataset."""
+    (in its own units for a measure) and its standard error (NaN without spread); None
+    without both winners on one dataset."""
     if parent is None or study.final is None or parent.final is None:
         return None
     f, g = study.final, parent.final
     if str(f.dataset) != str(g.dataset):
         return None
-    return difference(f, g)
+    return difference(f, g, study.scale)
 
 
-def pm(points: float, se: float) -> str:
-    return f"{signed(points)}" + ("" if math.isnan(se) else f" ± {se:.1f}") + " pt"
+def pm(points: float, se: float, unit: str = " pt") -> str:
+    return f"{signed(points)}" + ("" if math.isnan(se) else f" ± {se:.1f}") + unit
 
 
 def parent_line(study: Study, parent: Study | None) -> str:
@@ -1551,7 +1582,7 @@ def parent_line(study: Study, parent: Study | None) -> str:
     if up is None or parent is None or parent.final is None or study.final is None:
         return ""
     return (
-        f"<p class='gain parent'>{pm(*up)} on {html.escape(parent.short)} "
+        f"<p class='gain parent'>{pm(*up, study.unit)} on {html.escape(parent.short)} "
         f"<span class='vs'>{parent.final.score:.4f} → {study.final.score:.4f}</span></p>"
     )
 
@@ -1564,15 +1595,14 @@ def idea_numbers(study: Study, parent: Study | None = None) -> str:
     points = study.gain()[0]
     if f is None:
         return "<span class='nums'>no winner yet</span>"
-    base = "" if math.isnan(points) else f"{signed(points)} pt on baseline"
+    base = "" if math.isnan(points) else f"{signed(points)}{study.unit} on baseline"
     up = on_parent(study, parent)
     if up is None:
         main = f" · <b>{base}</b>" if base else ""
         return f"<span class='nums'>{f.score:.3f}{main}</span>"
     small = f" <small>{base}</small>" if base else ""
-    return (
-        f"<span class='nums'>{f.score:.3f} · <b>{pm(*up)} on parent</b>{small}</span>"
-    )
+    on = pm(*up, study.unit)
+    return f"<span class='nums'>{f.score:.3f} · <b>{on} on parent</b>{small}</span>"
 
 
 IDEA_ROW, IDEA_STEP, IDEA_R = 40, 26, 7  # a row of the graph, a step in, a circle
@@ -1639,7 +1669,13 @@ def idea_tree(studies: Sequence[Study]) -> str:
     legend = (
         "<p class='foot key'>the numbers: the winner's score, what it moved from the idea "
         "it builds on (± its standard error), and small what it moved from its own "
-        "baseline, in points</p>"
+        "baseline, in points"
+        + (
+            " for a share such as accuracy, in its own units for a measure such as a cost"
+            if any(st.scale != 100 for st in studies)
+            else ""
+        )
+        + "</p>"
     )
     details = "".join(idea_detail(s, known, parent[s.slug]) for s, _ in rows)
     return (
@@ -1704,9 +1740,8 @@ def capacity(studies: Sequence[Study]) -> tuple[str, str]:
             ignore_index=True,
         )
         done = trials[(trials.status == "COMPLETE") & trials.score.notna()]
-        done = (
-            done.assign(winner=done.index == done.score.idxmax()) if len(done) else done
-        )
+        best = best_of(done.score, group[0].lower) if len(done) else None
+        done = done.assign(winner=done.index == best) if len(done) else done
         bases = pd.DataFrame(
             [
                 b
@@ -1724,7 +1759,7 @@ def capacity(studies: Sequence[Study]) -> tuple[str, str]:
                 pinnable(
                     f"scaling-{by}-{key}",
                     title + on,
-                    fig_flops(objective, done, base, name, by),
+                    fig_flops(objective, done, base, name, by, group[0].lower),
                 )
                 for by, title in (
                     ("params", "By parameters: how heavy the head is"),
@@ -1856,6 +1891,18 @@ def explore_fields(
     for c, name in MEASURED.items():
         if c in done:
             cols.setdefault(name, done[c])
+    if "measures" in done:
+        names = sorted(
+            {m for v in done.measures if isinstance(v, dict) for m in v}
+            - {study.objective}
+        )
+        for m in names:
+            cols.setdefault(
+                m,
+                done.measures.map(
+                    lambda v, m=m: v.get(m) if isinstance(v, dict) else None
+                ),
+            )
     out = {}
     for name, col in cols.items():
         values = [explore_value(v) for v in col]
@@ -1949,7 +1996,9 @@ def explorer(
         )
     names = list(columns)
     space = {a.name: a for st in group for a in parse_space(st.space)}
-    scores = [v if isinstance(v, float) else -math.inf for v in columns[objective]]
+    # the best trial: the highest score, or the lowest where a lower one is better
+    up = upward(group[0].lower)
+    scores = [up * v if isinstance(v, float) else -math.inf for v in columns[objective]]
     best = max(range(len(scores)), key=scores.__getitem__) if scores else None
     slug = re.sub(r"[^a-z0-9]+", "-", f"{dataset}-{objective}".lower()).strip("-")
     data = {

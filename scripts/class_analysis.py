@@ -70,6 +70,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.offline import get_plotlyjs, get_plotlyjs_version
 
+from hpo.measure.metrics import is_share, lower_is_better
 from hpo.page import blocks
 from hpo.page.look import (
     BLUE,
@@ -172,6 +173,36 @@ def page_metric(subs: Iterable[Submission]) -> str:
     the lesson search, accuracy when there is no study."""
     counts = Counter(sub.objective() for sub in subs)
     return counts.most_common(1)[0][0] if counts else METRIC
+
+
+def minimised_of(runs: pd.DataFrame) -> set[str]:
+    """The measures the studies of `runs` (`runs_frame`) name as better lower, the data
+    `lower_is_better` reads."""
+    if runs.empty or "minimised" not in runs:
+        return set()
+    return {m for names in runs.minimised for m in (names or ())}
+
+
+def scale_of(metric: str) -> float:
+    """What a difference of `metric` is multiplied by to read it: 100 for a share, read
+    in points, 1 for a measure, read in its own units."""
+    return 100.0 if is_share(metric) else 1.0
+
+
+def unit_of(metric: str) -> str:
+    """The unit a difference of `metric` is written in: " pt" for a share, nothing for a
+    measure."""
+    return " pt" if is_share(metric) else ""
+
+
+def upward(lower: bool) -> float:
+    """1, or -1 where a lower score is better: a score times it is higher the better."""
+    return -1.0 if lower else 1.0
+
+
+def best_of(scores: pd.Series, lower: bool) -> object:
+    """The index of the best of `scores`: the highest, or the lowest with `lower`."""
+    return scores.idxmin() if lower else scores.idxmax()
 
 
 def metric_names(subs: Iterable[Submission]) -> list[str]:
@@ -310,9 +341,9 @@ def node_label(node: Mapping[str, object]) -> str:
 
 def runs_frame(subs: Iterable[Submission], metric: str = METRIC) -> pd.DataFrame:
     """One row per submitted run, with the params as `p_<name>` columns. `score` and
-    `std` are `metric` (a scalar such as `macro_recall`, or one class as `recall/F`) and
-    its spread between runs, `curve` the metric per epoch; a run that does not log it
-    has no score."""
+    `std` are `metric` (a scalar such as `macro_recall`, one class as `recall/F`, or a
+    measure such as `total_cost`) and its spread between runs, `minimised` the measures
+    its study names as better lower, `curve` the metric per epoch; a run that does not log it has no score."""
     rows = []
     for sub in subs:
         run = sub.run
@@ -337,6 +368,13 @@ def runs_frame(subs: Iterable[Submission], metric: str = METRIC) -> pd.DataFrame
             "by_class": by_class(sub, metric),
             "macro": sub.metric(f"macro_{metric_head(metric)}"),
             "objective": sub.objective(),
+            # the metric `score` reads, and the measures the run's study names as
+            # better lower (`lower_is_better`)
+            "metric": metric,
+            "minimised": tuple(sub.minimised()),
+            "measures": attrs.get("measures")
+            if isinstance(attrs.get("measures"), dict)
+            else None,
             "n": attrs.get("n_repeats"),
             "n_params": attrs.get("n_params"),
             "flops_per_image": attrs.get("flops_per_image"),
@@ -390,8 +428,9 @@ def runs_frame(subs: Iterable[Submission], metric: str = METRIC) -> pd.DataFrame
 
 def comparisons(df: pd.DataFrame) -> pd.DataFrame:
     """Baseline against final, per student and study: both scores with their spread
-    between runs, the gain in points, and how much of the best single trial
-    is left in the final. Own studies only; one row per student and study."""
+    between runs, the gain in points (in its own units for a measure, `scale_of`), and
+    how much of the best single trial is left in the final, the best being the lowest
+    where a lower score is better (`lower_is_better`). Own studies only; one row per student and study."""
     rows = []
     own = df[df.origin == "study"]
     for (student, study), group in own.groupby(["student", "study"]):
@@ -401,7 +440,8 @@ def comparisons(df: pd.DataFrame) -> pd.DataFrame:
             continue
         b, f = base.sort_values("start").iloc[-1], final.sort_values("start").iloc[-1]
         trials = group[(group.role == "trial") & (group.status == "COMPLETE")]
-        best = trials.score.max() if len(trials) else float("nan")
+        up = upward(lower_is_better(f.metric, minimised_of(group)))
+        best = up * (up * trials.score).max() if len(trials) else float("nan")
         gain = f.score - b.score
         rows.append(
             {
@@ -415,10 +455,12 @@ def comparisons(df: pd.DataFrame) -> pd.DataFrame:
                 "final": f.score,
                 "final_std": f["std"],
                 "final_n": f["n"],
-                "gain_pt": 100 * gain,
+                "gain_pt": scale_of(f.metric) * gain,
                 "final_classes": f.get("by_class"),
                 "best_trial": best,
-                "survived": gain / (best - b.score) if best > b.score else float("nan"),
+                "survived": gain / (best - b.score)
+                if up * best > up * b.score
+                else float("nan"),
                 "n_trials": len(trials),
                 "pruned": int((group.role == "trial").sum() - len(trials)),
                 "search_space": f.search_space,
@@ -671,10 +713,13 @@ def arrow_between(
     return diff, se
 
 
-def edges(ids: pd.DataFrame, noise: Noise | None = None) -> pd.DataFrame:
+def edges(
+    ids: pd.DataFrame, noise: Noise | None = None, metric: str = METRIC
+) -> pd.DataFrame:
     """One row per link of the graph, from a parent to the idea that builds on it. The
-    number on it, `diff_pt`, is the child's final minus the parent's final in points
-    (`arrow_between`), and `spread_pt` the spread of that difference in points, NaN
+    number on it, `diff_pt`, is the child's final minus the parent's final on `metric`
+    in points, in its own units for a measure (`arrow_between`, `scale_of`), and
+    `spread_pt` the spread of that difference likewise, NaN
     where a final has a single run. A link has no number (`number` False, `why` says
     why) from a parent that is not submitted, from the course's idea (the child's own
     card holds its score against the handed-out baseline), from or to an idea without a
@@ -701,7 +746,8 @@ def edges(ids: pd.DataFrame, noise: Noise | None = None) -> pd.DataFrame:
                 row["why"] = f"different datasets ({parent.dataset}, {child.dataset})"
             else:
                 diff, spread = arrow_between(parent, child, noise)
-                row.update(diff_pt=100 * diff, spread_pt=100 * spread, number=True)
+                scale = scale_of(metric)
+                row.update(diff_pt=scale * diff, spread_pt=scale * spread, number=True)
             out.append(row)
     return pd.DataFrame(out, columns=EDGE_COLUMNS)
 
@@ -1054,6 +1100,18 @@ CARDS: dict[int, LessonCard] = {
         own="plain",
     ),
     4: LessonCard(title="Language", metric="macro_f1"),
+    6: LessonCard(
+        title="Uncertainty",
+        # the CRPS on the validation year, in scaled units, so it reads the same for
+        # every series; a run forecasts one series, and no view pools over series
+        metric="crps",
+        costs=(("flops", "FLOPs of one forecast"),),
+        colour=("hidden", "depth", "kernel_size"),
+        never_pooled=("series",),
+        sizes=((0, 1e4, "under 10k params"), (1e4, 4e4, "10k to 40k"), (4e4, math.inf, "over 40k")),
+        grids=(("depth", "hidden"), ("kernel_size", "hidden"), ("dropout", "hidden")),
+        choices=("head", "kernels"),
+    ),
 }  # fmt: skip
 
 
@@ -1352,6 +1410,7 @@ def front_view(
     lined = [p for p in people if (trials.student == p).any() and not is_teacher(p)]
     figs: dict[str, go.Figure] = {}
     baseline = (noise.center, noise.spread) if noise is not None else None
+    lower = lower_is_better(metric, minimised_of(trials))
     for cost, cost_label in costs:
         for colour in colours:
             for s in splits:
@@ -1367,7 +1426,7 @@ def front_view(
                     colour_label=axis_word(colour), order=order_of.get(colour),
                     looks=people if colour == "student" else None, baseline=baseline,
                     strips=part, strip_rows=lined, context=rest,
-                    part_label=f"{axis_word(axis or '')} {s}", **cards,
+                    part_label=f"{axis_word(axis or '')} {s}", lower_is_better=lower, **cards,
                 )  # fmt: skip
     chips = "".join(
         f"<div class='chips' data-dim='{dim}' data-busy='{esc(busiest)}'{hidden}><span class='lbl'>{esc(lbl)}</span>"
@@ -1674,6 +1733,8 @@ def grids_view(
     figs: dict[str, go.Figure] = {}
     pairs, facets, missing = [], [], []
     center = noise.center if noise is not None else None
+    # a difference with the baseline in points for a share, in its own units for a measure
+    scale, lower = scale_of(metric), lower_is_better(metric, minimised_of(trials))
     # every grid, drawn once the lesson's scale is known
     drawn: list[tuple[str, Callable[..., go.Figure]]] = []
     seen: list[float] = []  # the value of every tried cell of the lesson's grids
@@ -1717,12 +1778,12 @@ def grids_view(
             drawn.append((fkey, partial(
                 blocks.grid, part, "_a", "_b", title=f"{title}{where[k]}", order=order,
                 row_label=axis_word(a), col_label=axis_word(b), baseline=center,
-                who="_student", min_width=widest,
+                who="_student", min_width=widest, scale=scale, lower_is_better=lower,
             )))  # fmt: skip
             table = cells(part, "_a", "_b", order, who="_student")
             tried_cells = table[table.n > 0]["median"]
             seen += list(
-                tried_cells if center is None else 100 * (tried_cells - center)
+                tried_cells if center is None else scale * (tried_cells - center)
             )
             of = (
                 f"{searches_text(part.experiment.nunique())} that tried both, "
@@ -1764,11 +1825,12 @@ def grids_view(
                 "<div class='fig' id='own' data-fig='own' data-runs></div>"
                 "<section class='run' aria-live='polite' hidden></section>"
             )
-    unit = "points above the baseline" if noise is not None else metric
+    above = "points" if scale == 100 else metric
+    unit = f"{above} above the baseline" if noise is not None else metric
     head = (
         f"<p class='lead'>Two choices crossed, as a map of where the class has been. A cell is the median "
         f"of its trials in {unit}, with how many trials and students it holds; a cell of one or two trials "
-        f"says little on its own. Every heatmap of the lesson has one colour scale, drawn beside it: pale is the lesson's median cell, blue lies under it, red above it; the black bar along the scale runs from the lowest cell of the grid on show to its highest. The black frame is the best cell of {LEAST} trials or more, hatched is a "
+        f"says little on its own. Every heatmap of the lesson has one colour scale, drawn beside it: pale is the lesson's median cell, {'red lies under it, blue above it: red is the better side, a lower ' + metric if lower else 'blue lies under it, red above it'}; the black bar along the scale runs from the lowest cell of the grid on show to its highest. The black frame is the best cell of {LEAST} trials or more, hatched is a "
         "cell nobody tried. A cost (parameters, FLOPs) is read per half a power of ten (10ⁿ, 3·10ⁿ), a width at its nearest power of two, dropout in steps of 0.05.</p>"
     )
     body = (
@@ -1824,7 +1886,8 @@ def own_field(
     by = by[by["size"] >= LEAST]
     if by.empty:
         return None
-    y = 100 * (by["median"] - noise.center) if noise is not None else by["median"]
+    scale = scale_of(metric)
+    y = scale * (by["median"] - noise.center) if noise is not None else by["median"]
     fig = go.Figure()
     fig.add_scatter(
         x=by.index, y=y, mode="markers", marker={"size": 7 + 1.6 * np.sqrt(by["size"]) * 3, "color": BLUE, "opacity": 0.8},
@@ -1840,7 +1903,9 @@ def own_field(
         title_text="steps one position sees (receptive field)",
     )  # fmt: skip
     fig.update_yaxes(
-        title_text="points above the baseline" if noise is not None else metric
+        title_text=f"{'points' if scale == 100 else metric} above the baseline"
+        if noise is not None
+        else metric
     )
     lead = (
         "The handed-out search by how many steps of the beat one position sees after the last block, "
@@ -1947,12 +2012,14 @@ def effects_view(
 
     Hovering a dot shows who ran the search, its idea, what was switched and how far the
     median moved. A click opens the best finished trial of that search on the side of the
-    switch whose median is higher, in the run panel under the picture (`cards`, as
+    switch whose median is better (lower where `lower_is_better`), in the run panel
+    under the picture (`cards`, as
     `run_cards` gives them). A dot with no trial that has a `ref` shows its card without
     the click."""
     axes = choices_of(trials, card)
     split = split_axis(trials, card)
     trials = with_split(trials, split)
+    lower = lower_is_better(metric, minimised_of(trials))
     apart = (
         trials.experiment + f" · {axis_word(split)} " + trials._split
         if split
@@ -1966,7 +2033,9 @@ def effects_view(
     }
     fig = blocks.contrast(
         trials, axes, title="What a choice moved", searches=searches, looks=people,
-        names=names, distinct=distinct, band=100 * noise.spread if noise is not None else None,
+        names=names, distinct=distinct,
+        band=scale_of(metric) * noise.spread if noise is not None else None,
+        scale=scale_of(metric), unit=unit_of(metric).strip(), lower_is_better=lower,
         detail=(cards or {}).get("detail"), key=(cards or {}).get("key"),
     )  # fmt: skip
     lines = []
@@ -1985,7 +2054,7 @@ def effects_view(
                 continue
             shown = [v for v in tried.order if v in set(part._l)]
             line = edge_line(
-                a, str(by["median"].idxmax()), shown, tried, True, "median"
+                a, str(best_of(by["median"], lower)), shown, tried, True, "median"
             )
             if line and facet != "all":
                 line = (
@@ -2181,20 +2250,22 @@ def bar_range(scores: list[float]) -> tuple[float, float]:
     """The scale of the bars of view 5: from the lower Tukey fence (the first quartile
     less 1.5 times the spread between the quartiles) or the lowest score when that is
     higher, to the highest score. A few far lower finals then leave the bars of the
-    other ideas their room."""
+    other ideas their room. A score that is better lower comes in turned (`upward`), so the
+    best is the longest bar there too."""
     if not scores:
         return 0.0, 1.0
     q1, q3 = np.quantile(scores, [0.25, 0.75])
     return max(min(scores), float(q1 - 1.5 * (q3 - q1))), max(scores)
 
 
-def score_cell(r: SimpleNamespace, lo: float, hi: float) -> str:
+def score_cell(r: SimpleNamespace, lo: float, hi: float, up: float = 1.0) -> str:
     """An idea's score in its row: the number, its spread when its final ran more than
-    once, and a bar on the lesson's scale from `lo` to `hi`; a score under `lo` gets a
-    stub with a dashed end."""
-    x = number(r.final)
-    if math.isnan(x):
+    once, and a bar on the lesson's scale from `lo` to `hi`, of the score times `up`
+    (`upward`); a score under `lo` gets a stub with a dashed end."""
+    shown = number(r.final)
+    if math.isnan(shown):
         return "<span class='sc'><span class='muted small'>no final</span></span>"
+    x = up * shown
     pad = 0.04 * (hi - lo)
     width = 100 if hi <= lo else 100 * (x - lo + pad) / (hi - lo + pad)
     cut = x < lo
@@ -2204,14 +2275,16 @@ def score_cell(r: SimpleNamespace, lo: float, hi: float) -> str:
         else ""
     )
     return (
-        f"<span class='sc'><span class='num'>{number_text(x)}{spread}</span>"
+        f"<span class='sc'><span class='num'>{number_text(shown)}{spread}</span>"
         f"<i class='bar{' cut' if cut else ''}' aria-hidden='true'><i style='width:{max(width, 1.5):.1f}%'></i></i></span>"
     )
 
 
-def gain_cell(on: SimpleNamespace | None) -> str:
-    """The points an idea's final gained on the final of the idea it builds on, signed,
-    with the spread of that difference; empty without a number on the link."""
+def gain_cell(on: SimpleNamespace | None, up: float = 1.0) -> str:
+    """The points an idea's final gained on the final of the idea it builds on (in its
+    own units for a measure), signed, with the spread of that difference; empty without
+    a number on the link. Coloured as a gain where it is one: up, or down where a lower
+    score is better (`up`, `upward`)."""
     if on is None:
         return "<span class='gain'></span>"
     spread = (
@@ -2220,8 +2293,9 @@ def gain_cell(on: SimpleNamespace | None) -> str:
         else ""
     )
     text = signed(on.diff_pt)
-    sign = {"+": " plus", "−": " minus"}.get(text[0], "")
-    return f"<span class='gain num{sign}'>{text}{spread}</span>"
+    better = signed(up * on.diff_pt)
+    kind = {"+": " plus", "−": " minus"}.get(better[0], "")
+    return f"<span class='gain num{kind}'>{text}{spread}</span>"
 
 
 def lineage_cells(line: Lineage, root: bool = False) -> str:
@@ -2279,10 +2353,14 @@ def ideas_view(
     handed, handed_name = handed_design(df, noise)
     arrows = {(e.parent, e.child): e for e in rows(eds) if e.number}
     lines = lineage(dict(zip(ids.name, ids.parents, strict=True)))
-    scores = [x for x in map(number, own.final) if not math.isnan(x)]
+    # a score that is better lower (a cost) is read turned upward: the best is first
+    # and has the longest bar
+    up = upward(lower_is_better(metric, minimised_of(df)))
+    unit = unit_of(metric)
+    scores = [up * x for x in map(number, own.final) if not math.isnan(x)]
     lo, hi = bar_range(scores)
     order = {p: i for i, p in enumerate(people)}
-    ordered = sorted(rows(own), key=lambda r: (-number(r.final) if not math.isnan(number(r.final)) else math.inf, order.get(r.student, len(order)), number(r.start)))  # fmt: skip
+    ordered = sorted(rows(own), key=lambda r: (-up * number(r.final) if not math.isnan(number(r.final)) else math.inf, order.get(r.student, len(order)), number(r.start)))  # fmt: skip
     out = []
     for r in ordered:
         final = final_of.get(r.name)
@@ -2294,7 +2372,7 @@ def ideas_view(
         gain = (
             f" · {signed(on.diff_pt)}"
             + (f" ± {on.spread_pt:.1f}" if not math.isnan(number(on.spread_pt)) else "")
-            + " pt on what it builds on"
+            + f"{unit} on what it builds on"
             if on is not None
             else ""
         )
@@ -2336,7 +2414,7 @@ def ideas_view(
             f"<article class='idea' id='{esc(card_id(r.name))}' data-name='{esc(r.name)}' data-who='{esc(r.student)}' "
             f"data-title='{esc(title)} · {esc(who)}' data-parents='{esc('|'.join(p for p in r.parents if p in lines))}' "
             f"data-tags='{esc('|'.join(own_tags))}' data-ch='{esc('|'.join(keys))}' "
-            f"data-score='{attr(r.final)}' data-gain='{attr(on.diff_pt if on is not None else None)}' "
+            f"data-score='{attr(up * number(r.final))}' data-gain='{attr(up * on.diff_pt if on is not None else None)}' "
             f"data-cost='{attr(price)}' data-up='{len(line.up)}' data-down='{len(line.down)}' "
             f"data-tree='{len(line.tree)}' data-start='{attr(r.start, 15)}' "
             f"style='--c:{look.colour if look else '#9a958c'}'>"
@@ -2346,8 +2424,8 @@ def ideas_view(
             f"<span class='tags'>{''.join(filter_button('tags', t) for t in own_tags) or '<b>an idea</b>'}</span>"
             f"<span class='muted'>{esc(who)}</span></span>"
             f"<span class='chs'>{in_row}</span>"
-            + score_cell(r, lo, hi)
-            + gain_cell(on)
+            + score_cell(r, lo, hi, up)
+            + gain_cell(on, up)
             + f"<span class='cost num'>{cost_text(price) if final is not None else ''}</span>"
             + lineage_cells(line)
             + f"<span class='start num muted'>{start_text(r.start)}</span>"
@@ -2408,7 +2486,11 @@ def ideas_view(
         "<div class='ihead' id='idea-head'><span></span><span>idea · student</span>"
         "<span>what its final changed</span>"
         + sort("score", esc(metric), f"sort by {metric}")
-        + sort("gain", "gain pt", "sort by the points gained on what it builds on")
+        + sort(
+            "gain",
+            f"gain{unit}",
+            f"sort by the {'points' if unit else 'amount'} gained on what it builds on",
+        )
         + sort("cost", esc(cost_label), f"sort by {cost_label}")
         + sort("up", "↑ builds on", "sort by how many ideas it builds on")
         + sort("down", "↓ built on", "sort by how many ideas build on it")
@@ -2589,7 +2671,7 @@ def build_page(
     if "final_classes" in cmp:  # the final of every idea, per class
         per = {(c.student, c.study): c.final_classes for c in rows(cmp)}
         ids["final_classes"] = [per.get((r.student, r.study)) for r in rows(ids)]
-    eds = edges(ids, noise)
+    eds = edges(ids, noise, metric)
     trials = all_trials(df)
     tags = {r.name: idea_tags(df, r) for r in rows(ids)}
     seen = df.sort_values("start").student

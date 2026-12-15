@@ -435,7 +435,7 @@ LOG_RANGE = {"low": 0.001, "high": 0.1, "log": True, "step": None}
         ({"artifacts": {"notes.txt": {"a": 1}}}, "a file that is not .json is text"),
         ({"artifacts": {"C:evil.txt": "x"}}, "only letters, digits"),
         ({"artifacts": {"a b.txt": "x"}}, "only letters, digits"),
-        ({"study": {"direction": "minimize", "attrs": {}}}, "maximizes"),
+        ({"study": {"direction": "minimize", "attrs": {}}}, "is to maximize it"),
         (
             {
                 "distributions": {
@@ -660,3 +660,97 @@ def test_a_run_of_321_classes_fits(submission):
 def test_the_check_refuses_a_confusion_it_cannot_read(submission, confusion, problem):
     with pytest.raises(ValidationError, match=problem):
         with_confusion(submission("alice"), confusion)
+
+
+def with_measures(
+    s, measures, objective, value, minimised=("total_cost",), std=None, schema=None
+):
+    """`s` as a run of a lesson 6 study: with `measures`, the study naming `minimised`
+    as better lower and minimising its objective when it is one of them."""
+    attrs = {**s.run.attrs, "metrics": METRICS, "measures": measures}
+    for name, spread in (std or {}).items():
+        attrs[f"{name}_std"] = spread
+    direction = "minimize" if objective in minimised else "maximize"
+    study = s.run.study.model_copy(
+        update={
+            "direction": direction,
+            "attrs": {
+                **s.run.study.attrs,
+                "objective": objective,
+                "minimised": list(minimised),
+            },
+        }
+    )
+    run = s.run.model_copy(
+        update={
+            "attrs": attrs,
+            "study": study,
+            "value": value,
+            "experiment": "lesson6-study-alice-cost",
+        }
+    )
+    dumped = s.model_copy(update={"run": run}).model_dump(by_alias=True)
+    dumped["schema"] = schema or "mads-run/3"
+    return Submission.model_validate(dumped)
+
+
+def test_a_run_on_a_measure_minimises_it_and_reads_it_beside_the_metrics(submission):
+    s = with_measures(
+        submission("alice"), {"total_cost": 812.0, "referred": 0.04}, "total_cost",
+        812.0, std={"total_cost": 3.0, "referred": 0.0},
+    )  # fmt: skip
+    assert s.run.study.direction == "minimize"
+    assert s.minimised() == ["total_cost"]
+    assert s.metric("total_cost") == 812.0
+    assert s.metric("accuracy") == 0.9
+    # a measure's spread is its `<name>_std`, beside the metrics' `metrics_std`
+    assert s.spread("total_cost") == 3.0
+    assert s.metric_names()[-2:] == ["total_cost", "referred"]
+
+
+def test_a_run_with_measures_is_schema_3_and_one_without_stays_2(submission):
+    plain = submission("alice")
+    assert plain.schema_ == "mads-run/2"
+    assert Submission.model_validate(plain.model_dump(by_alias=True)) == plain
+    with pytest.raises(ValidationError, match="is schema 'mads-run/3'"):
+        with_measures(
+            plain, {"total_cost": 812.0}, "total_cost", 812.0, schema="mads-run/2"
+        )
+    as_three = plain.model_dump(by_alias=True) | {"schema": "mads-run/3"}
+    assert Submission.model_validate(as_three).schema_ == "mads-run/3"
+
+
+def test_a_handed_out_study_may_minimise_a_measure(submission):
+    s = with_measures(submission("alice"), {"total_cost": 812.0}, "total_cost", 812.0)
+    run = s.run.model_copy(update={"experiment": "lesson6-notebook"})
+    dumped = s.model_copy(update={"run": run}).model_dump(by_alias=True)
+    assert Submission.model_validate(dumped).run.study.direction == "minimize"
+
+
+@pytest.mark.parametrize(
+    "measures, objective, value, minimised, problem",
+    [
+        ({"total_cost": 812.0}, "total_cost", 700.0, ["total_cost"], "is not the objective"),
+        ({"referred": 0.1}, "total_cost", 812.0, ["total_cost"], "nor a measure this run"),
+        ({"Total Cost": 1.0}, "accuracy", 0.9, [], "is no measure"),
+        ({"accuracy": 0.9}, "accuracy", 0.9, [], "is no measure"),
+        ({"total_cost": float("inf")}, "accuracy", 0.9, [], "finite"),
+        ({"total_cost": 812.0}, "accuracy", 0.9, ["accuracy"], "is no measure"),
+        ({"total_cost": 812.0}, "total cost", 812.0, ["total cost"], "'objective'"),
+    ],
+)  # fmt: skip
+def test_the_check_refuses_measures_it_cannot_read(
+    submission, measures, objective, value, minimised, problem
+):
+    with pytest.raises(ValidationError, match=problem):
+        with_measures(submission("alice"), measures, objective, value, minimised)
+
+
+def test_the_direction_follows_the_minimised_measures(submission):
+    s = with_measures(submission("alice"), {"total_cost": 812.0}, "total_cost", 812.0)
+    study = s.run.study.model_copy(update={"direction": "maximize"})
+    dumped = s.model_copy(
+        update={"run": s.run.model_copy(update={"study": study})}
+    ).model_dump(by_alias=True)
+    with pytest.raises(ValidationError, match="is to minimize it"):
+        Submission.model_validate(dumped)

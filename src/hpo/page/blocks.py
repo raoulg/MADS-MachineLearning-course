@@ -62,6 +62,14 @@ COLD_HOT = [
     [0.75, "#f4a582"],
     [1, "#b2182b"],
 ]
+# the same scale where a lower score is better: red stays the better side
+HOT_COLD = [
+    [0, "#b2182b"],
+    [0.25, "#f4a582"],
+    [0.5, "#f7f4ee"],
+    [0.75, "#92c5de"],
+    [1, "#2166ac"],
+]
 TITLE_EM = 9  # pixels a character of a figure's title takes, at its size of 16
 LEGEND_PX = 72  # the frame above the front for its legend: three rows
 
@@ -157,9 +165,11 @@ def front(
     context: pd.DataFrame | None = None,
     part_label: str = "",
     height: int = 560,
+    lower_is_better: bool = False,
 ) -> go.Figure:
     """Every run as its `score` against its `cost` (log), and the cheapest way to each
-    score as a black step line.
+    score as a black step line. With `lower_is_better` (a CRPS) the
+    score axis runs downwards, so the better runs stand higher there too.
 
     With `context`, `runs` are a part of the class (`part_label` says which, as in "data
     share 128") and `context` the rest of it: the rest is drawn in grey behind the part,
@@ -273,12 +283,12 @@ def front(
                 marker={"color": hue, "size": 7.5, "opacity": 0.8,
                         "line": {"width": 0.6, "color": "#ffffff"}},
             )  # fmt: skip
-            ahead = pareto(mine, cost, score)
+            ahead = pareto(mine, cost, score, lower_is_better=lower_is_better)
             fig.add_scatter(
                 x=ahead[cost], y=ahead[score], mode="lines", name=plain(group), legendgroup=group,
                 meta=value, line={"shape": "hv", "color": hue, "width": 3}, hoverinfo="skip",
             )  # fmt: skip
-    best = pareto(pts, cost, score)
+    best = pareto(pts, cost, score, lower_is_better=lower_is_better)
     if context is None:
         fig.add_scatter(
             x=best[cost], y=best[score], mode="lines", name="the cheapest way to each score",
@@ -364,7 +374,7 @@ def front(
             )  # fmt: skip
     # the front of a level rises from the foot of the axis at its cheapest run and runs on
     # to the right edge after its best, so a front of one run is a corner and not a dot
-    foot = y0 - 0.04 * (hi - y0)
+    foot = hi + 0.04 * (hi - y0) if lower_is_better else y0 - 0.04 * (hi - y0)
     for t in fig.data:
         if t.mode == "lines" and t.meta is not None and t.x is not None and len(t.x):
             xs, ys = list(t.x), list(t.y)
@@ -391,7 +401,9 @@ def front(
         yaxis={
             "domain": [split, 1],
             "title": {"text": plain(score_label)},
-            "range": [y0 - 0.04 * (hi - y0), hi + 0.09 * (hi - y0)],
+            "range": [hi + 0.04 * (hi - y0), y0 - 0.09 * (hi - y0)]
+            if lower_is_better
+            else [y0 - 0.04 * (hi - y0), hi + 0.09 * (hi - y0)],
         },
     )
     if rows:
@@ -532,6 +544,7 @@ def grid(
     around: tuple[float, float] | None = None,
     span: tuple[float, float] | None = None,
     min_width: int = 0,
+    lower_is_better: bool = False,
 ) -> go.Figure:
     """Two axes crossed: a cell per level of `rows` and of `cols` (columns of levels, in
     `order`), its median `score` (in points above `baseline` where there is one: times
@@ -539,8 +552,9 @@ def grid(
     missing counts as no student). Every cell somebody tried shows its value and is
     coloured by it on a scale from blue through pale to red, centred on `around` (the
     midpoint and how far the scale reaches either way, in the cells' unit; by default the
-    median of this grid's cells and the farthest cell); the best cell of `least` runs or more has an
-    black frame. A cell nobody tried is hatched. Beside the grid stands its colour scale
+    median of this grid's cells and the farthest cell); with `lower_is_better` the scale
+    is turned, so red is the better side in every lesson. The best cell of `least` runs
+    or more has a black frame. A cell nobody tried is hatched. Beside the grid stands its colour scale
     over `span` (the lowest and highest cell of the lesson; by default the reach of the
     colours), with a black bar along it from this grid's lowest cell to its highest, so a part of
     the class on the lesson's scale shows where its own cells lie. The picture is at least
@@ -564,13 +578,14 @@ def grid(
         mid = float(read.value.median()) if len(read) else 0.5
         reach = max(abs(hi - mid), abs(lo - mid))
     reach = reach or 1e-9
+    hues = HOT_COLD if lower_is_better else COLD_HOT
     z = np.full((len(ys), len(xs)), np.nan)
     for r in _records(read):
         z[r.r, r.c] = r.value
     fig = go.Figure()
     fig.add_heatmap(
         z=z, x=list(range(len(xs))), y=list(range(len(ys))), showscale=False, xgap=3, ygap=3,
-        zmin=mid - reach, zmax=mid + reach, colorscale=COLD_HOT, hoverinfo="skip",
+        zmin=mid - reach, zmax=mid + reach, colorscale=hues, hoverinfo="skip",
     )  # fmt: skip
     hatch_x: list[float | None] = []
     hatch_y: list[float | None] = []
@@ -606,7 +621,7 @@ def grid(
         x=table.c, y=table.r, mode="text", text=words, showlegend=False, hovertext=hover,
         hoverinfo="text", textfont={"family": MONO, "size": 12.5, "color": colours},
     )  # fmt: skip
-    found = best_cell(table, least)
+    found = best_cell(table, least, lower_is_better=lower_is_better)
     if found is not None:
         r, c = ys.index(found[0]), xs.index(found[1])
         fig.add_shape(
@@ -626,7 +641,7 @@ def grid(
     steps = np.linspace(bottom, top, 65)
     fig.add_heatmap(
         z=[[v] for v in steps], x=[0], y=steps, xaxis="x2", yaxis="y2", showscale=False,
-        zmin=mid - reach, zmax=mid + reach, colorscale=COLD_HOT, hoverinfo="skip",
+        zmin=mid - reach, zmax=mid + reach, colorscale=hues, hoverinfo="skip",
     )  # fmt: skip
     if len(read):
         fig.add_scatter(
@@ -671,6 +686,7 @@ def contrast(
     unit: str = "pt",
     detail: pd.Series | None = None,
     key: pd.Series | None = None,
+    lower_is_better: bool = False,
 ) -> go.Figure:
     """What switching one choice moved: a row per axis of `axes` (per level switched to,
     for a choice), a dot per search that tried it both ways (`moved`) at the difference
@@ -687,7 +703,8 @@ def contrast(
     `facts` what was switched and how far the median moved, colour and symbol those of the
     dot, `score` the score of the run shown and `cost` NaN. The run shown is the best
     scoring run of that search with a `key`, on the side of the switch whose median is
-    higher (the level switched to when they are level); `key` is empty and `score` NaN
+    better (the level switched to when they are level); with `lower_is_better` the
+    better run and the better side are the lower ones; `key` is empty and `score` NaN
     for a dot without such a run, so a page can open the run on a click only where there
     is one."""
     column = {a: (searches or {}).get(a, search) for a in axes}
@@ -734,8 +751,14 @@ def contrast(
         if carded:
             cards = []
             for sym, d in zip(symbols, _records(mine), strict=True):
-                pool = (runs[column[d.axis]].astype(str) == d.search) & (named[d.axis] == (d.to if d.moved >= 0 else d.start)) & scores.notna() & (keys != "")  # fmt: skip
-                best = scores[pool].idxmax() if pool.any() else None
+                went_better = d.moved <= 0 if lower_is_better else d.moved >= 0
+                pool = (runs[column[d.axis]].astype(str) == d.search) & (named[d.axis] == (d.to if went_better else d.start)) & scores.notna() & (keys != "")  # fmt: skip
+                pick = scores[pool]
+                best = (
+                    (pick.idxmin() if lower_is_better else pick.idxmax())
+                    if pool.any()
+                    else None
+                )
                 facts = f"{d.axis} {str(d.start).replace(' ', chr(160))}→{str(d.to).replace(' ', chr(160))} · moved {scale * d.moved:+.1f}{unit}"  # fmt: skip
                 cards.append([
                     plain(name), text[best] if best is not None else "", plain(facts), look.colour, sym,
