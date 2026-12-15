@@ -8,7 +8,7 @@ cascade are judging the same document.
 
 from __future__ import annotations
 
-from datasets import load_dataset
+from datasets import Dataset, load_dataset
 
 SOURCE = "coastalcph/lex_glue"
 CONFIG = "scotus"
@@ -46,7 +46,7 @@ AREAS = (
 )
 
 
-def opinions(dataset, doc_chars: int = DOC_CHARS) -> list[str]:
+def opinions(dataset: Dataset, doc_chars: int = DOC_CHARS) -> list[str]:
     """The opinion behind each row of a SCOTUS cache, in cache order.
 
     `dataset` is the `.dataset` of a loaded VectorCache. Each source split is loaded once,
@@ -57,6 +57,6 @@ def opinions(dataset, doc_chars: int = DOC_CHARS) -> list[str]:
         for name in sorted(set(dataset["source_split"]))
     }
     return [
-        splits[split][int(idx)]["text"][:doc_chars]
-        for split, idx in zip(dataset["source_split"], dataset["source_idx"])
+        splits[split][int(index)]["text"][:doc_chars]
+        for split, index in zip(dataset["source_split"], dataset["source_idx"])
     ]

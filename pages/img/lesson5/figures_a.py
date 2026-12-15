@@ -25,6 +25,9 @@ Data:
   its Encoder, Decoder and train loop with the notebook's settings (32 px, a latent of 128
   numbers, 6,000 train tiles, 40 epochs, seed 0), shown on the six test tiles the notebook
   shows;
+- a_mnist.png: the same Encoder, Decoder and train loop on MNIST (one channel, 32 px, a
+  latent of 128 numbers, 6,000 train digits, 40 epochs, seed 0), shown on the first six
+  test digits, in the layout of a_reconstructions.png;
 - a_view_*.png: a Highway test tile, with two of notebook 5.2's augmentations per view, at
   fixed settings so that the names under them are true;
 - a_phi_*.png: a Pasture and a SeaLake test tile with nearly the same brightness, in colour
@@ -177,6 +180,53 @@ def reconstructions(ds) -> None:
     print("wrote a_reconstructions.png")
 
 
+def mnist_reconstructions(_ds) -> None:
+    from torchvision.datasets import MNIST
+
+    root = ROOT / "notebooks/5_unsupervised/data"
+    to_tensor = v2.Compose(
+        [
+            v2.ToImage(),
+            v2.ToDtype(torch.float32, scale=True),
+            v2.Resize((RES, RES), antialias=True),
+        ]
+    )
+    g = torch.Generator().manual_seed(0)
+
+    def pack(train: bool, n: int) -> Tensor:
+        d = MNIST(root, train=train, download=False)
+        idx = torch.randperm(len(d), generator=g)[:n] if train else range(n)
+        return torch.stack([to_tensor(d[int(i)][0]) for i in idx])
+
+    Xtr, Xte = pack(True, N_TRAIN), pack(False, SHOW)
+    torch.manual_seed(0)
+    model = nn.Sequential(Encoder(in_ch=1), Decoder(out_ch=1))
+    t0 = time.time()
+    hist = train(model, Xtr)
+    print(
+        f"trained {EPOCHS} epochs in {time.time() - t0:.0f}s, final MSE {hist[-1]:.5f}"
+    )
+    model.eval()
+    with torch.no_grad():
+        recon = model(Xte)
+    gap = 24
+    sheet = Image.new(
+        "RGB", (SHOW * TILE_PX + (SHOW - 1) * gap, 2 * TILE_PX + gap), (244, 241, 236)
+    )
+
+    def grey(x: Tensor) -> Image.Image:
+        return tensor_to_image(x.expand(3, -1, -1)).resize(
+            (TILE_PX, TILE_PX), Image.Resampling.NEAREST
+        )
+
+    for j in range(SHOW):
+        x = j * (TILE_PX + gap)
+        sheet.paste(grey(Xte[j]), (x, 0))
+        sheet.paste(grey(recon[j]), (x, TILE_PX + gap))
+    sheet.save(OUT / "a_mnist.png")
+    print("wrote a_mnist.png")
+
+
 # --- tiles for the other slides ----------------------------------------------------------
 
 
@@ -249,6 +299,7 @@ PARTS = {
     "views": views,
     "phi": phi_tiles,
     "reconstructions": reconstructions,
+    "mnist": mnist_reconstructions,
 }
 
 

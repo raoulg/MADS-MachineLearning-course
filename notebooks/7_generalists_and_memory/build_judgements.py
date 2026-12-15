@@ -1,4 +1,4 @@
-"""Generate the judgement cache that `02_evaluating_generative_output` reads.
+"""Generate the judgement cache that `01_generalist_and_head` reads.
 
 Students do not run this — they load the published `judgements.json` and do the analysis on
 a CPU in seconds. It is here so the generation is inspectable and reproducible, and so you
@@ -17,6 +17,7 @@ Two things it produces, both on IMDB reviews with known labels:
 import json
 import time
 from pathlib import Path
+from typing import TypedDict
 
 import requests
 from datasets import load_dataset
@@ -30,8 +31,29 @@ MAX_CHARS = 1200
 OUT = Path(__file__).parent / "data" / "judgements.json"
 
 
+class DirectJudgement(TypedDict):
+    """One review, the model's sentiment call on it, and the true label."""
+
+    i: int
+    truth: int
+    raw: str
+    pred: int | None
+    n_chars: int
+
+
+class PairwiseJudgement(TypedDict):
+    """One positive and one negative review, compared in both orders."""
+
+    pos: int
+    neg: int
+    pos_first: str | None
+    neg_first: str | None
+    n_chars_pos: int
+    n_chars_neg: int
+
+
 def ask(prompt: str, n_predict: int = 8) -> str:
-    r = requests.post(
+    response = requests.post(
         URL,
         json={
             "model": MODEL,
@@ -42,61 +64,66 @@ def ask(prompt: str, n_predict: int = 8) -> str:
         },
         timeout=180,
     )
-    r.raise_for_status()
-    return r.json().get("response", "").strip()
+    response.raise_for_status()
+    return response.json().get("response", "").strip()
 
 
-def parse_label(text: str) -> int | None:
-    t = text.lower()
-    if "positive" in t and "negative" not in t:
+def parse_label(answer: str) -> int | None:
+    lowered = answer.lower()
+    if "positive" in lowered and "negative" not in lowered:
         return 1
-    if "negative" in t and "positive" not in t:
+    if "negative" in lowered and "positive" not in lowered:
         return 0
     return None
 
 
-def parse_choice(text: str) -> str | None:
-    t = text.strip().upper()
-    for ch in ("A", "B"):
-        if t.startswith(ch) or f" {ch}" in t[:6] or f"({ch})" in t[:6]:
-            return ch
+def parse_choice(answer: str) -> str | None:
+    upper = answer.strip().upper()
+    for letter in ("A", "B"):
+        if (
+            upper.startswith(letter)
+            or f" {letter}" in upper[:6]
+            or f"({letter})" in upper[:6]
+        ):
+            return letter
     return None
 
 
 def main() -> None:
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    ds = load_dataset("stanfordnlp/imdb", split="test").shuffle(seed=0)
+    imdb = load_dataset("stanfordnlp/imdb", split="test").shuffle(seed=0)
 
-    reviews, labels = [], []
-    for row in ds:
+    reviews: list[str] = []
+    labels: list[int] = []
+    for row in imdb:
         if len(reviews) >= max(N_DIRECT, N_PAIRS * 2):
             break
         reviews.append(row["text"][:MAX_CHARS])
         labels.append(int(row["label"]))
 
-    t0 = time.time()
-    direct = []
+    start_time = time.time()
+    direct_judgements: list[DirectJudgement] = []
     for i in range(N_DIRECT):
-        out = ask(
+        answer = ask(
             f"Is the sentiment of this movie review positive or negative? "
             f"Answer with one word.\n\nReview: {reviews[i]}\n\nAnswer:"
         )
-        direct.append(
+        direct_judgements.append(
             {
                 "i": i,
                 "truth": labels[i],
-                "raw": out,
-                "pred": parse_label(out),
+                "raw": answer,
+                "pred": parse_label(answer),
                 "n_chars": len(reviews[i]),
             }
         )
         if (i + 1) % 25 == 0:
-            logger.info(f"direct {i + 1}/{N_DIRECT}  ({time.time() - t0:.0f}s)")
+            logger.info(f"direct {i + 1}/{N_DIRECT}  ({time.time() - start_time:.0f}s)")
 
     # pairs with one positive and one negative, so there is a ground-truth answer
-    pos = [i for i, y in enumerate(labels) if y == 1]
-    neg = [i for i, y in enumerate(labels) if y == 0]
-    pairs = list(zip(pos[:N_PAIRS], neg[:N_PAIRS]))
+    positive_indices = [i for i, label in enumerate(labels) if label == 1]
+    negative_indices = [i for i, label in enumerate(labels) if label == 0]
+    pairs = list(zip(positive_indices[:N_PAIRS], negative_indices[:N_PAIRS]))
 
     def compare(first: int, second: int) -> str | None:
         return parse_choice(
@@ -107,21 +134,24 @@ def main() -> None:
             )
         )
 
-    pairwise = []
-    for k, (p, n) in enumerate(pairs):
-        # order 1: positive shown as A. order 2: the same pair, swapped.
-        pairwise.append(
+    pairwise_judgements: list[PairwiseJudgement] = []
+    for j, (positive_index, negative_index) in enumerate(pairs):
+        # order 1: positive shown as A, so the correct answer is "A".
+        # order 2: the same pair, swapped, so the correct answer is "B".
+        pairwise_judgements.append(
             {
-                "pos": p,
-                "neg": n,
-                "pos_first": compare(p, n),  # correct answer is "A"
-                "neg_first": compare(n, p),  # correct answer is "B"
-                "n_chars_pos": len(reviews[p]),
-                "n_chars_neg": len(reviews[n]),
+                "pos": positive_index,
+                "neg": negative_index,
+                "pos_first": compare(positive_index, negative_index),
+                "neg_first": compare(negative_index, positive_index),
+                "n_chars_pos": len(reviews[positive_index]),
+                "n_chars_neg": len(reviews[negative_index]),
             }
         )
-        if (k + 1) % 20 == 0:
-            logger.info(f"pairs {k + 1}/{len(pairs)}  ({time.time() - t0:.0f}s)")
+        if (j + 1) % 20 == 0:
+            logger.info(
+                f"pairs {j + 1}/{len(pairs)}  ({time.time() - start_time:.0f}s)"
+            )
 
     OUT.write_text(
         json.dumps(
@@ -130,15 +160,16 @@ def main() -> None:
                 "n_direct": N_DIRECT,
                 "n_pairs": len(pairs),
                 "max_chars": MAX_CHARS,
-                "direct": direct,
-                "pairwise": pairwise,
+                "direct": direct_judgements,
+                "pairwise": pairwise_judgements,
             },
             indent=1,
         ),
         encoding="utf-8",
     )
     logger.info(
-        f"wrote {OUT} ({OUT.stat().st_size / 1024:.0f} KB) in {time.time() - t0:.0f}s"
+        f"wrote {OUT} ({OUT.stat().st_size / 1024:.0f} KB) "
+        f"in {time.time() - start_time:.0f}s"
     )
 
 

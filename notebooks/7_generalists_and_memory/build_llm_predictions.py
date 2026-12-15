@@ -27,23 +27,28 @@ CACHE_PATH = Path(__file__).parent / "data" / "scotus_llm_predictions.json"
 
 
 def main() -> None:
-    test = VectorCache.from_hub(CACHE_REPO, split="test")
-    texts = scotus_opinions(test.dataset, doc_chars=LLM_CHARS)
-    logger.info(f"{len(texts)} opinions, {LLM_CHARS:,} chars each — roughly 30 minutes")
+    test_cache = VectorCache.from_hub(CACHE_REPO, split="test")
+    opinion_texts = scotus_opinions(test_cache.dataset, doc_chars=LLM_CHARS)
+    logger.info(
+        f"{len(opinion_texts)} opinions, {LLM_CHARS:,} chars each — roughly 30 minutes"
+    )
 
     llm = CachedLLM(CACHE_PATH, live=True)
     logger.info(f"{len(llm)} answers already cached")
 
-    for start in range(0, len(texts), BATCH):
-        batch = texts[start : start + BATCH]
+    for start in range(0, len(opinion_texts), BATCH):
+        batch = opinion_texts[start : start + BATCH]
         llm.classify(batch, AREAS)
         logger.info(
-            f"{min(start + BATCH, len(texts))}/{len(texts)} -> {llm.cache_path.name}"
+            f"{min(start + BATCH, len(opinion_texts))}/{len(opinion_texts)} "
+            f"-> {llm.cache_path.name}"
         )
 
-    preds = llm.classify(texts, AREAS)
-    unparsed = sum(p is None for p in preds)
-    logger.info(f"done: {len(preds) - unparsed} parsed, {unparsed} unparsable")
+    predictions = llm.classify(opinion_texts, AREAS)
+    n_unparsed = sum(prediction is None for prediction in predictions)
+    logger.info(
+        f"done: {len(predictions) - n_unparsed} parsed, {n_unparsed} unparsable"
+    )
 
 
 if __name__ == "__main__":

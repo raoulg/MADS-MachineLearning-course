@@ -18,10 +18,20 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import TypedDict
 
 import requests
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
+
+
+class CachedAnswer(TypedDict):
+    """One stored answer: the text the model gave, the label index read from it
+    (`None` when no label could be read), and the model that gave it."""
+
+    raw: str
+    pred: int | None
+    model: str
 
 
 class CachedLLM:
@@ -42,7 +52,7 @@ class CachedLLM:
         self.model = model
         self.live = live
         self.url = url
-        self.store: dict[str, dict] = (
+        self.store: dict[str, CachedAnswer] = (
             json.loads(self.cache_path.read_text(encoding="utf-8"))
             if self.cache_path.exists()
             else {}
@@ -54,14 +64,15 @@ class CachedLLM:
     @staticmethod
     def _key(text: str, labels: tuple[str, ...]) -> str:
         """Content hash, so a cached answer is tied to the exact prompt that produced it."""
-        h = hashlib.sha256()
-        h.update(text.encode())
-        h.update("|".join(labels).encode())
-        return h.hexdigest()[:16]
+        digest = hashlib.sha256()
+        digest.update(text.encode())
+        digest.update("|".join(labels).encode())
+        return digest.hexdigest()[:16]
 
     @staticmethod
-    def _prompt(text: str, labels: tuple[str, ...]) -> str:
-        menu = "\n".join(f"{i + 1}. {a}" for i, a in enumerate(labels))
+    def prompt(text: str, labels: tuple[str, ...]) -> str:
+        """The text that is sent to the model for one document."""
+        menu = "\n".join(f"{i + 1}. {label}" for i, label in enumerate(labels))
         return (
             "Classify this document into one of these categories. Answer with the number "
             f"only.\n\n{menu}\n\nDocument: {text}\n\nAnswer:"
@@ -69,18 +80,19 @@ class CachedLLM:
 
     @staticmethod
     def _parse(raw: str, n_labels: int) -> int | None:
-        for tok in "".join(c if c.isdigit() else " " for c in raw).split():
-            v = int(tok)
-            if 1 <= v <= n_labels:
-                return v - 1
+        """The index of the first number from 1 to `n_labels` in the answer."""
+        digits_only = "".join(char if char.isdigit() else " " for char in raw)
+        for number in map(int, digits_only.split()):
+            if 1 <= number <= n_labels:
+                return number - 1
         return None
 
     def _ask(self, text: str, labels: tuple[str, ...]) -> str:
-        r = requests.post(
+        response = requests.post(
             self.url,
             json={
                 "model": self.model,
-                "prompt": self._prompt(text, labels),
+                "prompt": self.prompt(text, labels),
                 "stream": False,
                 # otherwise the token budget goes to reasoning and the answer comes back empty
                 "think": False,
@@ -88,8 +100,12 @@ class CachedLLM:
             },
             timeout=600,
         )
-        r.raise_for_status()
-        return r.json().get("response", "").strip()
+        response.raise_for_status()
+        return response.json().get("response", "").strip()
+
+    def raw(self, text: str, labels: tuple[str, ...]) -> str:
+        """The answer the model gave for this document, as it came back."""
+        return self.store[self._key(text, labels)]["raw"]
 
     def classify(self, texts: list[str], labels: tuple[str, ...]) -> list[int | None]:
         """Predicted label index per document; `None` where the answer could not be parsed.
@@ -98,19 +114,19 @@ class CachedLLM:
         live one calls ollama for the misses and writes them back, so a second run is
         instant and you extend the cache rather than rebuild it.
         """
-        out: list[int | None] = []
+        predictions: list[int | None] = []
         missing = 0
         for text in texts:
-            k = self._key(text, labels)
-            if k in self.store:
-                out.append(self.store[k]["pred"])
+            key = self._key(text, labels)
+            if key in self.store:
+                predictions.append(self.store[key]["pred"])
             elif self.live:
                 raw = self._ask(text, labels)
-                pred = self._parse(raw, len(labels))
-                self.store[k] = {"raw": raw, "pred": pred, "model": self.model}
-                out.append(pred)
+                prediction = self._parse(raw, len(labels))
+                self.store[key] = {"raw": raw, "pred": prediction, "model": self.model}
+                predictions.append(prediction)
             else:
-                out.append(None)
+                predictions.append(None)
                 missing += 1
 
         if self.live:
@@ -122,7 +138,7 @@ class CachedLLM:
                 "The cache is keyed on the exact prompt text, so a different truncation is "
                 "a different key."
             )
-        return out
+        return predictions
 
     def save(self) -> None:
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
