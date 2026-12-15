@@ -7,8 +7,10 @@ import re
 import threading
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Never
 
 import optuna
 import pandas as pd
@@ -53,7 +55,7 @@ SECOND = ("a wider learning rate range with a skip", "the best lr moves up")
 
 
 @pytest.fixture(autouse=True)
-def quiet(monkeypatch):
+def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
     optuna.logging.set_verbosity(optuna.logging.ERROR)
     monkeypatch.delenv(store_module.TESTER, raising=False)
 
@@ -74,11 +76,11 @@ def study(
     name: str,
     idea: Idea,
     expects: str,
-    values,
+    values: Sequence[float],
     design: Path,
     baseline: list[int],
     final: list[int],
-):
+) -> None:
     """A search of `values`, one trial each, and its baseline and winner, whose repeats
     get `baseline` and `final` rows right."""
     search = StudyLog.search(
@@ -115,7 +117,7 @@ def study(
 
 
 @pytest.fixture
-def store(tmp_path) -> Store:
+def store(tmp_path: Path) -> Store:
     """Alice's store: the second study is run first and builds on the first, so only
     `builds_on` can put the first in front."""
     store = Store(tmp_path / "optuna")
@@ -135,17 +137,19 @@ def store(tmp_path) -> Store:
 
 
 @pytest.fixture
-def folder(tmp_path) -> Path:
+def folder(tmp_path: Path) -> Path:
     out = tmp_path / "exercises"
     out.mkdir()
     return out
 
 
-def page(store: Store, folder: Path, **kw) -> str:
+def page(store: Store, folder: Path, **kw: object) -> str:
     return study_page.page_of(1, folder, store=store, which=lambda _: None, **kw)[0]
 
 
-def test_both_ideas_and_their_expectations_are_on_the_page(store, folder):
+def test_both_ideas_and_their_expectations_are_on_the_page(
+    store: Store, folder: Path
+) -> None:
     text = page(store, folder)
     for words, expects in (FIRST, SECOND):
         assert words in text and expects in text
@@ -163,7 +167,7 @@ def test_both_ideas_and_their_expectations_are_on_the_page(store, folder):
         assert f"id='view-{slug}'" in text
 
 
-def test_the_line_of_ideas_follows_builds_on(store, folder):
+def test_the_line_of_ideas_follows_builds_on(store: Store, folder: Path) -> None:
     text = page(store, folder)
     # the second idea builds on the first: a row below it, joined to it
     first = text.index("class='node' data-study='study-alice-skip' data-parent=''")
@@ -182,8 +186,8 @@ def test_the_line_of_ideas_follows_builds_on(store, folder):
 
 
 def test_each_study_box_gives_its_own_gain_in_points_and_its_standard_error(
-    store, folder
-):
+    store: Store, folder: Path
+) -> None:
     """By hand, with s the standard deviation over the repeats (ddof=0) and the standard
     error sqrt(s_b²/(n_b−1) + s_f²/(n_f−1)):
     alice-skip: 0.633 against 0.833, s² = 1/450 on both sides, se = 0.0471;
@@ -207,7 +211,9 @@ def test_each_study_box_gives_its_own_gain_in_points_and_its_standard_error(
         assert judged not in text
 
 
-def test_an_empty_page_toml_gives_open_slots_and_a_filled_one_its_text(store, folder):
+def test_an_empty_page_toml_gives_open_slots_and_a_filled_one_its_text(
+    store: Store, folder: Path
+) -> None:
     text = page(store, folder)  # no page.toml yet: it is made, with empty keys
     made = (folder / "page.toml").read_text(encoding="utf-8")
     for key in study_page.OWN:
@@ -238,19 +244,21 @@ def test_an_empty_page_toml_gives_open_slots_and_a_filled_one_its_text(store, fo
     assert "What surprised you, against what you expected?" in text
 
 
-def test_a_missing_atlas_does_not_fail_and_says_where_to_get_it(folder):
+def test_a_missing_atlas_does_not_fail_and_says_where_to_get_it(folder: Path) -> None:
     text = study_page.design_tab(folder, which=lambda _: None)
     assert "Atlas is not on this machine" in text
     assert "docs/setup/tooling-setup.md" in text
 
 
-def test_the_architecture_comes_from_the_design_script(store, folder):
+def test_the_architecture_comes_from_the_design_script(
+    store: Store, folder: Path
+) -> None:
     text = page(store, folder)
     assert "<b>hidden</b>" in text and "<b>skip</b>" in text
     assert "@option(&quot;skip&quot;)" in text
 
 
-def test_a_study_without_a_finished_trial_says_so(tmp_path, folder):
+def test_a_study_without_a_finished_trial_says_so(tmp_path: Path, folder: Path) -> None:
     store = Store(tmp_path / "optuna")
     store.root.mkdir()
     (store.root / "login").write_text("alice\n", encoding="utf-8")
@@ -266,7 +274,9 @@ def test_a_study_without_a_finished_trial_says_so(tmp_path, folder):
     assert "No finished trial yet." in text
 
 
-def test_a_search_over_two_datasets_is_drawn_per_dataset(tmp_path, folder):
+def test_a_search_over_two_datasets_is_drawn_per_dataset(
+    tmp_path: Path, folder: Path
+) -> None:
     store = Store(tmp_path / "optuna")
     store.root.mkdir()
     (store.root / "login").write_text("alice\n", encoding="utf-8")
@@ -318,7 +328,9 @@ def test_a_search_over_two_datasets_is_drawn_per_dataset(tmp_path, folder):
     assert "class='s on' text-anchor='middle'>dtd</text>" in space_panel
 
 
-def test_no_runs_stop_the_script_before_page_toml_is_made(tmp_path, folder):
+def test_no_runs_stop_the_script_before_page_toml_is_made(
+    tmp_path: Path, folder: Path
+) -> None:
     empty = Store(tmp_path / "nothing")
     with pytest.raises(SystemExit, match="no runs of lesson 1"):
         page(empty, folder)
@@ -326,11 +338,11 @@ def test_no_runs_stop_the_script_before_page_toml_is_made(tmp_path, folder):
 
 
 def test_runs_that_all_fail_the_format_stop_the_script_saying_so(
-    store, folder, monkeypatch
-):
+    store: Store, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import submit_runs  # ty: ignore[import-not-found]
 
-    def refuse(*args, **kwargs):
+    def refuse(*args: object, **kwargs: object) -> Never:
         raise ValueError("attr 'confusion' is too large")
 
     monkeypatch.setattr(submit_runs, "to_submission", refuse)
@@ -340,7 +352,9 @@ def test_runs_that_all_fail_the_format_stop_the_script_saying_so(
     assert not (folder / "page.toml").exists()
 
 
-def test_submitted_runs_read_no_local_page_toml(store, folder, monkeypatch):
+def test_submitted_runs_read_no_local_page_toml(
+    store: Store, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     subs, _, _ = study_page.read_store(store, 1)
     monkeypatch.setattr(
         study_page,
@@ -360,7 +374,7 @@ def test_submitted_runs_read_no_local_page_toml(store, folder, monkeypatch):
     assert not (folder / "page.toml").exists()
 
 
-def test_page_names_a_page_toml_for_the_store_too(store, folder):
+def test_page_names_a_page_toml_for_the_store_too(store: Store, folder: Path) -> None:
     named = folder / "draft.toml"
     named.write_text('surprised = "The lr did not matter."\n', encoding="utf-8")
     assert "The lr did not matter." in page(store, folder, page=named)
@@ -370,9 +384,9 @@ def test_page_names_a_page_toml_for_the_store_too(store, folder):
 
 
 def test_a_store_that_names_no_one_asks_no_one_and_writes_nothing(
-    tmp_path, folder, monkeypatch
-):
-    def refuse(self):
+    tmp_path: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(self: Store) -> Never:
         raise AssertionError("gh was asked")
 
     monkeypatch.setattr(Store, "login", refuse)
@@ -392,7 +406,7 @@ def test_a_store_that_names_no_one_asks_no_one_and_writes_nothing(
     assert not (store.root / "login").exists()
 
 
-def test_paths_inside_the_repository_are_named_from_its_root(tmp_path):
+def test_paths_inside_the_repository_are_named_from_its_root(tmp_path: Path) -> None:
     inside = study_page.COURSE_ROOT / "artefacts" / "optuna" / "studies.db"
     assert study_page.shown(inside) == "artefacts/optuna/studies.db"
     assert study_page.shown(tmp_path / "studies.db") == str(
@@ -403,7 +417,9 @@ def test_paths_inside_the_repository_are_named_from_its_root(tmp_path):
 @pytest.mark.parametrize(
     "name", ["../secret.svg", "/etc/hosts", "sub/../../secret.svg"]
 )
-def test_a_picture_outside_the_folder_is_refused(tmp_path, folder, name):
+def test_a_picture_outside_the_folder_is_refused(
+    tmp_path: Path, folder: Path, name: str
+) -> None:
     (tmp_path / "secret.svg").write_text(
         "<svg><text>secret</text></svg>", encoding="utf-8"
     )
@@ -412,7 +428,7 @@ def test_a_picture_outside_the_folder_is_refused(tmp_path, folder, name):
     assert "secret</text>" not in text
 
 
-def test_a_picture_inside_the_folder_is_inlined_as_it_is(folder):
+def test_a_picture_inside_the_folder_is_inlined_as_it_is(folder: Path) -> None:
     (folder / "pics").mkdir()
     (folder / "pics" / "idea.svg").write_text(
         "<svg><text>my idea</text></svg>", encoding="utf-8"
@@ -421,10 +437,10 @@ def test_a_picture_inside_the_folder_is_inlined_as_it_is(folder):
     assert "<svg><text>my idea</text></svg>" in text
 
 
-def test_atlas_code_is_tried_when_the_nightly_fails(folder):
+def test_atlas_code_is_tried_when_the_nightly_fails(folder: Path) -> None:
     tried = []
 
-    def run(command, _folder):
+    def run(command: str, _folder: Path) -> tuple[bytes | None, str]:
         tried.append(command)
         if command == "atlas-code-nightly":
             return None, "atlas-code-nightly took more than 60 seconds"
@@ -434,14 +450,14 @@ def test_atlas_code_is_tried_when_the_nightly_fails(folder):
     assert tried == ["atlas-code-nightly", "atlas-code"]
     assert "atlas-code view" in text and "id='atlas-page'" in text
 
-    def fail(command, _folder):
+    def fail(command: str, _folder: Path) -> tuple[bytes | None, str]:
         return None, f"{command} failed"
 
     text = study_page.design_tab(folder, which=lambda c: c, run=fail)
     assert "atlas-code-nightly failed; atlas-code failed" in text
 
 
-def test_a_short_name_drops_what_every_label_shares():
+def test_a_short_name_drops_what_every_label_shares() -> None:
     def named(*labels: str) -> list[str]:
         studies = [
             study_page.Study(
@@ -468,7 +484,9 @@ def test_a_short_name_drops_what_every_label_shares():
     ]
 
 
-def test_a_title_in_page_toml_names_the_study_everywhere(store, folder):
+def test_a_title_in_page_toml_names_the_study_everywhere(
+    store: Store, folder: Path
+) -> None:
     page(store, folder)  # makes page.toml, with an empty [titles]
     toml = folder / "page.toml"
     assert "[titles]" in toml.read_text(encoding="utf-8")
@@ -483,7 +501,7 @@ def test_a_title_in_page_toml_names_the_study_everywhere(store, folder):
     assert study_page.read_titles(folder / "missing.toml") == {}
 
 
-def test_the_design_tab_opens_on_the_forward_of_the_design(folder):
+def test_the_design_tab_opens_on_the_forward_of_the_design(folder: Path) -> None:
     assert study_page.design_route(folder) is None
     (folder / "designs.py").write_text(
         "class Head:\n    pass\n\nDESIGN = Design(Head, space=SPACE)\n",
@@ -494,7 +512,9 @@ def test_the_design_tab_opens_on_the_forward_of_the_design(folder):
     assert study_page.design_route(folder) is None
 
 
-def test_the_explore_tab_holds_every_study_s_finished_trials(store, folder):
+def test_the_explore_tab_holds_every_study_s_finished_trials(
+    store: Store, folder: Path
+) -> None:
     text = page(store, folder)
     blobs = re.findall(r"class='explore-data'>(.*?)</script>", text)
     assert len(blobs) == 1  # both studies are on dtd, scored by accuracy
@@ -514,7 +534,9 @@ def test_the_explore_tab_holds_every_study_s_finished_trials(store, folder):
     assert "class='to-explore' data-study='lesson1-study-alice-skip'" in text
 
 
-def test_a_view_starred_in_stars_json_is_on_the_page(store, folder):
+def test_a_view_starred_in_stars_json_is_on_the_page(
+    store: Store, folder: Path
+) -> None:
     star = {"study": "lesson1-study-alice-skip", "dataset": "dtd", "x": "lr",
             "y": "accuracy", "c": ""}  # fmt: skip
     study_page.write_stars(folder / "stars.json", [star])
@@ -523,7 +545,7 @@ def test_a_view_starred_in_stars_json_is_on_the_page(store, folder):
     assert held is not None and json.loads(held.group(1)) == [star]
 
 
-def test_stars_that_are_not_views_are_refused():
+def test_stars_that_are_not_views_are_refused() -> None:
     with pytest.raises(TypeError):
         study_page.clean_stars({"x": "lr"})
     with pytest.raises(ValueError, match="names its x and y"):
@@ -541,7 +563,9 @@ def test_stars_that_are_not_views_are_refused():
         study_page.clean_stars([{"figure": ""}])
 
 
-def test_the_panels_and_the_scaling_pictures_can_be_starred(store, folder):
+def test_the_panels_and_the_scaling_pictures_can_be_starred(
+    store: Store, folder: Path
+) -> None:
     text = page(store, folder)
     for fid in ("scaling-params-", "scaling-flops-", "overfitting-"):
         assert f"class='card pinnable' data-figure='{fid}" in text
@@ -550,7 +574,7 @@ def test_the_panels_and_the_scaling_pictures_can_be_starred(store, folder):
     assert "id='starred-overview'" in text and "id='stars-here'" in text
 
 
-def test_the_page_server_keeps_the_stars_in_their_file(tmp_path):
+def test_the_page_server_keeps_the_stars_in_their_file(tmp_path: Path) -> None:
     stars = tmp_path / "stars.json"
     server = study_page.page_server("<p>the page</p>", stars)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -580,7 +604,7 @@ def test_the_page_server_keeps_the_stars_in_their_file(tmp_path):
         server.server_close()
 
 
-def test_a_title_is_written_under_titles_and_nothing_else_moves(tmp_path):
+def test_a_title_is_written_under_titles_and_nothing_else_moves(tmp_path: Path) -> None:
     toml = tmp_path / "page.toml"
     toml.write_text(study_page.PAGE_TOML.format(lesson=1), encoding="utf-8")
     before = toml.read_text(encoding="utf-8")
@@ -599,7 +623,7 @@ def test_a_title_is_written_under_titles_and_nothing_else_moves(tmp_path):
         study_page.write_title(toml, "bob-wide", "two\nlines")
 
 
-def test_the_page_server_keeps_a_title_in_page_toml(tmp_path):
+def test_the_page_server_keeps_a_title_in_page_toml(tmp_path: Path) -> None:
     toml = tmp_path / "page.toml"
     toml.write_text('message = "mine"\n', encoding="utf-8")
     server = study_page.page_server("<p>the page</p>", tmp_path / "stars.json", toml)
@@ -630,9 +654,9 @@ def test_the_page_server_keeps_a_title_in_page_toml(tmp_path):
         server.server_close()
 
 
-def test_an_idea_shows_what_it_moved_from_the_idea_it_builds_on():
+def test_an_idea_shows_what_it_moved_from_the_idea_it_builds_on() -> None:
 
-    def winner(score, std, n=3):
+    def winner(score: float, std: float, n: int = 3) -> pd.Series:
         return pd.Series({"score": score, "std": std, "n": n, "dataset": "dtd"})
 
     parent = SimpleNamespace(final=winner(0.8406, 0.002), short="dinov2")
@@ -647,8 +671,8 @@ def test_an_idea_shows_what_it_moved_from_the_idea_it_builds_on():
     assert study_page.on_parent(child, other) is None  # never across datasets
 
 
-def test_an_idea_on_a_cost_shows_what_it_moved_in_its_own_units():
-    def winner(score):
+def test_an_idea_on_a_cost_shows_what_it_moved_in_its_own_units() -> None:
+    def winner(score: float) -> pd.Series:
         return pd.Series({"score": score, "std": 0.0, "n": 1, "dataset": "mitbih"})
 
     parent = SimpleNamespace(final=winner(1200.0), short="handed out")

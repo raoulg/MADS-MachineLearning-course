@@ -5,6 +5,7 @@ import importlib.util
 import runpy
 import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import numpy as np
@@ -21,7 +22,7 @@ FOLDER = (
 )
 
 
-def load(name: str):
+def load(name: str) -> ModuleType:
     # under a name of its own: lesson 1's folder has modules called designs and harness too
     spec = importlib.util.spec_from_file_location(
         f"lesson2_{name}", FOLDER / f"{name}.py"
@@ -42,7 +43,7 @@ def beats(n: int = 4) -> torch.Tensor:
 
 
 @pytest.mark.parametrize("chosen", list(DESIGN.combinations()), ids=str)
-def test_every_combination_gives_batch_by_classes(chosen):
+def test_every_combination_gives_batch_by_classes(chosen: dict[str, bool]) -> None:
     config = Config(width=8, depth=2, **chosen)
     model = Beats(config, n_classes=3)
     assert model(beats()).shape == (4, 3)
@@ -54,17 +55,19 @@ def test_every_combination_gives_batch_by_classes(chosen):
 @pytest.mark.parametrize("downsample", ["pool", "stride"])
 @pytest.mark.parametrize("norm", ["none", "batch", "layer"])
 @pytest.mark.parametrize("depth", [1, 5])
-def test_depth_downsample_and_norm_give_batch_by_classes(depth, norm, downsample):
+def test_depth_downsample_and_norm_give_batch_by_classes(
+    depth: int, norm: str, downsample: str
+) -> None:
     config = Config(width=8, depth=depth, norm=norm, downsample=downsample, skip=True)
     assert Beats(config, n_classes=3)(beats()).shape == (4, 3)
 
 
-def test_options_names_the_axes_of_the_design():
+def test_options_names_the_axes_of_the_design() -> None:
     assert DESIGN.options() == ["parallel", "fold", "skip", "excite", "state", "gate"]
 
 
 @pytest.mark.parametrize("axis", DESIGN.options())
-def test_an_option_changes_what_the_model_computes(axis):
+def test_an_option_changes_what_the_model_computes(axis: str) -> None:
     torch.manual_seed(0)
     model = Beats(Config(width=8, depth=2, **{axis: True}), n_classes=3).eval()
     x = beats()
@@ -73,12 +76,12 @@ def test_an_option_changes_what_the_model_computes(axis):
     assert not torch.allclose(with_it, model(x))
 
 
-def test_a_model_without_a_block_is_refused_by_name():
+def test_a_model_without_a_block_is_refused_by_name() -> None:
     with pytest.raises(ValueError, match="depth must be at least 1"):
         Beats(Config(depth=0), n_classes=3)
 
 
-def test_weights_run_from_plain_to_balanced():
+def test_weights_run_from_plain_to_balanced() -> None:
     counts = np.array([900, 30, 70])
     assert torch.allclose(harness.weights(counts, 0.0), torch.ones(3))
     balanced = harness.weights(counts, 1.0)
@@ -90,26 +93,30 @@ def check(space: dict) -> None:
     Space(space).check(DESIGN.options(), DESIGN.choices(), harness.HARNESS.trainer)
 
 
-def test_the_handed_out_space_searches_every_option():
+def test_the_handed_out_space_searches_every_option() -> None:
     source = (FOLDER / "study.py").read_text(encoding="utf-8")
     for axis in DESIGN.options():
         assert f'"{axis}":' in source
 
 
-def test_check_space_refuses_an_unused_axis():
+def test_check_space_refuses_an_unused_axis() -> None:
     space = {axis: False for axis in DESIGN.options()} | {"dataset": "mitbih"}
     check(space)
     with pytest.raises(ValueError, match="'weight_decay', which neither"):
         check({**space, "weight_decay": 1e-4})
 
 
-def test_the_design_script_runs_to_the_end_and_shows_every_combination(capsys):
+def test_the_design_script_runs_to_the_end_and_shows_every_combination(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     runpy.run_path(str(FOLDER / "designs.py"), run_name="__main__")
     shown = capsys.readouterr().out
     assert "params)" in shown and "classify" in shown
 
 
-def test_make_model_builds_what_a_drawn_config_chooses(monkeypatch):
+def test_make_model_builds_what_a_drawn_config_chooses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # study.py imports its folder's designs and harness by their plain names
     monkeypatch.setitem(sys.modules, "designs", designs)
     monkeypatch.setitem(sys.modules, "harness", harness)

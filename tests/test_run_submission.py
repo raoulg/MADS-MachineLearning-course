@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,8 @@ from run_submission import (  # ty: ignore[import-not-found]
     read_files,
 )
 
+SubmissionFactory = Callable[[str], Submission]
+
 
 def write(root: Path, sub: Submission, rel: str | None = None) -> str:
     rel = rel or sub.relpath()
@@ -26,23 +29,31 @@ def write(root: Path, sub: Submission, rel: str | None = None) -> str:
     return rel
 
 
-def test_valid_file_in_own_directory_passes(tmp_path, submission):
+def test_valid_file_in_own_directory_passes(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     rel = write(tmp_path, submission("alice"))
     assert check(tmp_path, [rel], "alice", set()) == []
 
 
-def test_write_into_another_students_directory(tmp_path, submission):
+def test_write_into_another_students_directory(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     rel = write(tmp_path, submission("bob"))
     problems = check(tmp_path, [rel], "alice", set())
     assert problems == [f"{rel}: written by alice, but this directory belongs to bob"]
 
 
-def test_teacher_may_write_anywhere(tmp_path, submission):
+def test_teacher_may_write_anywhere(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     rel = write(tmp_path, submission("bob"))
     assert check(tmp_path, [rel], "raoulg", {"raoulg"}) == []
 
 
-def test_relabelled_copy_is_caught(tmp_path, submission):
+def test_relabelled_copy_is_caught(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     original = submission("bob")
     write(tmp_path, original)
     copy = original.model_copy(update={"student": "alice"})
@@ -51,7 +62,9 @@ def test_relabelled_copy_is_caught(tmp_path, submission):
     assert problems == [f"{rel}: this run id is already submitted by bob"]
 
 
-def test_file_naming_another_student(tmp_path, submission):
+def test_file_naming_another_student(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     sub = submission("bob")
     rel = write(tmp_path, sub, f"lesson1/alice/{sub.run.run_id}.json")
     problems = check(tmp_path, [rel], "alice", set())
@@ -60,7 +73,7 @@ def test_file_naming_another_student(tmp_path, submission):
     ]
 
 
-def test_invalid_json(tmp_path, submission):
+def test_invalid_json(tmp_path: Path, submission: SubmissionFactory) -> None:
     rel = write(tmp_path, submission("alice"))
     (tmp_path / rel).write_text('{"schema": "mads-run/2",', encoding="utf-8")
     [problem] = check(tmp_path, [rel], "alice", set())
@@ -68,7 +81,7 @@ def test_invalid_json(tmp_path, submission):
     assert problem.endswith("): submit again, do not edit by hand")
 
 
-def test_path_outside_lessons(tmp_path, submission):
+def test_path_outside_lessons(tmp_path: Path, submission: SubmissionFactory) -> None:
     rel = write(tmp_path, submission("alice"))
     (tmp_path / "README.md").write_text("hi\n", encoding="utf-8")
     files = [rel, "README.md", ".github/workflows/validate.yml"]
@@ -82,18 +95,22 @@ def test_path_outside_lessons(tmp_path, submission):
     ]
 
 
-def test_deletion_in_another_students_directory(tmp_path, submission):
+def test_deletion_in_another_students_directory(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     rel = submission("bob").relpath()  # the file is gone from the changed tree
     problems = check(tmp_path, [rel], "alice", set())
     assert problems == [f"{rel}: deleted by alice, but this directory belongs to bob"]
 
 
-def test_deleting_own_file_passes(tmp_path, submission):
+def test_deleting_own_file_passes(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     rel = submission("alice").relpath()
     assert check(tmp_path, [rel], "alice", set()) == []
 
 
-def test_symlink_is_refused(tmp_path, submission):
+def test_symlink_is_refused(tmp_path: Path, submission: SubmissionFactory) -> None:
     sub = submission("alice")
     (tmp_path / "secret.txt").write_text("x", encoding="utf-8")
     path = tmp_path / sub.relpath()
@@ -103,7 +120,9 @@ def test_symlink_is_refused(tmp_path, submission):
     assert "a symbolic link" in problem
 
 
-def test_whole_repository_without_files(tmp_path, submission):
+def test_whole_repository_without_files(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     write(tmp_path, submission("alice"))
     write(tmp_path, submission("bob"))
     assert check(tmp_path, None, None, set()) == []
@@ -120,7 +139,9 @@ def test_whole_repository_without_files(tmp_path, submission):
         "lesson1/alice/{id}.JSON",
     ],
 )
-def test_odd_paths_are_refused_first(tmp_path, submission, bad):
+def test_odd_paths_are_refused_first(
+    tmp_path: Path, submission: SubmissionFactory, bad: str
+) -> None:
     sub = submission("alice")
     write(tmp_path, sub)
     rel = bad.format(id=sub.run.run_id)
@@ -129,7 +150,9 @@ def test_odd_paths_are_refused_first(tmp_path, submission, bad):
     assert not any(c in problem for c in "\n\r\u2028")
 
 
-def test_files_from_is_nul_separated(tmp_path, submission):
+def test_files_from_is_nul_separated(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     a = submission("alice").relpath()
     listing = tmp_path / "changed.z"
     listing.write_bytes(f"{a}\0README.md\u2028{a}\0".encode())
@@ -138,13 +161,17 @@ def test_files_from_is_nul_separated(tmp_path, submission):
     assert read_files([f"{a}\u2028b"], None) == [f"{a}\u2028b"]
 
 
-def test_owner_must_match_the_author_exactly(tmp_path, submission):
+def test_owner_must_match_the_author_exactly(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     rel = write(tmp_path, submission("alice"))
     problems = check(tmp_path, [rel], "Alice", set())
     assert problems == [f"{rel}: written by Alice, but this directory belongs to alice"]
 
 
-def test_copy_under_a_new_run_id_is_caught(tmp_path, submission):
+def test_copy_under_a_new_run_id_is_caught(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     original = submission("bob")
     write(tmp_path, original)
     run = original.run.model_copy(update={"run_id": "f" * 32, "run_name": "mine"})
@@ -156,7 +183,7 @@ def test_copy_under_a_new_run_id_is_caught(tmp_path, submission):
     ]
 
 
-def invalid(tmp_path, sub, **run_fields) -> list[str]:
+def invalid(tmp_path: Path, sub: Submission, **run_fields: object) -> list[str]:
     data = json.loads(sub.dump())
     data["run"].update(run_fields)
     path = tmp_path / sub.relpath()
@@ -192,7 +219,13 @@ FLOAT = {
         ("artifacts", {"weights.pt": "x"}, "only"),
     ],
 )
-def test_content_limits(tmp_path, submission, field, value, expected):
+def test_content_limits(
+    tmp_path: Path,
+    submission: SubmissionFactory,
+    field: str,
+    value: object,
+    expected: str | None,
+) -> None:
     problems = invalid(tmp_path, submission("alice"), **{field: value})
     if expected is None:
         assert problems == []
@@ -200,7 +233,9 @@ def test_content_limits(tmp_path, submission, field, value, expected):
         assert any(expected in p for p in problems), problems
 
 
-def test_a_param_with_its_distribution_passes(tmp_path, submission):
+def test_a_param_with_its_distribution_passes(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     run = {"params": {"lr": 0.003}, "distributions": {"lr": FLOAT}}
     assert invalid(tmp_path, submission("alice"), **run) == []
 
@@ -213,17 +248,23 @@ def test_a_param_with_its_distribution_passes(tmp_path, submission):
         {"name": "CategoricalDistribution", "attributes": {"choices": ["a"], "x": 1}},
     ],
 )
-def test_a_malformed_distribution_is_refused(tmp_path, submission, dist):
+def test_a_malformed_distribution_is_refused(
+    tmp_path: Path, submission: SubmissionFactory, dist: dict[str, object]
+) -> None:
     run = {"params": {"lr": 0.003}, "distributions": {"lr": dist}}
     assert invalid(tmp_path, submission("alice"), **run) != []
 
 
-def test_a_pruned_trial_without_a_value_passes(tmp_path, submission):
+def test_a_pruned_trial_without_a_value_passes(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     run = {"status": "PRUNED", "value": None}
     assert invalid(tmp_path, submission("alice"), **run) == []
 
 
-def test_a_stored_role_ablation_reads_as_control(tmp_path, submission):
+def test_a_stored_role_ablation_reads_as_control(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     sub = submission("alice")
     data = json.loads(sub.dump())
     data["run"]["attrs"]["role"] = "ablation"
@@ -233,7 +274,9 @@ def test_a_stored_role_ablation_reads_as_control(tmp_path, submission):
     assert run_submission.load(path).run.attrs["role"] == "control"
 
 
-def test_builds_on_classmates_runs_passes(tmp_path, submission):
+def test_builds_on_classmates_runs_passes(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     refs = f"lesson1/bob/{'a' * 32},lesson2/Carol-1/{'b' * 32}"
     attrs = {"role": "final", "builds_on": refs}
     assert invalid(tmp_path, submission("alice"), attrs=attrs) == []
@@ -252,12 +295,16 @@ def test_builds_on_classmates_runs_passes(tmp_path, submission):
         "",
     ],
 )
-def test_malformed_builds_on_is_refused(tmp_path, submission, value):
+def test_malformed_builds_on_is_refused(
+    tmp_path: Path, submission: SubmissionFactory, value: str
+) -> None:
     problems = invalid(tmp_path, submission("alice"), attrs={"builds_on": value})
     assert any("is not a submission_ref" in p for p in problems), problems
 
 
-def test_builds_on_itself_is_refused(tmp_path, submission):
+def test_builds_on_itself_is_refused(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     sub = submission("alice")
     attrs = {
         "builds_on": f"lesson1/bob/{'a' * 32},{sub.relpath().removesuffix('.json')}"
@@ -267,14 +314,18 @@ def test_builds_on_itself_is_refused(tmp_path, submission):
     assert problem.endswith("attr 'builds_on' names this run itself")
 
 
-def test_builds_on_itself_in_another_case_is_refused(tmp_path, submission):
+def test_builds_on_itself_in_another_case_is_refused(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     sub = submission("alice")
     attrs = {"builds_on": f"lesson1/Alice/{sub.run.run_id}"}
     [problem] = invalid(tmp_path, sub, attrs=attrs)
     assert problem.endswith("attr 'builds_on' names this run itself")
 
 
-def test_explain_gives_a_model_level_error_without_a_location(submission):
+def test_explain_gives_a_model_level_error_without_a_location(
+    submission: SubmissionFactory,
+) -> None:
     data = json.loads(submission("alice").dump())
     data["run"]["attrs"]["builds_on"] = f"lesson1/alice/{data['run']['run_id']}"
     with pytest.raises(ValidationError) as e:
@@ -282,12 +333,20 @@ def test_explain_gives_a_model_level_error_without_a_location(submission):
     assert explain(e.value) == ["Value error, attr 'builds_on' names this run itself"]
 
 
-def test_design_script_is_an_allowed_artifact(tmp_path, submission):
+def test_design_script_is_an_allowed_artifact(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     design = "import torch\n\nmodel = torch.nn.Linear(4, 2)\n"
     assert invalid(tmp_path, submission("alice"), artifacts={"design.py": design}) == []
 
 
-def with_idea(sub, words, parents=(), author=None, experiment=None):
+def with_idea(
+    sub: Submission,
+    words: str,
+    parents: Sequence[str] = (),
+    author: str | None = None,
+    experiment: str | None = None,
+) -> Submission:
     """`sub` with a study that carries the idea `words`, built on `parents`."""
     author = author or sub.student.lower()
     id_ = idea_id(author, words, list(parents))
@@ -304,7 +363,7 @@ def with_idea(sub, words, parents=(), author=None, experiment=None):
     return Submission.model_validate(data)
 
 
-def study_attrs(tmp_path, sub, **attrs) -> list[str]:
+def study_attrs(tmp_path: Path, sub: Submission, **attrs: object) -> list[str]:
     """The problems of `sub` after its study attrs are changed by hand."""
     data = json.loads(sub.dump())
     for key, value in attrs.items():
@@ -318,7 +377,7 @@ def study_attrs(tmp_path, sub, **attrs) -> list[str]:
     return check(tmp_path, [sub.relpath()], sub.student, set())
 
 
-def test_idea_id_holds_author_words_and_parents():
+def test_idea_id_holds_author_words_and_parents() -> None:
     base = idea_id("alice", "does depth help on eurosat", [])
     assert base == idea_id("Alice", "Does  depth help\non EuroSAT", [])
     assert base != idea_id("bob", "does depth help on eurosat", [])
@@ -329,7 +388,7 @@ def test_idea_id_holds_author_words_and_parents():
     )
 
 
-def test_idea_name_reads_three_bytes_of_the_id():
+def test_idea_name_reads_three_bytes_of_the_id() -> None:
     assert idea_name("000000" + "f" * 58) == f"{ADJECTIVES[0]}-{ANIMALS[0]}-00"
     assert idea_name("01ffc8" + "0" * 58) == f"{ADJECTIVES[1]}-{ANIMALS[255]}-00"
     assert len(set(ADJECTIVES)) == 256 and len(set(ANIMALS)) == 256
@@ -337,12 +396,16 @@ def test_idea_name_reads_three_bytes_of_the_id():
         assert IDEA_NAME.fullmatch(f"{word}-{word}-07")
 
 
-def test_a_study_with_its_idea_passes(tmp_path, submission):
+def test_a_study_with_its_idea_passes(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     rel = write(tmp_path, with_idea(submission("Alice"), "does depth help on eurosat"))
     assert check(tmp_path, [rel], "Alice", set()) == []
 
 
-def test_an_idea_builds_on_a_published_idea(tmp_path, submission):
+def test_an_idea_builds_on_a_published_idea(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     parent = with_idea(submission("bob"), "norm in the hidden block")
     write(tmp_path, parent)
     child = with_idea(
@@ -352,7 +415,9 @@ def test_an_idea_builds_on_a_published_idea(tmp_path, submission):
     assert check(tmp_path, [rel], "alice", set()) == []
 
 
-def test_an_idea_on_two_parents_in_one_pull_request(tmp_path, submission):
+def test_an_idea_on_two_parents_in_one_pull_request(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     first = with_idea(submission("alice"), "depth on eurosat")
     second = with_idea(submission("alice"), "norm in the hidden block")
     names = [first.idea()[0], second.idea()[0]]
@@ -361,7 +426,9 @@ def test_an_idea_on_two_parents_in_one_pull_request(tmp_path, submission):
     assert check(tmp_path, rels, "alice", set()) == []
 
 
-def test_an_unpublished_parent_is_refused(tmp_path, submission):
+def test_an_unpublished_parent_is_refused(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     child = with_idea(submission("alice"), "depth and norm together", ["zany-heron-41"])
     rel = write(tmp_path, child)
     problems = check(tmp_path, [rel], "alice", set())
@@ -369,12 +436,14 @@ def test_an_unpublished_parent_is_refused(tmp_path, submission):
     assert "builds on the idea zany-heron-41, which is not in the class" in problems[0]
 
 
-def test_another_students_idea_is_refused(submission):
+def test_another_students_idea_is_refused(submission: SubmissionFactory) -> None:
     with pytest.raises(ValidationError, match="'idea_author' is 'bob'"):
         with_idea(submission("alice"), "does depth help on eurosat", author="bob")
 
 
-def test_the_course_is_the_author_of_a_handed_out_study_only(submission):
+def test_the_course_is_the_author_of_a_handed_out_study_only(
+    submission: SubmissionFactory,
+) -> None:
     handed_out = with_idea(
         submission("alice"), "lesson 1 as handed out", author="course"
     )
@@ -404,13 +473,20 @@ def test_the_course_is_the_author_of_a_handed_out_study_only(submission):
         ({"idea_name": 7}, "are text"),
     ],
 )
-def test_an_idea_edited_by_hand_is_refused(tmp_path, submission, attrs, expected):
+def test_an_idea_edited_by_hand_is_refused(
+    tmp_path: Path,
+    submission: SubmissionFactory,
+    attrs: dict[str, object],
+    expected: str,
+) -> None:
     sub = with_idea(submission("alice"), "does depth help on eurosat")
     problems = study_attrs(tmp_path, sub, **attrs)
     assert len(problems) == 1 and expected in problems[0]
 
 
-def test_one_name_stands_for_one_idea(tmp_path, submission, monkeypatch):
+def test_one_name_stands_for_one_idea(
+    tmp_path: Path, submission: SubmissionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("run_submission.idea_name", lambda id_: "zany-heron-41")
     write(tmp_path, with_idea(submission("bob"), "norm in the hidden block"))
     rel = write(tmp_path, with_idea(submission("alice"), "depth on eurosat"))
@@ -468,8 +544,11 @@ LOG_RANGE = {"low": 0.001, "high": 0.1, "log": True, "step": None}
     ],
 )
 def test_what_optuna_would_refuse_is_refused(
-    tmp_path, submission, run_fields, expected
-):
+    tmp_path: Path,
+    submission: SubmissionFactory,
+    run_fields: dict[str, object],
+    expected: str,
+) -> None:
     problems = invalid(tmp_path, submission("alice"), **run_fields)
     if not expected:
         assert problems == []
@@ -488,12 +567,16 @@ def test_what_optuna_would_refuse_is_refused(
         {"low": 0.1, "high": 1.0, "log": False, "step": 0},
     ],
 )
-def test_a_range_optuna_cannot_build_is_refused(tmp_path, submission, attributes):
+def test_a_range_optuna_cannot_build_is_refused(
+    tmp_path: Path, submission: SubmissionFactory, attributes: dict[str, object]
+) -> None:
     dist = {"lr": {"name": "FloatDistribution", "attributes": attributes}}
     assert invalid(tmp_path, submission("alice"), distributions=dist)
 
 
-def test_an_int_param_follows_its_step(tmp_path, submission):
+def test_an_int_param_follows_its_step(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     attributes = {"low": 32, "high": 128, "log": False, "step": 32}
     dist = {"width": {"name": "IntDistribution", "attributes": attributes}}
     sub = submission("alice")
@@ -502,21 +585,25 @@ def test_an_int_param_follows_its_step(tmp_path, submission):
     assert invalid(tmp_path, sub, params={"width": 96.0}, distributions=dist)
 
 
-def raw_problems(tmp_path, sub, text: str) -> list[str]:
+def raw_problems(tmp_path: Path, sub: Submission, text: str) -> list[str]:
     path = tmp_path / sub.relpath()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return check(tmp_path, [sub.relpath()], sub.student, set())
 
 
-def test_a_key_that_is_there_twice_is_refused(tmp_path, submission):
+def test_a_key_that_is_there_twice_is_refused(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     sub = submission("alice")
     text = sub.dump().replace('"lesson": 1,', '"lesson": 1, "lesson": 1,', 1)
     problems = raw_problems(tmp_path, sub, text)
     assert len(problems) == 1 and "a key is there twice" in problems[0]
 
 
-def test_a_lone_surrogate_is_refused(tmp_path, submission):
+def test_a_lone_surrogate_is_refused(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     sub = submission("alice")
     text = sub.dump().replace('"baseline"', '"\\udfff"', 1)
     problems = raw_problems(tmp_path, sub, text)
@@ -524,7 +611,9 @@ def test_a_lone_surrogate_is_refused(tmp_path, submission):
 
 
 @pytest.mark.parametrize("depth", [300, 100_000])
-def test_deep_nesting_is_a_problem_not_a_crash(tmp_path, submission, depth):
+def test_deep_nesting_is_a_problem_not_a_crash(
+    tmp_path: Path, submission: SubmissionFactory, depth: int
+) -> None:
     sub = submission("alice")
     nested = "[" * depth + "]" * depth
     text = sub.dump().replace('"dataset": "dtd"', f'"dataset": {nested}', 1)
@@ -532,18 +621,28 @@ def test_deep_nesting_is_a_problem_not_a_crash(tmp_path, submission, depth):
     assert len(problems) == 1 and "nested too deep" in problems[0]
 
 
-def test_a_key_outside_ascii_is_refused(tmp_path, submission):
+def test_a_key_outside_ascii_is_refused(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     problems = invalid(tmp_path, submission("alice"), attrs={"аccuracy": 1})
     assert len(problems) == 1 and "attr key" in problems[0]
 
 
-def test_a_newline_in_a_key_stays_on_its_line(tmp_path, submission):
+def test_a_newline_in_a_key_stays_on_its_line(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
     key = "x\n::warning::injected"
     problems = invalid(tmp_path, submission("alice"), params={key: [1]})
     assert problems and all("\n" not in p for p in problems)
 
 
-def with_metrics(s, metrics, objective=None, value=None, std=None):
+def with_metrics(
+    s: Submission,
+    metrics: Mapping[str, object],
+    objective: str | None = None,
+    value: float | None = None,
+    std: Mapping[str, object] | None = None,
+) -> Submission:
     attrs = {**s.run.attrs, "metrics": metrics}
     if std is not None:
         attrs["metrics_std"] = std
@@ -572,7 +671,9 @@ METRICS = {
 }
 
 
-def test_a_run_on_macro_recall_names_its_objective_and_reads_every_metric(submission):
+def test_a_run_on_macro_recall_names_its_objective_and_reads_every_metric(
+    submission: SubmissionFactory,
+) -> None:
     s = with_metrics(submission("alice"), METRICS, objective="macro_recall", value=0.5)
     assert s.objective() == "macro_recall"
     assert s.metric("accuracy") == 0.9
@@ -581,7 +682,7 @@ def test_a_run_on_macro_recall_names_its_objective_and_reads_every_metric(submis
     assert "recall/F" in s.metric_names()
 
 
-def test_a_run_without_metrics_is_on_accuracy(submission):
+def test_a_run_without_metrics_is_on_accuracy(submission: SubmissionFactory) -> None:
     s = submission("alice")
     assert s.objective() == "accuracy"
     assert s.metric("accuracy") == s.run.value
@@ -600,26 +701,30 @@ def test_a_run_without_metrics_is_on_accuracy(submission):
     ],
 )
 def test_the_check_refuses_metrics_it_cannot_read(
-    submission, metrics, objective, value, problem
-):
+    submission: SubmissionFactory,
+    metrics: Mapping[str, object],
+    objective: str | None,
+    value: float,
+    problem: str,
+) -> None:
     with pytest.raises(ValidationError, match=problem):
         with_metrics(submission("alice"), metrics, objective=objective, value=value)
 
 
-def test_a_spread_is_at_least_zero(submission):
+def test_a_spread_is_at_least_zero(submission: SubmissionFactory) -> None:
     std = {**METRICS, "accuracy": -0.1}
     with pytest.raises(ValidationError, match="at least 0"):
         with_metrics(submission("alice"), METRICS, value=0.9, std=std)
 
 
-def with_confusion(s, confusion):
+def with_confusion(s: Submission, confusion: object) -> Submission:
     run = s.run.model_copy(update={"attrs": {**s.run.attrs, "confusion": confusion}})
     return Submission.model_validate(
         s.model_copy(update={"run": run}).model_dump(by_alias=True)
     )
 
 
-def test_a_run_carries_its_confusion(submission):
+def test_a_run_carries_its_confusion(submission: SubmissionFactory) -> None:
     confusion = {"classes": ["N", "F"], "counts": [[9, 1], [3, 7]]}
     assert (
         with_confusion(submission("alice"), confusion).run.attrs["confusion"]
@@ -635,7 +740,7 @@ MIX_CLASSES = [
 ]
 
 
-def test_a_run_of_321_classes_fits(submission):
+def test_a_run_of_321_classes_fits(submission: SubmissionFactory) -> None:
     classes = [*MIX_CLASSES, *(f"mix/class {i}" for i in range(321 - len(MIX_CLASSES)))]
     n = len(classes)
     counts = [[100 if i == j else 1 for j in range(n)] for i in range(n)]
@@ -657,14 +762,22 @@ def test_a_run_of_321_classes_fits(submission):
         ({"classes": ["N", "F"], "counts": [[1, -1], [0, 1]]}, "2 x 2 whole numbers"),
     ],
 )
-def test_the_check_refuses_a_confusion_it_cannot_read(submission, confusion, problem):
+def test_the_check_refuses_a_confusion_it_cannot_read(
+    submission: SubmissionFactory, confusion: object, problem: str
+) -> None:
     with pytest.raises(ValidationError, match=problem):
         with_confusion(submission("alice"), confusion)
 
 
 def with_measures(
-    s, measures, objective, value, minimised=("total_cost",), std=None, schema=None
-):
+    s: Submission,
+    measures: dict[str, float],
+    objective: str,
+    value: float,
+    minimised: Sequence[str] = ("total_cost",),
+    std: dict[str, float] | None = None,
+    schema: str | None = None,
+) -> Submission:
     """`s` as a run of a lesson 6 study: with `measures`, the study naming `minimised`
     as better lower and minimising its objective when it is one of them."""
     attrs = {**s.run.attrs, "metrics": METRICS, "measures": measures}
@@ -694,7 +807,9 @@ def with_measures(
     return Submission.model_validate(dumped)
 
 
-def test_a_run_on_a_measure_minimises_it_and_reads_it_beside_the_metrics(submission):
+def test_a_run_on_a_measure_minimises_it_and_reads_it_beside_the_metrics(
+    submission: SubmissionFactory,
+) -> None:
     s = with_measures(
         submission("alice"), {"total_cost": 812.0, "referred": 0.04}, "total_cost",
         812.0, std={"total_cost": 3.0, "referred": 0.0},
@@ -708,7 +823,9 @@ def test_a_run_on_a_measure_minimises_it_and_reads_it_beside_the_metrics(submiss
     assert s.metric_names()[-2:] == ["total_cost", "referred"]
 
 
-def test_a_run_with_measures_is_schema_3_and_one_without_stays_2(submission):
+def test_a_run_with_measures_is_schema_3_and_one_without_stays_2(
+    submission: SubmissionFactory,
+) -> None:
     plain = submission("alice")
     assert plain.schema_ == "mads-run/2"
     assert Submission.model_validate(plain.model_dump(by_alias=True)) == plain
@@ -720,7 +837,9 @@ def test_a_run_with_measures_is_schema_3_and_one_without_stays_2(submission):
     assert Submission.model_validate(as_three).schema_ == "mads-run/3"
 
 
-def test_a_handed_out_study_may_minimise_a_measure(submission):
+def test_a_handed_out_study_may_minimise_a_measure(
+    submission: SubmissionFactory,
+) -> None:
     s = with_measures(submission("alice"), {"total_cost": 812.0}, "total_cost", 812.0)
     run = s.run.model_copy(update={"experiment": "lesson6-notebook"})
     dumped = s.model_copy(update={"run": run}).model_dump(by_alias=True)
@@ -740,13 +859,20 @@ def test_a_handed_out_study_may_minimise_a_measure(submission):
     ],
 )  # fmt: skip
 def test_the_check_refuses_measures_it_cannot_read(
-    submission, measures, objective, value, minimised, problem
-):
+    submission: SubmissionFactory,
+    measures: dict[str, float],
+    objective: str,
+    value: float,
+    minimised: list[str],
+    problem: str,
+) -> None:
     with pytest.raises(ValidationError, match=problem):
         with_measures(submission("alice"), measures, objective, value, minimised)
 
 
-def test_the_direction_follows_the_minimised_measures(submission):
+def test_the_direction_follows_the_minimised_measures(
+    submission: SubmissionFactory,
+) -> None:
     s = with_measures(submission("alice"), {"total_cost": 812.0}, "total_cost", 812.0)
     study = s.run.study.model_copy(update={"direction": "maximize"})
     dumped = s.model_copy(

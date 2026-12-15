@@ -4,16 +4,23 @@ import json
 import subprocess
 import sys
 import uuid
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 
 import optuna
 import pytest
 import submit_runs  # ty: ignore[import-not-found]
-from gitworld import gitconfig, run  # ty: ignore[import-not-found]  (conftest puts scripts/ on sys.path)
+from gitworld import World, gitconfig, run  # ty: ignore[import-not-found]  (conftest puts scripts/ on sys.path)
 from optuna.artifacts import FileSystemArtifactStore, upload_artifact
+from run_submission import Submission  # ty: ignore[import-not-found]
+
+MakeSubmission = Callable[..., Submission]
 
 
-def test_submit_cycle(world, submission, capsys):
+def test_submit_cycle(
+    world: World, submission: MakeSubmission, capsys: pytest.CaptureFixture[str]
+) -> None:
     first = [submission("alice"), submission("alice")]
 
     submit_runs.submit(world.clone, 1, "alice", first)
@@ -51,7 +58,9 @@ def test_submit_cycle(world, submission, capsys):
     assert len(world.creates()) == 2
 
 
-def test_already_on_upstream_is_not_written_again(world, submission):
+def test_already_on_upstream_is_not_written_again(
+    world: World, submission: MakeSubmission
+) -> None:
     mine = submission("alice")
     submit_runs.submit(world.clone, 1, "alice", [mine])
     # the same run reaches main another way, submitted at another moment
@@ -65,7 +74,9 @@ def test_already_on_upstream_is_not_written_again(world, submission):
     assert world.files_in_pr() == [mine.relpath()]
 
 
-def test_two_lessons_get_two_pull_requests(world, submission):
+def test_two_lessons_get_two_pull_requests(
+    world: World, submission: MakeSubmission
+) -> None:
     submit_runs.submit(world.clone, 1, "alice", [submission("alice", lesson=1)])
     submit_runs.submit(world.clone, 2, "alice", [submission("alice", lesson=2)])
     heads = [c[c.index("--head") + 1] for c in world.creates()]
@@ -73,7 +84,9 @@ def test_two_lessons_get_two_pull_requests(world, submission):
     assert len(world.files_in_pr("lesson2")) == 1
 
 
-def test_a_pull_request_from_someone_elses_branch_is_not_ours(world, submission):
+def test_a_pull_request_from_someone_elses_branch_is_not_ours(
+    world: World, submission: MakeSubmission
+) -> None:
     world.state.write_text(
         json.dumps(
             [
@@ -94,7 +107,9 @@ def test_a_pull_request_from_someone_elses_branch_is_not_ours(world, submission)
     assert len(world.creates()) == 1
 
 
-def test_a_second_clone_and_a_lagging_branch(world, submission, capsys):
+def test_a_second_clone_and_a_lagging_branch(
+    world: World, submission: MakeSubmission, capsys: pytest.CaptureFixture[str]
+) -> None:
     x, y, z = submission("alice"), submission("alice"), submission("alice")
     submit_runs.submit(world.clone, 1, "alice", [x])
 
@@ -111,7 +126,9 @@ def test_a_second_clone_and_a_lagging_branch(world, submission, capsys):
     assert len(world.creates()) == 1
 
 
-def test_fork_branch_deleted_after_the_merge(world, submission):
+def test_fork_branch_deleted_after_the_merge(
+    world: World, submission: MakeSubmission
+) -> None:
     x, y = submission("alice"), submission("alice")
     submit_runs.submit(world.clone, 1, "alice", [x])
     world.squash_merge()
@@ -122,7 +139,9 @@ def test_fork_branch_deleted_after_the_merge(world, submission):
     assert len(world.creates()) == 2
 
 
-def test_a_run_deleted_locally_leaves_the_pull_request(world, submission, capsys):
+def test_a_run_deleted_locally_leaves_the_pull_request(
+    world: World, submission: MakeSubmission, capsys: pytest.CaptureFixture[str]
+) -> None:
     x, y = submission("alice"), submission("alice")
     submit_runs.submit(world.clone, 1, "alice", [x, y])
     submit_runs.submit(world.clone, 1, "alice", [x], prune=True)
@@ -137,14 +156,21 @@ def test_a_run_deleted_locally_leaves_the_pull_request(world, submission, capsys
     assert world.on_upstream() == [x.relpath()]
 
 
-def test_without_prune_nothing_is_removed(world, submission):
+def test_without_prune_nothing_is_removed(
+    world: World, submission: MakeSubmission
+) -> None:
     x, y = submission("alice"), submission("alice")
     submit_runs.submit(world.clone, 1, "alice", [x, y])
     submit_runs.submit(world.clone, 1, "alice", [x])
     assert world.files_in_pr() == sorted([x.relpath(), y.relpath()])
 
 
-def test_commit_without_a_git_identity(world, submission, tmp_path, monkeypatch):
+def test_commit_without_a_git_identity(
+    world: World,
+    submission: MakeSubmission,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     bare = tmp_path / "gitconfig-no-user"
     bare.write_text(gitconfig(tmp_path, user=False), encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(bare))
@@ -154,7 +180,9 @@ def test_commit_without_a_git_identity(world, submission, tmp_path, monkeypatch)
     assert author == "alice <alice@users.noreply.github.com>"
 
 
-def test_untracked_files_outside_lessons_do_not_block(world, submission):
+def test_untracked_files_outside_lessons_do_not_block(
+    world: World, submission: MakeSubmission
+) -> None:
     (world.clone / "notes.txt").write_text("mine\n", encoding="utf-8")
     submit_runs.submit(world.clone, 1, "alice", [submission("alice")])
     assert len(world.creates()) == 1
@@ -166,7 +194,9 @@ def test_untracked_files_outside_lessons_do_not_block(world, submission):
     assert "uncommitted changes" in str(e.value)
 
 
-def test_no_pr_pushes_and_stops(world, submission, capsys):
+def test_no_pr_pushes_and_stops(
+    world: World, submission: MakeSubmission, capsys: pytest.CaptureFixture[str]
+) -> None:
     submit_runs.submit(world.clone, 1, "alice", [submission("alice")], open_pr=False)
     assert world.fork_tip()
     assert world.gh_calls() == []
@@ -177,8 +207,11 @@ def test_no_pr_pushes_and_stops(world, submission, capsys):
 
 
 def test_without_gh_it_pushes_and_gives_the_compare_url(
-    world, submission, capsys, monkeypatch
-):
+    world: World,
+    submission: MakeSubmission,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(submit_runs, "gh_available", lambda: False)
     submit_runs.submit(world.clone, 1, "alice", [submission("alice")])
     assert world.fork_tip()
@@ -188,7 +221,7 @@ def test_without_gh_it_pushes_and_gives_the_compare_url(
     assert "https://github.com/class/runs/compare/main...alice:lesson1" in out
 
 
-def test_clone_without_upstream(world, submission):
+def test_clone_without_upstream(world: World, submission: MakeSubmission) -> None:
     run("git", "remote", "remove", "upstream", cwd=world.clone)
     with pytest.raises(SystemExit) as e:
         submit_runs.submit(world.clone, 1, "alice", [submission("alice")])
@@ -196,25 +229,27 @@ def test_clone_without_upstream(world, submission):
     assert "fetch upstream" in str(e.value)
 
 
-def test_logins_that_disagree_stop(world):
+def test_logins_that_disagree_stop(world: World) -> None:
     with pytest.raises(SystemExit) as e:
         submit_runs.resolve_login("bob", world.clone)
     assert "--student says bob" in str(e.value)
     assert "gh api user says alice" in str(e.value)
 
 
-def test_login_takes_gh_spelling(world, monkeypatch):
+def test_login_takes_gh_spelling(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FAKE_GH_LOGIN", "Alice")
     assert submit_runs.resolve_login("alice", world.clone) == "Alice"
     assert submit_runs.resolve_login(None, world.clone) == "Alice"
 
 
-def test_login_from_origin_without_gh(world, monkeypatch):
+def test_login_from_origin_without_gh(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(submit_runs, "gh", lambda *args: None)
     assert submit_runs.resolve_login(None, world.clone) == "alice"
 
 
-def test_github_slug():
+def test_github_slug() -> None:
     assert submit_runs.github_slug("git@github.com:alice/mads-runs.git") == (
         "alice/mads-runs"
     )
@@ -224,7 +259,7 @@ def test_github_slug():
     assert submit_runs.github_slug("/tmp/fork.git") is None
 
 
-def test_list_shows_the_outcome_of_a_run_over_repeats(tmp_path):
+def test_list_shows_the_outcome_of_a_run_over_repeats(tmp_path: Path) -> None:
     store, _ = local_store(
         tmp_path,
         [("lesson1-notebook-runs", "base", {"n_repeats": 5, "accuracy_std": 0.0123})],
@@ -233,7 +268,13 @@ def test_list_shows_the_outcome_of_a_run_over_repeats(tmp_path):
     assert submit_runs.summarize(found) == "accuracy=0.5 ± 0.012 (n=5)"
 
 
-def local_store(tmp_path, trials) -> tuple["submit_runs.Store", dict[str, str]]:
+def local_store(
+    tmp_path: Path,
+    trials: Sequence[
+        tuple[str, str, dict[str, object]]
+        | tuple[str, str, dict[str, object], dict[str, str]]
+    ],
+) -> tuple[submit_runs.Store, dict[str, str]]:
     """A student's Optuna store with `trials`, (study, name, attrs) each, complete, with
     the value 0.5 and a design script; the store and the run id by name."""
     optuna.logging.set_verbosity(optuna.logging.ERROR)
@@ -250,7 +291,7 @@ def local_store(tmp_path, trials) -> tuple["submit_runs.Store", dict[str, str]]:
             load_if_exists=True,
         )
         trial = study.ask()
-        ids[name] = attrs.get("run_id") or uuid.uuid4().hex
+        ids[name] = str(attrs.get("run_id") or uuid.uuid4().hex)
         for key, value in {
             "run_id": ids[name],
             "name": name,
@@ -272,7 +313,9 @@ def local_store(tmp_path, trials) -> tuple["submit_runs.Store", dict[str, str]]:
     return submit_runs.Store(path), ids
 
 
-def submit_main(monkeypatch, world, store, *extra: str) -> list[str]:
+def submit_main(
+    monkeypatch: pytest.MonkeyPatch, world: World, store: submit_runs.Store, *extra: str
+) -> list[str]:
     """`submit_runs.py --lesson 1` without pushing; the files it wrote on lesson1."""
     argv = ["submit_runs.py", "--lesson", "1", "--student", "alice", "--no-push"]
     argv += ["--runs-repo", str(world.clone), "--store", str(store.path), *extra]
@@ -282,8 +325,11 @@ def submit_main(monkeypatch, world, store, *extra: str) -> list[str]:
 
 
 def test_runs_imported_from_the_class_are_not_submitted(
-    world, tmp_path, monkeypatch, capsys
-):
+    world: World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     store, ids = local_store(
         tmp_path,
         [
@@ -310,8 +356,11 @@ def test_runs_imported_from_the_class_are_not_submitted(
 
 
 def test_a_trial_without_a_run_id_is_left_out_with_a_line(
-    world, tmp_path, monkeypatch, capsys
-):
+    world: World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     store, ids = local_store(tmp_path, [("lesson1-notebook", "mine", {})])
     study = optuna.load_study(
         study_name="lesson1-notebook", storage=f"sqlite:///{store.path}"
@@ -324,8 +373,8 @@ def test_a_trial_without_a_run_id_is_left_out_with_a_line(
 
 
 def test_a_pruned_trial_is_submitted_with_the_epochs_it_ran(
-    world, tmp_path, monkeypatch
-):
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, _ = local_store(tmp_path, [])
     study = optuna.create_study(
         study_name="lesson1-study-sam-x",
@@ -352,8 +401,11 @@ def test_a_pruned_trial_is_submitted_with_the_epochs_it_ran(
 
 
 def test_a_run_that_does_not_fit_is_skipped_and_the_rest_submitted(
-    world, tmp_path, monkeypatch, capsys
-):
+    world: World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     store, ids = local_store(
         tmp_path,
         [
@@ -368,7 +420,9 @@ def test_a_run_that_does_not_fit_is_skipped_and_the_rest_submitted(
     assert "attr 'builds_on': 'lesson1/bob' is not a submission_ref" in line
 
 
-def test_an_artifact_over_the_limit_is_left_out_with_a_line(tmp_path, capsys):
+def test_an_artifact_over_the_limit_is_left_out_with_a_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     store, ids = local_store(
         tmp_path, [("lesson1-notebook", "big", {}, {"notes.txt": "x" * 256_001})]
     )
@@ -381,8 +435,8 @@ def test_an_artifact_over_the_limit_is_left_out_with_a_line(tmp_path, capsys):
 
 
 def test_by_default_only_the_notebook_and_the_study_studies(
-    world, tmp_path, monkeypatch
-):
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, ids = local_store(
         tmp_path,
         [
@@ -405,7 +459,7 @@ def test_by_default_only_the_notebook_and_the_study_studies(
     assert path["other-lesson"] not in written
 
 
-def test_git_paths_takes_more_paths_than_a_windows_command_line(tmp_path):
+def test_git_paths_takes_more_paths_than_a_windows_command_line(tmp_path: Path) -> None:
     subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True)
     paths = [f"lesson4/student/run-{i:05d}-{'x' * 40}.json" for i in range(700)]
     (tmp_path / "lesson4" / "student").mkdir(parents=True)

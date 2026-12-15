@@ -3,6 +3,7 @@
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Never
 
 import optuna
 import pytest
@@ -29,13 +30,13 @@ SPACE = Space(
 
 
 @pytest.fixture(autouse=True)
-def quiet(monkeypatch):
+def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
     optuna.logging.set_verbosity(optuna.logging.ERROR)
     monkeypatch.delenv(store_module.TESTER, raising=False)
 
 
 @pytest.fixture
-def store(tmp_path) -> Store:
+def store(tmp_path: Path) -> Store:
     return Store(tmp_path)
 
 
@@ -70,7 +71,7 @@ def confusion(right_n: int, right_f: int) -> Confusion:
     )
 
 
-def test_every_trial_gets_a_stable_run_id(store):
+def test_every_trial_gets_a_stable_run_id(store: Store) -> None:
     log = StudyLog.runs("lesson1-notebook-runs", store=store)
     log.log("a", "baseline", Scalars(accuracy=[0.7, 0.8]))
     log.log("b", "baseline", Scalars(accuracy=[0.7]))
@@ -79,7 +80,7 @@ def test_every_trial_gets_a_stable_run_id(store):
     assert all(len(i) == 32 and int(i, 16) >= 0 for i in ids)
 
 
-def test_a_run_writes_the_mean_the_spread_and_the_given_params(store):
+def test_a_run_writes_the_mean_the_spread_and_the_given_params(store: Store) -> None:
     log = StudyLog.runs(
         "lesson1-notebook-runs", choices={"encoder": ["dinov2-small"]}, store=store
     )
@@ -104,7 +105,9 @@ def test_a_run_writes_the_mean_the_spread_and_the_given_params(store):
     )
 
 
-def test_a_run_writes_builds_on_and_the_design_script(store, tmp_path):
+def test_a_run_writes_builds_on_and_the_design_script(
+    store: Store, tmp_path: Path
+) -> None:
     log = StudyLog.runs("lesson1-study-sam-depth-x-runs", store=store)
     log.log(
         "mine",
@@ -121,21 +124,23 @@ def test_a_run_writes_builds_on_and_the_design_script(store, tmp_path):
 
 
 def test_builds_on_that_is_not_a_submission_ref_raises_before_anything_is_written(
-    store,
-):
+    store: Store,
+) -> None:
     log = StudyLog.runs("lesson1-notebook-runs", store=store)
     with pytest.raises(ValueError, match="submission_ref"):
         log.log("mine", "final", Scalars(accuracy=[0.8]), builds_on="bob/abc")
     assert log.trials() == []
 
 
-def test_a_design_script_over_the_limit_raises(tmp_path, monkeypatch):
+def test_a_design_script_over_the_limit_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("hpo.record.runs.MAX_ARTIFACT_BYTES", 10)
     with pytest.raises(ValueError, match="more than a submission carries"):
         DesignScript.read(design_script(tmp_path))
 
 
-def test_the_architecture_is_the_note_and_an_artifact(store):
+def test_the_architecture_is_the_note_and_an_artifact(store: Store) -> None:
     log = StudyLog.runs("lesson1-notebook-runs", store=store)
     model = nn.Sequential(nn.Linear(4, 3), nn.ReLU(), nn.Linear(3, 2))
     log.log(
@@ -154,7 +159,7 @@ def test_the_architecture_is_the_note_and_an_artifact(store):
     assert arch["flops_per_image"] == trial.user_attrs["flops_per_image"]
 
 
-def test_the_architecture_of_a_model_with_two_streams():
+def test_the_architecture_of_a_model_with_two_streams() -> None:
     class Two(nn.Module):
         def __init__(self) -> None:
             super().__init__()
@@ -167,7 +172,7 @@ def test_the_architecture_of_a_model_with_two_streams():
     assert arch.n_params == 6 * 2 + 2 and "Linear(6->2)" in arch.signature
 
 
-def test_a_pruned_trial_is_recorded_with_the_epochs_it_ran(store):
+def test_a_pruned_trial_is_recorded_with_the_epochs_it_ran(store: Store) -> None:
     log = StudyLog.search(
         "lesson1-notebook",
         SPACE,
@@ -209,7 +214,7 @@ def test_a_pruned_trial_is_recorded_with_the_epochs_it_ran(store):
         assert 1 <= len(t.intermediate_values) <= 5
 
 
-def test_a_search_study_carries_its_space(store):
+def test_a_search_study_carries_its_space(store: Store) -> None:
     log = StudyLog.search(
         "lesson1-notebook", SPACE, attrs={"origin": "notebook"}, store=store
     )
@@ -220,7 +225,7 @@ def test_a_search_study_carries_its_space(store):
     assert attrs["origin"] == "notebook"
 
 
-def test_a_space_draws_its_axes_and_keeps_its_fixed_values():
+def test_a_space_draws_its_axes_and_keeps_its_fixed_values() -> None:
     study = optuna.create_study()
     trial = study.ask()
     config = SPACE.draw(trial)
@@ -229,14 +234,14 @@ def test_a_space_draws_its_axes_and_keeps_its_fixed_values():
     assert Space(dict(SPACE)) == SPACE != Space({"dataset": "eurosat"})
 
 
-def test_a_study_name_names_a_first_name_and_a_topic():
+def test_a_study_name_names_a_first_name_and_a_topic() -> None:
     assert study_name(" Sam-Depth-On-Eurosat ") == "sam-depth-on-eurosat"
     for bad in ("name-your-study", "", "sam", "Sam depth"):
         with pytest.raises(ValueError):
             study_name(bad)
 
 
-def test_an_idea_has_an_id_and_a_name_of_its_author_words_and_parents():
+def test_an_idea_has_an_id_and_a_name_of_its_author_words_and_parents() -> None:
     idea = Idea.of("Does depth  help on EuroSAT", author="Alice")
     assert (idea.words, idea.author, idea.parents) == (
         "does depth help on eurosat",
@@ -259,15 +264,17 @@ def test_an_idea_has_an_id_and_a_name_of_its_author_words_and_parents():
     "words, builds_on",
     [("depth", None), ("x" * 121, None), ("does depth help", "Zany Heron")],
 )
-def test_an_idea_that_cannot_be_named_raises(words, builds_on):
+def test_an_idea_that_cannot_be_named_raises(words: str, builds_on: str | None) -> None:
     with pytest.raises(ValueError, match="idea:"):
         Idea.of(words, builds_on=builds_on, author="alice")
 
 
-def test_the_author_is_read_through_gh_once_and_kept(monkeypatch, store):
+def test_the_author_is_read_through_gh_once_and_kept(
+    monkeypatch: pytest.MonkeyPatch, store: Store
+) -> None:
     calls = []
 
-    def fake_run(cmd, **kwargs):
+    def fake_run(cmd: list[str], **kwargs: object) -> object:
         calls.append(cmd)
         return type("Done", (), {"stdout": "Alice-1\n"})()
 
@@ -277,8 +284,10 @@ def test_the_author_is_read_through_gh_once_and_kept(monkeypatch, store):
     assert len(calls) == 1
 
 
-def test_without_gh_the_error_says_what_to_pass(monkeypatch, store):
-    def no_gh(cmd, **kwargs):
+def test_without_gh_the_error_says_what_to_pass(
+    monkeypatch: pytest.MonkeyPatch, store: Store
+) -> None:
+    def no_gh(cmd: list[str], **kwargs: object) -> Never:
         raise FileNotFoundError("gh")
 
     monkeypatch.setattr(store_module.subprocess, "run", no_gh)
@@ -286,7 +295,7 @@ def test_without_gh_the_error_says_what_to_pass(monkeypatch, store):
         Idea.of("does depth help on eurosat", store=store)
 
 
-def test_a_study_carries_its_idea_and_refuses_another(store):
+def test_a_study_carries_its_idea_and_refuses_another(store: Store) -> None:
     idea = Idea.of("does depth help on eurosat", author="alice")
     log = StudyLog.search("lesson1-study-alice-depth", SPACE, idea, store=store)
     assert {k: log.study.user_attrs[k] for k in idea.attrs()} == idea.attrs()
@@ -301,7 +310,7 @@ def test_a_study_carries_its_idea_and_refuses_another(store):
         StudyLog.runs("lesson1-study-alice-depth-runs", other, store=store)
 
 
-def test_a_submitted_study_with_an_idea_passes_the_check(store):
+def test_a_submitted_study_with_an_idea_passes_the_check(store: Store) -> None:
     """What hpo writes is what the class repository's check recomputes."""
     from run_submission import check_idea  # ty: ignore[import-not-found]
 
@@ -310,7 +319,9 @@ def test_a_submitted_study_with_an_idea_passes_the_check(store):
     check_idea(dict(log.study.user_attrs))
 
 
-def test_a_budget_turns_minutes_into_trials(monkeypatch, store):
+def test_a_budget_turns_minutes_into_trials(
+    monkeypatch: pytest.MonkeyPatch, store: Store
+) -> None:
     log = StudyLog.search("lesson1-notebook", SPACE, store=store)
     with_epochs = Space({**SPACE, "epochs": 10})
 
@@ -333,7 +344,7 @@ def test_a_budget_turns_minutes_into_trials(monkeypatch, store):
     assert Budget.at(1, log.seconds_per_trial(), log.name).n_trials == 0
 
 
-def test_a_budget_needs_a_study_that_ran(store):
+def test_a_budget_needs_a_study_that_ran(store: Store) -> None:
     with pytest.raises(ValueError, match="run it first"):
         StudyLog.load("lesson1-notebook", store)
     StudyLog.search("lesson1-notebook", SPACE, store=store)
@@ -341,7 +352,9 @@ def test_a_budget_needs_a_study_that_ran(store):
         StudyLog.load("lesson1-notebook", store).seconds_per_trial()
 
 
-def test_the_idea_placeholder_passes_only_under_the_tester(monkeypatch):
+def test_the_idea_placeholder_passes_only_under_the_tester(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv(store_module.TESTER, "1")
     assert Idea.of(IDEA_PLACEHOLDER).author == "tester"
     monkeypatch.delenv(store_module.TESTER)
@@ -349,7 +362,7 @@ def test_the_idea_placeholder_passes_only_under_the_tester(monkeypatch):
         Idea.of(IDEA_PLACEHOLDER, author="alice")
 
 
-def test_the_handed_out_idea_is_one_root_for_the_whole_class():
+def test_the_handed_out_idea_is_one_root_for_the_whole_class() -> None:
     root = Idea.handed_out(1)
     assert root.author == COURSE and root.parents == ()
     assert root == Idea.handed_out(1) != Idea.handed_out(2)
@@ -357,7 +370,7 @@ def test_the_handed_out_idea_is_one_root_for_the_whole_class():
     assert first.parents == (root.name,)
 
 
-def test_a_study_refuses_trials_of_another_space(store):
+def test_a_study_refuses_trials_of_another_space(store: Store) -> None:
     name = "lesson1-study-alice-depth"
     log = StudyLog.search(name, SPACE, store=store)
     log.optimize(lambda trial: float(len(SPACE.draw(trial))), 2)
@@ -369,7 +382,7 @@ def test_a_study_refuses_trials_of_another_space(store):
     assert len(kept.trials()) == 2 and "study" not in kept.study.user_attrs
 
 
-def test_under_the_tester_a_study_of_another_idea_starts_again(tmp_path):
+def test_under_the_tester_a_study_of_another_idea_starts_again(tmp_path: Path) -> None:
     store = Store(tmp_path, testing=True)
     name = "lesson1-study-name-your-study"
     first = Idea.of("an idea of the first execution", author="alice")
@@ -382,7 +395,9 @@ def test_under_the_tester_a_study_of_another_idea_starts_again(tmp_path):
     assert store.db.name == "test.db"
 
 
-def test_a_run_logs_every_metric_and_its_value_is_the_studys_objective(store):
+def test_a_run_logs_every_metric_and_its_value_is_the_studys_objective(
+    store: Store,
+) -> None:
     log = StudyLog.runs(
         "lesson2-study-sam-gate-runs", objective="macro_recall", store=store
     )
@@ -403,7 +418,7 @@ def test_a_run_logs_every_metric_and_its_value_is_the_studys_objective(store):
     }
 
 
-def test_a_study_refuses_another_objective(store):
+def test_a_study_refuses_another_objective(store: Store) -> None:
     log = StudyLog.runs("lesson2-study-sam-gate-runs", store=store)
     log.log("base", "baseline", Scalars(accuracy=[0.8]))
     with pytest.raises(ValueError, match="objective 'accuracy', not 'macro_recall'"):
@@ -412,12 +427,12 @@ def test_a_study_refuses_another_objective(store):
         )
 
 
-def test_an_objective_that_is_no_metric_is_refused(store):
+def test_an_objective_that_is_no_metric_is_refused(store: Store) -> None:
     with pytest.raises(ValueError, match="objective must be one of"):
         StudyLog.runs("lesson2-study-x-runs", objective="Total Cost", store=store)
 
 
-def test_a_metric_of_the_confusion_is_never_named_as_minimised(store):
+def test_a_metric_of_the_confusion_is_never_named_as_minimised(store: Store) -> None:
     with pytest.raises(ValueError, match="measure 'accuracy'"):
         StudyLog.runs(
             "lesson6-study-x-runs", objective="accuracy", minimised=["accuracy"],
@@ -426,8 +441,8 @@ def test_a_metric_of_the_confusion_is_never_named_as_minimised(store):
 
 
 def test_a_study_on_a_metric_of_the_confusion_maximises_beside_minimised_measures(
-    store,
-):
+    store: Store,
+) -> None:
     log = StudyLog.runs(
         "lesson6-study-x-runs", objective="macro_recall", minimised=["total_cost"],
         store=store,
@@ -436,7 +451,9 @@ def test_a_study_on_a_metric_of_the_confusion_maximises_beside_minimised_measure
     assert log.study.user_attrs["minimised"] == ["total_cost"]
 
 
-def test_a_study_of_a_lesson_that_minimises_nothing_carries_no_minimised(store):
+def test_a_study_of_a_lesson_that_minimises_nothing_carries_no_minimised(
+    store: Store,
+) -> None:
     log = StudyLog.runs("lesson2-study-x-runs", objective="macro_recall", store=store)
     assert "minimised" not in log.study.user_attrs
 
@@ -449,7 +466,9 @@ def with_cost(*costs: float) -> Repeats:
     )
 
 
-def test_a_study_minimises_a_measure_and_its_runs_log_the_measures(store):
+def test_a_study_minimises_a_measure_and_its_runs_log_the_measures(
+    store: Store,
+) -> None:
     log = StudyLog.runs(
         "lesson6-study-sam-cost-runs", objective="total_cost", minimised=["total_cost"],
         store=store,
@@ -466,7 +485,7 @@ def test_a_study_minimises_a_measure_and_its_runs_log_the_measures(store):
     assert trial.user_attrs["metrics"]["accuracy"] == pytest.approx(0.55)
 
 
-def test_a_search_on_a_measure_takes_the_lowest_as_its_best(store):
+def test_a_search_on_a_measure_takes_the_lowest_as_its_best(store: Store) -> None:
     log = StudyLog.search(
         "lesson6-study-sam-cost", SPACE, objective="total_cost",
         minimised=["total_cost"], store=store,
@@ -483,7 +502,7 @@ def test_a_search_on_a_measure_takes_the_lowest_as_its_best(store):
     assert log.best() == log.study.trials[1].user_attrs["config"]
 
 
-def test_a_study_refuses_another_direction(store):
+def test_a_study_refuses_another_direction(store: Store) -> None:
     log = StudyLog.runs(
         "lesson6-study-sam-cost-runs", objective="total_cost", minimised=["total_cost"],
         store=store,
@@ -495,7 +514,7 @@ def test_a_study_refuses_another_direction(store):
         )
 
 
-def test_an_empty_study_takes_another_direction(store):
+def test_an_empty_study_takes_another_direction(store: Store) -> None:
     StudyLog.runs("lesson6-study-sam-cost-runs", objective="total_cost", store=store)
     again = StudyLog.runs(
         "lesson6-study-sam-cost-runs", objective="total_cost", minimised=["total_cost"],
@@ -504,12 +523,12 @@ def test_an_empty_study_takes_another_direction(store):
     assert again.direction == "minimize"
 
 
-def test_a_measure_named_like_a_metric_of_the_confusion_is_refused():
+def test_a_measure_named_like_a_metric_of_the_confusion_is_refused() -> None:
     with pytest.raises(ValueError, match="measure 'accuracy'"):
         Repeats(runs=[confusion(9, 2)], seconds=1, measures=[{"accuracy": 0.5}])
 
 
-def test_a_study_on_a_measure_passes_the_check(store, tmp_path):
+def test_a_study_on_a_measure_passes_the_check(store: Store, tmp_path: Path) -> None:
     import submit_runs  # ty: ignore[import-not-found]
     from run_submission import check  # ty: ignore[import-not-found]
 
@@ -540,8 +559,8 @@ def test_a_study_on_a_measure_passes_the_check(store, tmp_path):
 
 
 def test_a_run_measured_without_a_confusion_logs_its_measures_and_passes_the_check(
-    store, tmp_path
-):
+    store: Store, tmp_path: Path
+) -> None:
     import submit_runs  # ty: ignore[import-not-found]
     from run_submission import check  # ty: ignore[import-not-found]
 
@@ -571,7 +590,7 @@ def test_a_run_measured_without_a_confusion_logs_its_measures_and_passes_the_che
     assert check(out, [sub.relpath()], "sam", set()) == []
 
 
-def test_a_run_that_does_not_log_the_objective_is_refused(store):
+def test_a_run_that_does_not_log_the_objective_is_refused(store: Store) -> None:
     log = StudyLog.runs(
         "lesson2-study-sam-gate-runs", objective="macro_recall", store=store
     )
@@ -579,7 +598,7 @@ def test_a_run_that_does_not_log_the_objective_is_refused(store):
         log.log("base", "baseline", Scalars(accuracy=[0.8]))
 
 
-def test_a_study_on_macro_recall_passes_the_check(store, tmp_path):
+def test_a_study_on_macro_recall_passes_the_check(store: Store, tmp_path: Path) -> None:
     import submit_runs  # ty: ignore[import-not-found]
     from run_submission import check  # ty: ignore[import-not-found]
 
@@ -607,7 +626,7 @@ def test_a_study_on_macro_recall_passes_the_check(store, tmp_path):
     assert check(out, [sub.relpath()], "sam", set()) == []
 
 
-def test_a_study_takes_its_space_back_in_another_order(store):
+def test_a_study_takes_its_space_back_in_another_order(store: Store) -> None:
     """A space is its axes: listing them in another order is the same space."""
     log = StudyLog.search("lesson1-notebook", SPACE, store=store)
     log.study.optimize(lambda t: 0.5, n_trials=1)
@@ -619,7 +638,7 @@ def test_a_study_takes_its_space_back_in_another_order(store):
         StudyLog.search("lesson1-notebook", other, store=store)
 
 
-def test_a_run_of_one_repeat_carries_its_curves(store):
+def test_a_run_of_one_repeat_carries_its_curves(store: Store) -> None:
     log = StudyLog.runs("lesson5-notebook-runs", store=store)
     curves = Curves(train_loss=[1.0, 0.5], test_loss=[1.1, 0.7], accuracy=[0.4, 0.6])
     log.log(
@@ -630,7 +649,9 @@ def test_a_run_of_one_repeat_carries_its_curves(store):
     assert trial.user_attrs["train_loss"] == [1.0, 0.5]
 
 
-def test_the_store_is_the_folder_the_environment_names(monkeypatch, tmp_path):
+def test_the_store_is_the_folder_the_environment_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.delenv(store_module.TESTER, raising=False)
     monkeypatch.delenv(store_module.ROOT, raising=False)
     assert Store.default().root == store_module.COURSE_STORE

@@ -4,15 +4,30 @@ import json
 import math
 import re
 import types
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 import class_analysis  # ty: ignore[import-not-found]
 import pandas as pd
 import pytest
 from conftest import make_submission
-from run_submission import idea_id, idea_name  # ty: ignore[import-not-found]
+from run_submission import Submission, idea_id, idea_name  # ty: ignore[import-not-found]
+
+from hpo.page.look import Look
 
 
-def sub(student, experiment, name, role, value, *, lesson=1, std=None, n=3, **extra):
+def sub(
+    student: str,
+    experiment: str,
+    name: str,
+    role: object,
+    value: float,
+    *,
+    lesson: int = 1,
+    std: float | None = None,
+    n: int = 3,
+    **extra: object,
+) -> Submission:
     """A submission of the shape submit_runs writes, with the attrs the analysis reads."""
     s = make_submission(student, lesson)
     attrs = {"role": role, "dataset": "dtd", "n_repeats": n, **extra}
@@ -30,7 +45,7 @@ def sub(student, experiment, name, role, value, *, lesson=1, std=None, n=3, **ex
     return s.model_copy(update={"run": run})
 
 
-def test_origin_and_study_come_from_the_experiment_name():
+def test_origin_and_study_come_from_the_experiment_name() -> None:
     assert class_analysis.origin_of("lesson1-notebook") == "notebook"
     assert class_analysis.origin_of("lesson1-notebook-runs") == "notebook"
     assert class_analysis.origin_of("lesson1-study-sam-depth-runs") == "study"
@@ -40,7 +55,7 @@ def test_origin_and_study_come_from_the_experiment_name():
     assert class_analysis.study_of("lesson1-notebook") is None
 
 
-def test_only_the_latest_session_of_a_handed_out_run_counts():
+def test_only_the_latest_session_of_a_handed_out_run_counts() -> None:
     old = sub(
         "alice",
         "lesson1-notebook-runs",
@@ -69,7 +84,7 @@ def test_only_the_latest_session_of_a_handed_out_run_counts():
     assert sorted(df.score) == [0.75, 0.80]
 
 
-def test_baseline_against_final_in_points_with_both_spreads():
+def test_baseline_against_final_in_points_with_both_spreads() -> None:
     study = "lesson1-study-alice-depth"
     df = class_analysis.runs_frame(
         [
@@ -89,7 +104,7 @@ def test_baseline_against_final_in_points_with_both_spreads():
     assert row.n_trials == 2
 
 
-def test_the_page_and_compare_give_the_same_gain_for_the_same_repeats():
+def test_the_page_and_compare_give_the_same_gain_for_the_same_repeats() -> None:
     import numpy as np
 
     from hpo.measure.compare import Comparison
@@ -108,7 +123,7 @@ def test_the_page_and_compare_give_the_same_gain_for_the_same_repeats():
     assert row.gain_pt == pytest.approx(Comparison.of("final", final, base).points)
 
 
-def test_a_study_without_a_baseline_or_a_final_is_not_compared():
+def test_a_study_without_a_baseline_or_a_final_is_not_compared() -> None:
     study = "lesson1-study-alice-depth"
     df = class_analysis.runs_frame(
         [sub("alice", f"{study}-runs", "baseline", "baseline", 0.80, std=0.01)]
@@ -116,7 +131,7 @@ def test_a_study_without_a_baseline_or_a_final_is_not_compared():
     assert class_analysis.comparisons(df).empty
 
 
-def idea_attrs(author, words, parents=()):
+def idea_attrs(author: str, words: str, parents: Sequence[str] = ()) -> dict[str, str]:
     """The five study attrs of an idea, as hpo.record.ideas.Idea.attrs gives them."""
     names = sorted(parents)
     id_ = idea_id(author, words, names)
@@ -129,7 +144,7 @@ def idea_attrs(author, words, parents=()):
     }
 
 
-def with_idea(s, attrs):
+def with_idea(s: Submission, attrs: Mapping[str, str]) -> Submission:
     """`s` with its study carrying the idea `attrs`."""
     study = s.run.study.model_copy(update={"attrs": {**s.run.study.attrs, **attrs}})
     return s.model_copy(update={"run": s.run.model_copy(update={"study": study})})
@@ -143,7 +158,7 @@ MERGE = idea_attrs("alice", "depth and width together", [ALICE["idea_name"], BOB
 ON_GHOST = idea_attrs("bob", "building on a lost idea", [GHOST["idea_name"]])
 
 
-def class_with_ideas():
+def class_with_ideas() -> list[Submission]:
     """Two students on the course's root, a merge of both, and one on a lost parent."""
     study = "lesson1-study-alice-depth"
     return [
@@ -160,7 +175,7 @@ def class_with_ideas():
     ]  # fmt: skip
 
 
-def test_a_run_without_an_idea_has_empty_idea_columns():
+def test_a_run_without_an_idea_has_empty_idea_columns() -> None:
     df = class_analysis.runs_frame(class_with_ideas())
     carol = df[df.student == "carol"].iloc[0]
     assert (carol.idea, carol.idea_name, carol.idea_author, carol.idea_parents) == (
@@ -169,7 +184,7 @@ def test_a_run_without_an_idea_has_empty_idea_columns():
     assert class_analysis.ideas(df[df.student == "carol"], df.iloc[:0]).empty
 
 
-def test_ideas_merge_share_the_root_and_keep_a_dangling_parent():
+def test_ideas_merge_share_the_root_and_keep_a_dangling_parent() -> None:
     df = class_analysis.runs_frame(class_with_ideas())
     ids = class_analysis.ideas(df, class_analysis.comparisons(df)).set_index("name")
     assert len(ids) == 5  # carol's run carries no idea, her lost idea is no row
@@ -185,7 +200,7 @@ def test_ideas_merge_share_the_root_and_keep_a_dangling_parent():
     assert alice.gain_pt == pytest.approx(3.0)
 
 
-def test_an_idea_searched_twice_shows_the_study_with_the_most_trials():
+def test_an_idea_searched_twice_shows_the_study_with_the_most_trials() -> None:
     attrs = idea_attrs("alice", "depth on dtd once more")
     runs = []
     for study, final, n in (("alice-aaa", 0.80, 1), ("alice-zzz", 0.85, 3)):
@@ -200,7 +215,7 @@ def test_an_idea_searched_twice_shows_the_study_with_the_most_trials():
     assert (row.study, row.final) == ("alice-zzz", 0.85)
 
 
-def test_the_page_reads_the_objective_most_studies_search():
+def test_the_page_reads_the_objective_most_studies_search() -> None:
     s = sub("alice", "lesson2-study-a-runs", "final", "final", 0.5)
     on_recall = s.model_copy(
         update={
@@ -217,7 +232,7 @@ def test_the_page_reads_the_objective_most_studies_search():
     assert class_analysis.page_metric([]) == "accuracy"
 
 
-def test_a_run_without_the_metric_has_no_score():
+def test_a_run_without_the_metric_has_no_score() -> None:
     old = sub("alice", "lesson1-study-a-runs", "final", "final", 0.8)
     df = class_analysis.runs_frame([old], "macro_recall")
     assert df.score.isna().all()
@@ -226,7 +241,16 @@ def test_a_run_without_the_metric_has_no_score():
 # ---- the ideas on top of the page, and the window ------------------------------------
 
 
-def study_runs(student, name, attrs, base, final, std=0.01, trials=(), **study):
+def study_runs(
+    student: str,
+    name: str,
+    attrs: Mapping[str, str],
+    base: float,
+    final: float,
+    std: float = 0.01,
+    trials: Sequence[tuple[float, str, dict[str, float]]] = (),
+    **study: str,
+) -> list[Submission]:
     """The runs of one student's study as `hpo.exercise.study.Exercise` logs them: the
     baseline and the winner with their spread, and `trials` as (score, status, params),
     each with its curve; `study` adds study attrs (expects, searched_axes, objective)."""
@@ -252,13 +276,13 @@ def study_runs(student, name, attrs, base, final, std=0.01, trials=(), **study):
     return [with_idea(r, attrs) for r in runs]
 
 
-def with_attrs(s, **attrs):
+def with_attrs(s: Submission, **attrs: object) -> Submission:
     """`s` with `attrs` added to its run's user attrs."""
     run = s.run.model_copy(update={"attrs": {**s.run.attrs, **attrs}})
     return s.model_copy(update={"run": run})
 
 
-def rehearsal():
+def rehearsal() -> tuple[list[Submission], dict[str, dict[str, str]]]:
     """The plan of the rehearsal: a1 and b2 on the course's idea, b1 on a1, c1 on b2, c2 a
     merge of b1 and c1, d1 on c1."""
     a1 = idea_attrs("a", "does a wider head still help", [ROOT["idea_name"]])
@@ -283,7 +307,7 @@ def rehearsal():
     return runs, {"a1": a1, "b2": b2, "b1": b1, "c1": c1, "c2": c2, "d1": d1}
 
 
-def test_an_idea_stands_one_column_right_of_its_furthest_parent():
+def test_an_idea_stands_one_column_right_of_its_furthest_parent() -> None:
     runs, named = rehearsal()
     df = class_analysis.runs_frame(runs)
     ids = class_analysis.ideas(df, class_analysis.comparisons(df)).set_index("name")
@@ -296,7 +320,7 @@ def test_an_idea_stands_one_column_right_of_its_furthest_parent():
     assert len(eds) == 7 and eds.number.sum() == 5  # the two from the course carry none
 
 
-def test_a_link_carries_the_childs_final_on_its_parents_final_with_its_spread():
+def test_a_link_carries_the_childs_final_on_its_parents_final_with_its_spread() -> None:
     runs, named = rehearsal()
     df = class_analysis.runs_frame(runs)
     assert (
@@ -307,7 +331,7 @@ def test_a_link_carries_the_childs_final_on_its_parents_final_with_its_spread():
     # two finals of three repeats, each a std of 0.01 (ddof=0)
     se = math.sqrt(2 * 0.01**2 / 2)
 
-    def at(parent, child):
+    def at(parent: str, child: str) -> pd.Series:
         return arrow.loc[(named[parent]["idea_name"], named[child]["idea_name"])]
 
     near = at("a1", "b1")  # 0.755 on 0.75
@@ -321,7 +345,7 @@ def test_a_link_carries_the_childs_final_on_its_parents_final_with_its_spread():
     assert not course.number and "handed-out" in course.why
 
 
-def test_a_link_reads_the_class_noise_when_the_baseline_was_rerun():
+def test_a_link_reads_the_class_noise_when_the_baseline_was_rerun() -> None:
     a = idea_attrs("a", "the parent", [ROOT["idea_name"]])
     b = idea_attrs("b", "the child", [a["idea_name"]])
     runs = study_runs("a", "a-p", a, 0.70, 0.75) + study_runs("b", "b-c", b, 0.72, 0.76)
@@ -345,7 +369,7 @@ def test_a_link_reads_the_class_noise_when_the_baseline_was_rerun():
 GHOST_CHILD = idea_attrs("dave", "on a parent nobody sent", ["plaid-eagle-75"])
 
 
-def test_the_demo_keeps_a_merge_a_missing_parent_and_curves():
+def test_the_demo_keeps_a_merge_a_missing_parent_and_curves() -> None:
     from class_demo import demo_submissions  # ty: ignore[import-not-found]
 
     df = class_analysis.runs_frame(demo_submissions())
@@ -360,7 +384,7 @@ def test_the_demo_keeps_a_merge_a_missing_parent_and_curves():
 # ---- a large class, the teacher, and what an arrow or a window shows -----------------
 
 
-def big_class(n=30):
+def big_class(n: int = 30) -> list[Submission]:
     """`n` students, each with a baseline and a final of a study of their own on the
     course's root."""
     runs = []
@@ -371,7 +395,7 @@ def big_class(n=30):
     return runs
 
 
-def test_a_merge_is_as_deep_as_its_deepest_parent_not_its_nearest():
+def test_a_merge_is_as_deep_as_its_deepest_parent_not_its_nearest() -> None:
     runs, named = rehearsal()
     # on a1 (depth 1) and b1 (depth 2): depth 3 by the longest path, 2 by the shortest
     e1 = idea_attrs("e", "the wide head and its second layer", [named["a1"]["idea_name"], named["b1"]["idea_name"]])  # fmt: skip
@@ -381,7 +405,7 @@ def test_a_merge_is_as_deep_as_its_deepest_parent_not_its_nearest():
     assert class_analysis.idea_depths(ids)[e1["idea_name"]] == 3
 
 
-def teacher_class():
+def teacher_class() -> list[Submission]:
     """Four students' studies, and the teacher's handed-out notebook run twice: an
     earlier execution and the latest, which holds two baselines."""
     runs, _ = rehearsal()
@@ -397,7 +421,7 @@ def teacher_class():
     return runs
 
 
-def test_the_page_says_one_number_of_runs_and_names_the_rest():
+def test_the_page_says_one_number_of_runs_and_names_the_rest() -> None:
     runs = teacher_class()
     df = class_analysis.runs_frame(runs)
     assert len(runs) - len(df) == 1  # the teacher's earlier execution
@@ -413,14 +437,14 @@ def test_the_page_says_one_number_of_runs_and_names_the_rest():
     assert same == f"{len(df)} runs submitted to owner/runs at main."
 
 
-def test_the_class_repository_names_its_owner():
+def test_the_class_repository_names_its_owner() -> None:
     m = class_analysis.GITHUB.search("https://github.com/someone/class-runs.git")
     assert m is not None and m.groups() == ("someone", "class-runs")
     m = class_analysis.GITHUB.search("git@github.com:owner/runs")
     assert m is not None and m.groups() == ("owner", "runs")
 
 
-def test_the_demo_has_a_teacher_who_ran_the_notebook_twice():
+def test_the_demo_has_a_teacher_who_ran_the_notebook_twice() -> None:
     from class_demo import DEMO_TEACHER, demo_submissions  # ty: ignore[import-not-found]
 
     subs = demo_submissions()
@@ -431,7 +455,7 @@ def test_the_demo_has_a_teacher_who_ran_the_notebook_twice():
     assert "<b>8 students</b>" in page
 
 
-def test_a_link_compares_final_with_final_not_gain_with_gain():
+def test_a_link_compares_final_with_final_not_gain_with_gain() -> None:
     a = idea_attrs("a", "the parent", [ROOT["idea_name"]])
     b = idea_attrs("b", "the child", [a["idea_name"]])
     # the same gain of 5 pt, on baselines 1 pt apart: the child's final is 1 pt higher
@@ -442,7 +466,7 @@ def test_a_link_compares_final_with_final_not_gain_with_gain():
     assert arrow.diff_pt == pytest.approx(1.0)
 
 
-def test_a_link_without_a_final_or_with_a_single_run_has_no_number():
+def test_a_link_without_a_final_or_with_a_single_run_has_no_number() -> None:
     a = idea_attrs("a", "the parent", [ROOT["idea_name"]])
     b = idea_attrs("b", "no final", [a["idea_name"]])
     c = idea_attrs("c", "one run", [a["idea_name"]])
@@ -467,7 +491,7 @@ def test_a_link_without_a_final_or_with_a_single_run_has_no_number():
     assert math.isnan(single.spread_pt)
 
 
-def test_the_page_can_load_plotly_from_cdnjs_with_its_hash():
+def test_the_page_can_load_plotly_from_cdnjs_with_its_hash() -> None:
     from plotly.offline import get_plotlyjs_version
 
     df = class_analysis.runs_frame(teacher_class())
@@ -477,7 +501,7 @@ def test_the_page_can_load_plotly_from_cdnjs_with_its_hash():
     assert len(small) < len(class_analysis.build_page(df, 1)) - 4_000_000
 
 
-def test_a_page_links_the_course_start_page_only_when_asked():
+def test_a_page_links_the_course_start_page_only_when_asked() -> None:
     df = class_analysis.runs_frame(
         [sub("carol", "lesson1-notebook-runs", "baseline", "baseline", 0.8)]
     )
@@ -493,8 +517,8 @@ def test_a_page_links_the_course_start_page_only_when_asked():
 
 
 def test_the_command_line_links_the_start_page_only_with_course_link(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     start = "https://example.invalid/course/index.html"
     pages = {}
     for name, extra in (("linked", ["--course-link", start]), ("own", [])):
@@ -507,7 +531,7 @@ def test_the_command_line_links_the_start_page_only_with_course_link(
     assert "course-link" not in pages["own"]
 
 
-def test_training_compute_counts_parameters_rows_and_epochs():
+def test_training_compute_counts_parameters_rows_and_epochs() -> None:
     trials = class_analysis.pd.DataFrame({
         "n_params": [1000, 1000, None], "epochs_run": [15, 15, 15], "dataset": ["dtd", "dtd", "dtd"],
         "p_n_train": [None, 100, None],
@@ -519,7 +543,7 @@ def test_training_compute_counts_parameters_rows_and_epochs():
     assert class_analysis.flops_text(2.5e9) == "2.5 G"
 
 
-def test_a_run_has_loss_curves_only_when_it_logs_both_as_numbers():
+def test_a_run_has_loss_curves_only_when_it_logs_both_as_numbers() -> None:
     both = {"train_loss": [1.0, 0.5], "test_loss": [1.1, 0.9]}
     assert class_analysis.loss_curves(both) == ([1.0, 0.5], [1.1, 0.9])
     assert class_analysis.loss_curves({"train_loss": [1.0]}) is None
@@ -527,7 +551,9 @@ def test_a_run_has_loss_curves_only_when_it_logs_both_as_numbers():
     assert class_analysis.loss_curves({"train_loss": [], "test_loss": []}) is None
 
 
-def idea_row(idea, axes, author="alice"):
+def idea_row(
+    idea: str, axes: list[str], author: str = "alice"
+) -> types.SimpleNamespace:
     return class_analysis.SimpleNamespace(
         idea=idea, axes=axes, author=author, name="an-idea", student=author
     )
@@ -545,19 +571,19 @@ def idea_row(idea, axes, author="alice"):
     ],
 )  # fmt: skip
 def test_an_idea_is_tagged_by_the_words_of_its_question_that_its_study_searched(
-    idea, axes, tags
-):
+    idea: str, axes: list[str], tags: list[str]
+) -> None:
     df = class_analysis.pd.DataFrame()
     assert class_analysis.idea_tags(df, idea_row(idea, axes)) == tags
 
 
-def test_the_handed_out_idea_is_tagged_as_the_handed_out_search():
+def test_the_handed_out_idea_is_tagged_as_the_handed_out_search() -> None:
     df = class_analysis.pd.DataFrame()
     row = idea_row("baseline", [], author=class_analysis.COURSE)
     assert class_analysis.idea_tags(df, row) == ["handed-out search"]
 
 
-def test_the_cost_is_the_measured_flops_and_a_run_without_them_is_predicted():
+def test_the_cost_is_the_measured_flops_and_a_run_without_them_is_predicted() -> None:
     pd = class_analysis.pd
     runs = pd.DataFrame({
         "n_params": [1000, 2000, 4000, 8000, 3000],
@@ -582,7 +608,7 @@ def test_the_cost_is_the_measured_flops_and_a_run_without_them_is_predicted():
 VIEW_IDS = ("front", "curves", "grids", "effects", "ideas")
 
 
-def figures(page):
+def figures(page: str) -> dict[str, dict]:
     """The figures a page draws, by key, from its JSON."""
     found = re.search(
         r"<script type='application/json' id='figs'>(.*?)</script>", page, re.DOTALL
@@ -591,7 +617,7 @@ def figures(page):
     return class_analysis.json.loads(found.group(1).replace("<\\/", "</"))
 
 
-def test_a_single_run_keeps_its_gain():
+def test_a_single_run_keeps_its_gain() -> None:
     study = "lesson1-study-alice-depth"
     df = class_analysis.runs_frame(
         [
@@ -603,7 +629,7 @@ def test_a_single_run_keeps_its_gain():
     assert row.gain_pt == pytest.approx(3.0)
 
 
-def test_pruned_trials_are_not_scores_of_the_pooled_search():
+def test_pruned_trials_are_not_scores_of_the_pooled_search() -> None:
     kept = sub("alice", "lesson1-notebook", "trial-00", "trial", 0.8)
     stopped = kept.model_copy(
         update={
@@ -614,7 +640,7 @@ def test_pruned_trials_are_not_scores_of_the_pooled_search():
     assert len(class_analysis.finished(df[df.role == "trial"])) == 1
 
 
-def test_the_page_says_so_without_any_idea():
+def test_the_page_says_so_without_any_idea() -> None:
     page = class_analysis.build_page(
         class_analysis.runs_frame([sub("carol", "lesson1-notebook-runs", "baseline", "baseline", 0.8)]),
         1,
@@ -622,13 +648,13 @@ def test_the_page_says_so_without_any_idea():
     assert "No submitted run carries an idea of a student yet." in page
 
 
-def test_a_lesson_without_runs_says_so_on_its_page():
+def test_a_lesson_without_runs_says_so_on_its_page() -> None:
     page = class_analysis.build_page(class_analysis.pd.DataFrame(), 3)
     assert "No runs of lesson 3 were handed in yet." in page
     assert "make share LESSON=3" in page
 
 
-def test_the_page_is_five_views_in_a_fixed_order_in_one_file():
+def test_the_page_is_five_views_in_a_fixed_order_in_one_file() -> None:
     from class_demo import demo_submissions  # ty: ignore[import-not-found]
 
     page = class_analysis.build_page(
@@ -651,7 +677,7 @@ def test_the_page_is_five_views_in_a_fixed_order_in_one_file():
     assert "σ" not in page
 
 
-def test_an_attr_of_another_type_is_read_as_absent():
+def test_an_attr_of_another_type_is_read_as_absent() -> None:
     odd = sub(
         "mallory", "lesson1-notebook-runs", "baseline", {"a": 1}, 0.8,
         session=7, config=["not", "a", "dict"], architecture=3, builds_on=[1],
@@ -666,7 +692,7 @@ def test_an_attr_of_another_type_is_read_as_absent():
     assert "id='view-ideas'" in class_analysis.build_page(df, 1)
 
 
-def test_a_students_words_and_names_hold_no_tag():
+def test_a_students_words_and_names_hold_no_tag() -> None:
     words = "<a href='https://example.org'>click</a>"
     a = idea_attrs("a", words, [ROOT["idea_name"]])
     page = class_analysis.build_page(
@@ -675,7 +701,7 @@ def test_a_students_words_and_names_hold_no_tag():
     assert words not in page and "&lt;a href=" in page
 
 
-def test_a_quote_in_a_students_words_shows_as_a_quote():
+def test_a_quote_in_a_students_words_shows_as_a_quote() -> None:
     a = idea_attrs("a", 'the "wide" head', [ROOT["idea_name"]])
     page = class_analysis.build_page(
         class_analysis.runs_frame(study_runs("a", "a-q", a, 0.7, 0.8)), 1
@@ -683,7 +709,7 @@ def test_a_quote_in_a_students_words_shows_as_a_quote():
     assert class_analysis.html.escape('the "wide" head') in page
 
 
-def test_a_parent_that_is_not_submitted_is_named_on_the_card():
+def test_a_parent_that_is_not_submitted_is_named_on_the_card() -> None:
     df = class_analysis.runs_frame(
         [with_idea(sub("bob", "lesson1-study-bob-x", "trial-00", "trial", 0.8),
                    idea_attrs("bob", "an idea on a parent nobody sent", ["plaid-eagle-75"]))]
@@ -697,7 +723,7 @@ def test_a_parent_that_is_not_submitted_is_named_on_the_card():
     assert "plaid-eagle-75" not in page
 
 
-def test_a_parent_of_another_lesson_is_named_with_its_lesson():
+def test_a_parent_of_another_lesson_is_named_with_its_lesson() -> None:
     s = with_idea(
         sub("bram", "lesson2-study-b-runs", "final", "final", 0.5, lesson=2),
         idea_attrs("bram", "a gate on beats", ["blissful-bee-18"]),
@@ -708,7 +734,7 @@ def test_a_parent_of_another_lesson_is_named_with_its_lesson():
     assert "builds on an idea of lesson 1" in page
 
 
-def test_the_page_reads_any_logged_metric_and_names_it():
+def test_the_page_reads_any_logged_metric_and_names_it() -> None:
     import class_demo  # ty: ignore[import-not-found]
 
     subs = class_demo.demo_submissions()
@@ -722,7 +748,7 @@ def test_the_page_reads_any_logged_metric_and_names_it():
     assert '"title":{"text":"macro_recall"}' in page
 
 
-def test_a_link_between_datasets_or_from_a_lost_parent_has_no_number():
+def test_a_link_between_datasets_or_from_a_lost_parent_has_no_number() -> None:
     alice = idea_attrs("alice", "does depth still help", [ROOT["idea_name"]])
     on_beats = idea_attrs("bob", "depth on another dataset", [alice["idea_name"]])
     on_recall = idea_attrs("carol", "depth searched on recall", [alice["idea_name"]])
@@ -750,7 +776,7 @@ def test_a_link_between_datasets_or_from_a_lost_parent_has_no_number():
     assert "not among the submissions" in why[GHOST_CHILD["idea_name"]]
 
 
-def test_the_summary_counts_students_ideas_and_trials():
+def test_the_summary_counts_students_ideas_and_trials() -> None:
     runs, _ = rehearsal()
     df = class_analysis.runs_frame(runs)
     ids = class_analysis.ideas(df, class_analysis.comparisons(df))
@@ -758,7 +784,7 @@ def test_the_summary_counts_students_ideas_and_trials():
     assert "<b>4 students</b>" in text and "<b>6 ideas</b>" in text
 
 
-def test_a_class_with_only_studies_of_its_own_says_what_is_missing():
+def test_a_class_with_only_studies_of_its_own_says_what_is_missing() -> None:
     alice = idea_attrs("alice", "does depth still help", [ROOT["idea_name"]])
     df = class_analysis.runs_frame(study_runs("alice", "alice-a", alice, 0.7, 0.8))
     page = class_analysis.build_page(df, 1)
@@ -767,12 +793,12 @@ def test_a_class_with_only_studies_of_its_own_says_what_is_missing():
     )
 
 
-def test_the_page_builds_for_thirty_students_with_a_baseline_and_a_final_each():
+def test_the_page_builds_for_thirty_students_with_a_baseline_and_a_final_each() -> None:
     page = class_analysis.build_page(class_analysis.runs_frame(big_class()), 1)
     assert page.count("<article class='idea'") == 30
 
 
-def test_a_card_reads_its_final_against_its_parent_with_its_spread():
+def test_a_card_reads_its_final_against_its_parent_with_its_spread() -> None:
     a = idea_attrs("a", "the parent", [ROOT["idea_name"]])
     b = idea_attrs("b", "the child", [a["idea_name"]])
     # two finals of three repeats, std 0.01 each: the standard error is 0.01
@@ -791,7 +817,7 @@ def test_a_card_reads_its_final_against_its_parent_with_its_spread():
     assert f'builds_on = "{b["idea_name"]}"' in page
 
 
-def test_a_dataset_name_on_the_page_is_escaped():
+def test_a_dataset_name_on_the_page_is_escaped() -> None:
     a = idea_attrs("a", "the parent", [ROOT["idea_name"]])
     b = idea_attrs("b", "the child", [a["idea_name"]])
     runs = study_runs("a", "a-p", a, 0.7, 0.75) + [
@@ -802,7 +828,7 @@ def test_a_dataset_name_on_the_page_is_escaped():
     assert "<b>beats</b>" not in page
 
 
-def test_a_class_with_a_teacher_counts_its_students_without_the_teacher():
+def test_a_class_with_a_teacher_counts_its_students_without_the_teacher() -> None:
     runs = teacher_class()
     df = class_analysis.runs_frame(runs)
     page = class_analysis.build_page(df, 1, "owner/runs at main", teacher="tutor",
@@ -815,7 +841,7 @@ def test_a_class_with_a_teacher_counts_its_students_without_the_teacher():
     assert len(course) == 1 and "tutor · teacher" in course.iloc[0].students
 
 
-def test_an_idea_of_the_teacher_is_named_as_the_teachers():
+def test_an_idea_of_the_teacher_is_named_as_the_teachers() -> None:
     t = idea_attrs("tutor", "the teacher's own try", [ROOT["idea_name"]])
     a = idea_attrs("a", "a student's try", [ROOT["idea_name"]])
     df = class_analysis.runs_frame(
@@ -826,7 +852,9 @@ def test_an_idea_of_the_teacher_is_named_as_the_teachers():
     assert "<span class='muted'>tutor · teacher</span>" in page
 
 
-def test_the_noise_is_of_the_handed_out_design_where_the_baseline_trains_nothing():
+def test_the_noise_is_of_the_handed_out_design_where_the_baseline_trains_nothing() -> (
+    None
+):
     """A baseline that predicts the largest class scores the same every time; the
     spread of a trained model is then read from the handed-out design."""
     runs = [sub(f"s{i}", "lesson2-notebook-runs", "baseline", "baseline", 0.337)
@@ -846,7 +874,7 @@ def test_the_noise_is_of_the_handed_out_design_where_the_baseline_trains_nothing
     )
 
 
-def test_the_axes_of_a_lesson_without_a_list_are_those_its_studies_varied():
+def test_the_axes_of_a_lesson_without_a_list_are_those_its_studies_varied() -> None:
     pd = class_analysis.pd
     trials = pd.DataFrame({
         "experiment": ["s1"] * 3 + ["s2"] * 3 + ["s3"] * 3,
@@ -868,8 +896,8 @@ def test_the_axes_of_a_lesson_without_a_list_are_those_its_studies_varied():
 # ---- the lesson cards ---------------------------------------------------------------------
 
 
-def test_lessons_one_to_four_and_six_have_a_card_and_another_lesson_reads_flops():
-    assert set(class_analysis.CARDS) == {1, 2, 3, 4, 6}
+def test_lessons_one_to_six_have_a_card_and_another_lesson_reads_flops() -> None:
+    assert set(class_analysis.CARDS) == {1, 2, 3, 4, 5, 6}
     for card in class_analysis.CARDS.values():
         assert card.title and card.metric and card.costs
         for a, b in card.grids:
@@ -879,6 +907,10 @@ def test_lessons_one_to_four_and_six_have_a_card_and_another_lesson_reads_flops(
     assert [c for c, _ in three.costs] == ["flops_per_image", "training_flops"]
     assert {"encoder", "per_class"} <= set(three.never_pooled)
     assert class_analysis.CARDS[4].metric == "macro_f1"
+    # what one forward pass costs and what the whole training cost, from lesson 3 on
+    for lesson in (4, 5, 6):
+        costs = [c for c, _ in class_analysis.CARDS[lesson].costs]
+        assert costs == ["flops_per_image", "training_flops"]
     six = class_analysis.CARDS[6]
     # the cost every study is read on alike, at the costs as handed out
     assert six.metric == "crps"
@@ -887,20 +919,22 @@ def test_lessons_one_to_four_and_six_have_a_card_and_another_lesson_reads_flops(
     assert other.costs == (("flops", "FLOPs"),) and not other.grids and not other.own
 
 
-def lesson3_runs():
+def lesson3_runs() -> list[Submission]:
     """A study of lesson 3: four trials of which three logged their FLOPs and their
     train rows, on two encoders."""
     runs = []
     for i, (flops, encoder) in enumerate(((1e6, "small"), (2e6, "small"), (4e6, "large"), (None, "large"))):  # fmt: skip
         extra = {"flops_per_image": flops, "n_train": 100 * (i + 1)} if flops else {}
         t = sub("ann", "lesson3-study-ann-x", f"trial-{i:02d}", "trial", 0.6 + i / 100,
-                lesson=3, n_params=1000 * (i + 1), **extra)  # fmt: skip
+                lesson=3, n_params=1000 * (i + 1), **extra)  # fmt: skip  # ty: ignore[invalid-argument-type]
         run = t.run.model_copy(update={"params": {"lr": 0.01, "encoder": encoder}})
         runs.append(t.model_copy(update={"run": run}))
     return runs
 
 
-def test_lesson_three_reads_flops_per_image_or_of_training_and_says_how_many_it_left_out():
+def test_lesson_three_reads_flops_per_image_or_of_training_and_says_how_many_it_left_out() -> (
+    None
+):
     df = class_analysis.runs_frame(lesson3_runs())
     # three times a forward pass, for every train row in every epoch run
     assert list(df.training_flops[:3]) == [3 * 1e6 * 100, 3 * 2e6 * 200, 3 * 4e6 * 300]
@@ -924,7 +958,9 @@ def test_lesson_three_reads_flops_per_image_or_of_training_and_says_how_many_it_
 # ---- who is who ------------------------------------------------------------------------
 
 
-def test_the_roster_names_a_student_and_the_page_shows_logins_without_it(tmp_path):
+def test_the_roster_names_a_student_and_the_page_shows_logins_without_it(
+    tmp_path: Path,
+) -> None:
     roster = tmp_path / "roster.toml"
     roster.write_text('[names]\nann = "Ann"\n', encoding="utf-8")
     assert class_analysis.read_roster(roster) == {"ann": "Ann"}
@@ -939,7 +975,7 @@ def test_the_roster_names_a_student_and_the_page_shows_logins_without_it(tmp_pat
     assert names == {"ann": "Ann", "cas": "cas", "tutor · teacher": "T · teacher"}
 
 
-def test_a_student_keeps_one_look_in_every_lesson():
+def test_a_student_keeps_one_look_in_every_lesson() -> None:
     course = ["ann", "ben", "cas"]
     a = idea_attrs("ben", "ben's idea", [ROOT["idea_name"]])
     alone = class_analysis.runs_frame(study_runs("ben", "ben-x", a, 0.7, 0.8))
@@ -954,7 +990,7 @@ def test_a_student_keeps_one_look_in_every_lesson():
 # ---- the parts of the views ---------------------------------------------------------------
 
 
-def test_a_card_names_what_its_final_changed_against_its_parent():
+def test_a_card_names_what_its_final_changed_against_its_parent() -> None:
     new = {"skip": True, "gate": False, "depth": 4.0, "lr": 0.01, "width": 32.0}
     old = {"skip": False, "gate": True, "depth": 5.0, "lr": 0.1, "width": 32.0}
     assert class_analysis.changed(new, old) == ["depth 5 → 4", "− gate", "+ skip"]
@@ -978,12 +1014,12 @@ def test_a_card_names_what_its_final_changed_against_its_parent():
     ) == ["class weight 0 → 0.728", "hidden layers 0 → 1"]
 
 
-def with_params(s, **params):
+def with_params(s: Submission, **params: object) -> Submission:
     """`s` with `params` as its run's params."""
     return s.model_copy(update={"run": s.run.model_copy(update={"params": params})})
 
 
-def test_a_root_idea_is_read_against_the_handed_out_design_the_class_ran():
+def test_a_root_idea_is_read_against_the_handed_out_design_the_class_ran() -> None:
     design = {"depth": 3, "kernel_size": 9, "width": 16}
     runs = [with_params(sub(f"s{i}", "lesson1-notebook-runs", "baseline", "baseline", 0.337), depth=0)
             for i in range(4)]  # fmt: skip
@@ -1006,7 +1042,7 @@ def test_a_root_idea_is_read_against_the_handed_out_design_the_class_ran():
     assert "builds on the handed-out baseline" in card
 
 
-def test_a_change_filters_on_what_the_final_holds_after_it():
+def test_a_change_filters_on_what_the_final_holds_after_it() -> None:
     new = {"bottleneck_dim": 64.0, "skip": True, "gate": False, "form": "flat grid"}
     old = {"bottleneck_dim": 32.0, "gate": True, "form": "a b"}
     assert class_analysis.changes(new, old) == [
@@ -1020,7 +1056,7 @@ def test_a_change_filters_on_what_the_final_holds_after_it():
     ]
 
 
-def test_the_lineage_counts_the_whole_chain_up_and_every_idea_below():
+def test_the_lineage_counts_the_whole_chain_up_and_every_idea_below() -> None:
     # root ← a ← b ← c, a ← d, and e on both b and d; x builds on a parent not submitted
     parents = {
         "root": [], "a": ["root"], "b": ["a"], "c": ["b"], "d": ["a"],
@@ -1036,7 +1072,7 @@ def test_the_lineage_counts_the_whole_chain_up_and_every_idea_below():
     assert lines["c"].tree == [] and lines["c"].down == []
 
 
-def row_of(page, name):
+def row_of(page: str, name: str) -> dict[str, str]:
     """The opening tag of the row of idea `name` on `page`, as a dict of its attrs."""
     [tag] = re.findall(
         rf"<article class='idea' id='{class_analysis.card_id(name)}'[^>]*>", page
@@ -1044,7 +1080,7 @@ def row_of(page, name):
     return dict(re.findall(r"(data-[a-z]+)='([^']*)'", tag))
 
 
-def test_a_row_carries_its_score_gain_and_lineage_to_sort_and_filter_by():
+def test_a_row_carries_its_score_gain_and_lineage_to_sort_and_filter_by() -> None:
     # the handed-out idea ← a ← b ← c, and a ← d
     a = idea_attrs("ann", "a deeper head", [ROOT["idea_name"]])
     b = idea_attrs("ben", "deeper and wider", [a["idea_name"]])
@@ -1076,7 +1112,7 @@ def test_a_row_carries_its_score_gain_and_lineage_to_sort_and_filter_by():
     assert page.count("<article class='idea'") == 4
 
 
-def test_a_card_says_what_it_builds_on_by_tags_and_student_and_links_there():
+def test_a_card_says_what_it_builds_on_by_tags_and_student_and_links_there() -> None:
     a = idea_attrs("ann", "a deeper head", [ROOT["idea_name"]])
     b = idea_attrs("ben", "deeper and wider", [a["idea_name"]])
     runs = study_runs("ann", "ann-p", a, 0.7, 0.75, searched_axes="n_hidden_layers")
@@ -1096,13 +1132,13 @@ def test_a_card_says_what_it_builds_on_by_tags_and_student_and_links_there():
     assert text.count(b["idea_name"]) == 1
 
 
-def test_a_grid_reads_only_the_searches_that_tried_both_axes():
+def test_a_grid_reads_only_the_searches_that_tried_both_axes() -> None:
     trials = grid_trials()
     both = class_analysis.tried_both(trials, "depth", "width")
     assert set(both.experiment) == {"s1", "s2"}  # s3 held the width at 8
 
 
-def test_a_card_shows_the_final_per_class():
+def test_a_card_shows_the_final_per_class() -> None:
     a = idea_attrs("ann", "a gate on beats", [ROOT["idea_name"]])
     full = "lesson1-study-ann-g"
     base = {"macro_recall": 0.6, "recall": {"N": 0.9, "S": 0.3}}
@@ -1117,7 +1153,9 @@ def test_a_card_shows_the_final_per_class():
     assert "<b>.680</b> macro_recall · N .95 S .41<br>" in card
 
 
-def a_range(levels, searches=None):
+def a_range(
+    levels: list[str], searches: list[str] | None = None
+) -> class_analysis.Range:
     """A `Range` of one axis: the level of each trial, and its search."""
     pd = class_analysis.pd
     level = pd.Series(levels, dtype=object)
@@ -1126,7 +1164,7 @@ def a_range(levels, searches=None):
     return class_analysis.Range(level, order, search)
 
 
-def test_an_edge_line_says_when_the_best_lies_at_the_edge_of_what_was_tried():
+def test_an_edge_line_says_when_the_best_lies_at_the_edge_of_what_was_tried() -> None:
     tried = a_range(["3", "5", "9"])
     line = class_analysis.edge_line(
         "kernel_size", "9", ["3", "5", "9"], tried, True, "cell"
@@ -1144,7 +1182,7 @@ def test_an_edge_line_says_when_the_best_lies_at_the_edge_of_what_was_tried():
     assert class_analysis.edge_line("norm", "layer", ["batch", "layer"], a_range(["1", "2"]), False, "cell") == ""  # fmt: skip
 
 
-def test_an_edge_line_names_what_was_tried_past_the_grid_elsewhere():
+def test_an_edge_line_names_what_was_tried_past_the_grid_elsewhere() -> None:
     # the grid shows depth 1 to 5; one other search ran depth 6, eleven times
     tried = a_range(["1"] * 3 + ["5"] * 3 + ["6"] * 11, ["a"] * 6 + ["x"] * 11)
     line = class_analysis.edge_line("depth", "5", ["1", "5"], tried, True, "cell")
@@ -1154,7 +1192,7 @@ def test_an_edge_line_names_what_was_tried_past_the_grid_elsewhere():
     assert "nobody looked" not in line
 
 
-def grid_trials(third=True):
+def grid_trials(third: bool = True) -> pd.DataFrame:
     """Two searches that crossed depth 1–2 with width 8–16, the teacher among the runs
     of the first; and, with `third`, a search that held the width and ran depth 3."""
     pd = class_analysis.pd
@@ -1175,18 +1213,18 @@ def grid_trials(third=True):
     return pd.DataFrame(rows)
 
 
-def grid_card():
+def grid_card() -> class_analysis.LessonCard:
     return class_analysis.LessonCard(title="t", grids=(("depth", "width"),))
 
 
-def test_a_grid_holds_the_searches_that_tried_both_and_no_line_under_it():
+def test_a_grid_holds_the_searches_that_tried_both_and_no_line_under_it() -> None:
     page, _ = class_analysis.grids_view(grid_trials(), grid_card(), None, "accuracy")
     # the search that held the width is not in the grid
     assert "2 searches that tried both" in page
     assert "callout" not in page
 
 
-def test_a_grid_crosses_a_choice_with_a_cost_per_power_of_ten():
+def test_a_grid_crosses_a_choice_with_a_cost_per_power_of_ten() -> None:
     trials = grid_trials(third=False).assign(
         n_params=lambda d: 3 * 10 ** (2 + d.p_depth)
     )
@@ -1197,7 +1235,7 @@ def test_a_grid_crosses_a_choice_with_a_cost_per_power_of_ten():
     assert list(fig.layout.xaxis.ticktext) == ["3·10³–10⁴", "3·10⁴–10⁵"]
 
 
-def test_a_grid_counts_students_and_not_the_teacher():
+def test_a_grid_counts_students_and_not_the_teacher() -> None:
     page, figs = class_analysis.grids_view(grid_trials(False), grid_card(), None, "accuracy")  # fmt: skip
     assert "24 trials of 2 students" in page
     texts = [
@@ -1208,7 +1246,7 @@ def test_a_grid_counts_students_and_not_the_teacher():
     assert not any("people" in w or "person" in w for w in texts[0].text)
 
 
-def test_the_teacher_is_last_in_the_who_list_and_has_no_strip():
+def test_the_teacher_is_last_in_the_who_list_and_has_no_strip() -> None:
     runs = [
         sub("tutor", "lesson1-notebook", f"trial-{i:02d}", "trial", 0.7 + i / 100,
             flops_per_image=1e6 * (i + 1))
@@ -1232,7 +1270,7 @@ def test_the_teacher_is_last_in_the_who_list_and_has_no_strip():
     assert list(people["layout"]["yaxis2"]["ticktext"]) == ["ann"]
 
 
-def encoder_trials():
+def encoder_trials() -> pd.DataFrame:
     """One search that switched the skip on two encoders, and switched the encoder."""
     pd = class_analysis.pd
     rows = []
@@ -1249,7 +1287,7 @@ def encoder_trials():
     return frame
 
 
-def test_a_choice_moved_is_read_per_encoder_and_the_encoder_per_search():
+def test_a_choice_moved_is_read_per_encoder_and_the_encoder_per_search() -> None:
     people = class_analysis.looks(["a"])
     _, fig = class_analysis.effects_view(
         encoder_trials(), class_analysis.card_of(1), None, people, {}, "accuracy"
@@ -1265,7 +1303,7 @@ def test_a_choice_moved_is_read_per_encoder_and_the_encoder_per_search():
     assert "encoder dinov2-small" in hover and "encoder dinov2-large" in hover
 
 
-def test_the_effects_and_curves_views_carry_the_run_panel_and_the_cards():
+def test_the_effects_and_curves_views_carry_the_run_panel_and_the_cards() -> None:
     people = class_analysis.looks(["a"])
     trials = encoder_trials().assign(
         ref=lambda t: [f"r{i}" for i in range(len(t))],
@@ -1294,7 +1332,74 @@ def test_the_effects_and_curves_views_carry_the_run_panel_and_the_cards():
     assert {t.customdata[0][7] for t in lines} <= set(trials.ref)
 
 
-def curve_trials(share: bool):
+def language_trials() -> pd.DataFrame:
+    """Six trials of lesson 4: one search that crossed chunk dropout with input dropout,
+    and one trial on a fixed selection that trains on extra years."""
+    rows = [
+        {"experiment": "s1", "p_chunk_dropout": chunk, "p_input_dropout": read, "n_train": 4000.0}
+        for chunk in (0.0, 0.3) for read in (0.0, 0.2)
+    ]  # fmt: skip
+    rows.append({"experiment": "s2", "p_dropout": 0.2, "p_seed": 0, "n_train": 4000.0})
+    rows.append({"experiment": "s2", "p_dropout": 0.4, "p_seed": 1, "p_projection": "best", "n_train": 5400.0})  # fmt: skip
+    return pd.DataFrame(rows).assign(
+        origin="study", student="a", idea_name="", score=[0.6, 0.62, 0.64, 0.7, 0.65, 0.66],
+        ref=[f"r{i}" for i in range(6)], n_params=[1e3] * 6,
+        losses=[([1.0, 0.5], [1.1, 0.9])] * 6,
+    )  # fmt: skip
+
+
+def test_a_theme_reads_what_a_run_has_from_its_params() -> None:
+    card = class_analysis.card_of(4)
+    trials = class_analysis.with_themes(language_trials(), card)
+    assert list(trials.p_regulariser) == [
+        "no regulariser", "on the input", "chunk dropout", "chunk + input",
+        "dropout in the model", "dropout in the model",
+    ]  # fmt: skip
+    assert list(trials.p_data)[-2:] == ["4000 opinions", "over 4000 opinions"]
+    assert list(trials.p_first_layer)[-2:] == ["learned projection", "fixed selection"]
+    # a theme is read from the params and is none of them
+    details = class_analysis.run_details(trials, {}, {}, ["regulariser", "data"])
+    assert "chunk_dropout" in details["r3"]["config"]
+    assert "regulariser" not in details["r3"]["config"]
+
+
+def test_the_curves_take_the_levels_of_a_theme_as_panels() -> None:
+    card = class_analysis.card_of(4)
+    trials = class_analysis.with_themes(language_trials(), card)
+    html, figs = class_analysis.curves_view(trials, card, "score", None)
+    assert "every finished trial" in html and "curves|regulariser" in figs
+    titles = [a.text for a in figs["curves|regulariser"].layout.annotations]
+    # the levels in the theme's order, each with the trials that have it
+    assert [t.split(" · ")[0] for t in titles] == [
+        "no regulariser", "dropout in the model", "on the input", "chunk dropout", "chunk + input",
+    ]  # fmt: skip
+    assert titles[1].endswith("2 trials")
+
+
+def test_a_card_without_grids_crosses_what_one_search_tried_together() -> None:
+    card = class_analysis.card_of(4)
+    trials = class_analysis.with_themes(language_trials(), card)
+    themes = [t.name for t in class_analysis.themes_of(card)]
+    # the seed is no choice, a theme is no param, and dropout was crossed with nothing
+    assert class_analysis.crossed_pairs(trials, themes) == [
+        ("chunk_dropout", "input_dropout")
+    ]
+    html, figs = class_analysis.grids_view(trials, card, None, "score")
+    assert "chunk dropout × input dropout" in html and "grid0-0" in figs
+
+
+def test_training_counts_the_rows_an_epoch_passes_where_a_run_logs_them() -> None:
+    runs = pd.DataFrame({
+        "flops_per_image": [1e6, 1e6], "n_train": [250.0, 250.0],
+        "rows_per_epoch": [2400.0, None], "epochs_run": [10, 10],
+    })  # fmt: skip
+    assert list(class_analysis.training_flops(runs)) == [
+        3 * 1e6 * 2400 * 10,
+        3 * 1e6 * 250 * 10,
+    ]
+
+
+def curve_trials(share: bool) -> tuple[pd.DataFrame, dict[str, Look]]:
     people = class_analysis.looks(["a"])
     n = 6
     trials = (
@@ -1312,7 +1417,7 @@ def curve_trials(share: bool):
     return trials, people
 
 
-def test_curves_regroup_by_data_share_and_parameters_per_image():
+def test_curves_regroup_by_data_share_and_parameters_per_image() -> None:
     card = class_analysis.card_of(3)
     trials, people = curve_trials(share=True)
     cards = class_analysis.run_cards(trials, card, {}, {}, people)
@@ -1334,7 +1439,7 @@ def test_curves_regroup_by_data_share_and_parameters_per_image():
     assert any("over 3 · 2 trials" in t for t in titles)
 
 
-def test_curves_without_a_data_share_have_two_groupings_and_none_without_rows():
+def test_curves_without_a_data_share_have_two_groupings_and_none_without_rows() -> None:
     card = class_analysis.card_of(1)
     trials, _ = curve_trials(share=False)
     html, figs = class_analysis.curves_view(trials, card, "score", None)
@@ -1346,7 +1451,7 @@ def test_curves_without_a_data_share_have_two_groupings_and_none_without_rows():
     assert list(figs) == ["curves|n_params"] and "panels by" not in html
 
 
-def test_a_run_card_says_its_parameters_per_image():
+def test_a_run_card_says_its_parameters_per_image() -> None:
     card = class_analysis.card_of(1)
     trials, people = curve_trials(share=False)
     cards = class_analysis.run_cards(trials, card, {}, {}, people)
@@ -1359,10 +1464,10 @@ def test_a_run_card_says_its_parameters_per_image():
     )
 
 
-def test_a_login_that_joins_later_shifts_nobody_and_the_grey_is_the_teachers():
+def test_a_login_that_joins_later_shifts_nobody_and_the_grey_is_the_teachers() -> None:
     from datetime import datetime
 
-    def at(lesson, login, day):
+    def at(lesson: int, login: str, day: int) -> types.SimpleNamespace:
         return class_analysis.SimpleNamespace(
             lesson=lesson, student=login, submitted_at=datetime(2026, 11, day)
         )
@@ -1386,13 +1491,13 @@ def test_a_login_that_joins_later_shifts_nobody_and_the_grey_is_the_teachers():
     assert f"--c:{class_analysis.NOBODY.colour}" not in page
 
 
-def test_the_receptive_field_grows_with_the_kernel_and_the_depth():
+def test_the_receptive_field_grows_with_the_kernel_and_the_depth() -> None:
     assert class_analysis.receptive_field(9, 0, "pool") == 9
     assert class_analysis.receptive_field(9, 1, "pool") == 9 + 8 + 1
     assert class_analysis.receptive_field(9, 2, "stride") == 9 + 8 + 2 + 2 * (8 + 2)
 
 
-def test_the_receptive_field_axis_has_ticks_at_one_two_and_five():
+def test_the_receptive_field_axis_has_ticks_at_one_two_and_five() -> None:
     assert class_analysis.one_two_five([12, 180]) == [10, 20, 50, 100, 200, 500, 1000, 2000, 5000]  # fmt: skip
     assert class_analysis.one_two_five([]) == []
 
@@ -1400,7 +1505,7 @@ def test_the_receptive_field_axis_has_ticks_at_one_two_and_five():
 # ---- every block draws on the page -----------------------------------------------------
 
 
-def drawn_page():
+def drawn_page() -> str:
     """The demo class of lesson 1, its trials with loss curves, as a page."""
     from class_demo import demo_submissions  # ty: ignore[import-not-found]
 
@@ -1412,7 +1517,7 @@ def drawn_page():
     return class_analysis.build_page(df, 1, "made-up data", plotly="cdn")
 
 
-def what_is_drawn(page):
+def what_is_drawn(page: str) -> dict[str, bool]:
     """Per block the page draws, whether its figure holds anything."""
     figs = figures(page)
     return {
@@ -1423,14 +1528,16 @@ def what_is_drawn(page):
     }
 
 
-def test_every_view_of_the_page_is_drawn_by_its_block():
+def test_every_view_of_the_page_is_drawn_by_its_block() -> None:
     assert what_is_drawn(drawn_page()) == dict.fromkeys(
         ("front", "curves", "grid", "contrast"), True
     )
 
 
 @pytest.mark.parametrize("block", ["front", "curves", "grid", "contrast"])
-def test_a_block_replaced_by_a_no_op_is_caught(block, monkeypatch):
+def test_a_block_replaced_by_a_no_op_is_caught(
+    block: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(
         class_analysis.blocks, block, lambda *a, **k: class_analysis.go.Figure()
     )
@@ -1446,7 +1553,14 @@ LESSON2_IDEA = idea_attrs("student-b", "does a gate help", [ROOT["idea_name"]])
 HANDED_OUT = idea_attrs("course", "the handed-out search")
 
 
-def trial(student, lesson, experiment, status="COMPLETE", seconds=60.0, idea=None):
+def trial(
+    student: str,
+    lesson: int,
+    experiment: str,
+    status: str = "COMPLETE",
+    seconds: float = 60.0,
+    idea: Mapping[str, str] | None = None,
+) -> Submission:
     """One trial of `experiment`, taking `seconds` to train."""
     s = sub(
         student, experiment, "trial", "trial", 0.8, lesson=lesson, train_seconds=seconds
@@ -1455,7 +1569,7 @@ def trial(student, lesson, experiment, status="COMPLETE", seconds=60.0, idea=Non
     return with_idea(s, idea) if idea else s
 
 
-def effort_class():
+def effort_class() -> dict[int, list[Submission]]:
     """Lesson 1: `Student-A` ran three trials and one the pruner stopped in a study of
     their own (the idea is written under the login in lower case), and five trials of the
     handed-out search, each ten times as long; `student-b` ran only the handed-out search;
@@ -1478,23 +1592,25 @@ def effort_class():
     }  # fmt: skip
 
 
-def effort_row(effort, student, lesson):
+def effort_row(
+    effort: pd.DataFrame, student: str, lesson: int
+) -> types.SimpleNamespace:
     [row] = effort[(effort.student == student) & (effort.lesson == lesson)].itertuples()
     return row
 
 
-def effort_page(**kwargs):
+def effort_page(**kwargs: object) -> str:
     effort = class_analysis.effort_of(effort_class(), "tutor")
     return class_analysis.course_page(effort, [1, 2], plotly="cdn", **kwargs)
 
 
-def chips_of(page):
+def chips_of(page: str) -> str:
     found = re.search(r"<nav class='chips lessons'.*?</nav>", page, re.DOTALL)
     assert found is not None
     return found.group(0)
 
 
-def test_the_handed_out_search_counts_for_no_one_and_own_studies_do():
+def test_the_handed_out_search_counts_for_no_one_and_own_studies_do() -> None:
     effort = class_analysis.effort_of(effort_class(), "tutor")
     mine = effort_row(effort, "Student-A", 1)
     assert (mine.ideas, mine.finished, mine.pruned) == (1, 3, 1)
@@ -1508,20 +1624,22 @@ def test_the_handed_out_search_counts_for_no_one_and_own_studies_do():
     )
 
 
-def test_an_idea_is_counted_for_its_author_whatever_the_case_of_the_login():
+def test_an_idea_is_counted_for_its_author_whatever_the_case_of_the_login() -> None:
     effort = class_analysis.effort_of(effort_class(), "tutor")
     assert effort_row(effort, "Student-A", 1).ideas == 1
     assert effort_row(effort, "student-b", 2).ideas == 1
     assert effort.ideas.sum() == 2  # the handed-out idea is nobody's
 
 
-def test_the_teacher_has_no_row_and_no_number():
+def test_the_teacher_has_no_row_and_no_number() -> None:
     effort = class_analysis.effort_of(effort_class(), "tutor")
     assert "tutor" not in set(effort.student)
     assert "tutor" not in effort_page()
 
 
-def test_a_student_without_runs_in_a_lesson_has_no_bar_there_and_keeps_the_picture_row():
+def test_a_student_without_runs_in_a_lesson_has_no_bar_there_and_keeps_the_picture_row() -> (
+    None
+):
     effort = class_analysis.effort_of(effort_class(), "tutor")
     assert effort[(effort.student == "Student-A") & (effort.lesson == 2)].empty
     ideas = figures(effort_page())["ideas"]
@@ -1530,7 +1648,7 @@ def test_a_student_without_runs_in_a_lesson_has_no_bar_there_and_keeps_the_pictu
     assert "Student-A" in ideas["layout"]["yaxis"]["tickvals"]
 
 
-def test_a_student_of_the_roster_without_any_run_keeps_a_row_with_a_zero():
+def test_a_student_of_the_roster_without_any_run_keeps_a_row_with_a_zero() -> None:
     page = effort_page(
         logins=["Student-A", "student-b", "student-z"], roster={"student-z": "Zed"}
     )
@@ -1541,7 +1659,7 @@ def test_a_student_of_the_roster_without_any_run_keeps_a_row_with_a_zero():
     assert dict(zip(text["y"], text["text"], strict=True))["student-z"] == "0"
 
 
-def test_each_picture_puts_the_most_on_top_of_every_lesson_and_of_one():
+def test_each_picture_puts_the_most_on_top_of_every_lesson_and_of_one() -> None:
     figs = figures(effort_page(logins=["Student-A", "student-b", "student-z"]))
     lessons = sorted({int(k.split("|")[1]) for k in figs if "|" in k})
     assert lessons
@@ -1564,11 +1682,13 @@ def test_each_picture_puts_the_most_on_top_of_every_lesson_and_of_one():
     )
 
 
-def bar_names(fig):
+def bar_names(fig: Mapping[str, Sequence[Mapping[str, str]]]) -> list[str]:
     return [t["name"] for t in fig["data"] if t["type"] == "bar"]
 
 
-def test_the_trials_picture_has_the_pruned_part_lighter_and_the_other_two_have_none():
+def test_the_trials_picture_has_the_pruned_part_lighter_and_the_other_two_have_none() -> (
+    None
+):
     figs = figures(effort_page())
     assert bar_names(figs["trials"]) == ["lesson 1", "lesson 1 (stopped early)", "lesson 2", "lesson 2 (stopped early)"]  # fmt: skip
     assert (
@@ -1585,7 +1705,7 @@ def test_the_trials_picture_has_the_pruned_part_lighter_and_the_other_two_have_n
     assert colours["lesson 1"] != colours["lesson 2"]
 
 
-def test_a_lesson_has_the_same_hue_in_the_three_pictures_and_one_legend():
+def test_a_lesson_has_the_same_hue_in_the_three_pictures_and_one_legend() -> None:
     page = effort_page()
     figs = figures(page)
     hue = {
@@ -1601,7 +1721,9 @@ def test_a_lesson_has_the_same_hue_in_the_three_pictures_and_one_legend():
     assert page.count("class='legend'") == 1
 
 
-def test_the_lead_says_what_is_counted_and_that_the_handed_out_search_is_left_out():
+def test_the_lead_says_what_is_counted_and_that_the_handed_out_search_is_left_out() -> (
+    None
+):
     lead = re.search(r"<p class='lead'>(.*?)</p>", effort_page(), re.DOTALL)
     assert lead is not None
     text = lead.group(1)
@@ -1613,12 +1735,12 @@ def test_the_lead_says_what_is_counted_and_that_the_handed_out_search_is_left_ou
     assert "ideas" in text and "trials" in text and "minutes" in text
 
 
-def test_a_course_without_runs_says_so():
+def test_a_course_without_runs_says_so() -> None:
     page = class_analysis.course_page(class_analysis.effort_of({}, None), [])
     assert "No runs were handed in yet." in page
 
 
-def test_every_lesson_page_links_the_page_over_the_lessons_as_its_last_chip():
+def test_every_lesson_page_links_the_page_over_the_lessons_as_its_last_chip() -> None:
     page = class_analysis.build_page(
         class_analysis.runs_frame(effort_class()[1]), 1, lessons=[1, 2]
     )
@@ -1631,7 +1753,9 @@ def test_every_lesson_page_links_the_page_over_the_lessons_as_its_last_chip():
     assert "aria-current='page'>lesson 1<" in chips
 
 
-def test_the_page_over_the_lessons_has_the_same_chips_with_itself_as_the_current_one():
+def test_the_page_over_the_lessons_has_the_same_chips_with_itself_as_the_current_one() -> (
+    None
+):
     page = effort_page()
     chips = chips_of(page)
     assert re.findall(r"href='([^']+)'", chips) == [
@@ -1642,7 +1766,9 @@ def test_the_page_over_the_lessons_has_the_same_chips_with_itself_as_the_current
     assert "<title>Over the lessons</title>" in page
 
 
-def test_the_effort_block_replaced_by_a_no_op_is_caught(monkeypatch):
+def test_the_effort_block_replaced_by_a_no_op_is_caught(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assert {
         k: bool(f["data"]) for k, f in figures(effort_page()).items() if "|" not in k
     } == dict.fromkeys(("ideas", "trials", "minutes"), True)
@@ -1654,7 +1780,9 @@ def test_the_effort_block_replaced_by_a_no_op_is_caught(monkeypatch):
     } == dict.fromkeys(("ideas", "trials", "minutes"), False)
 
 
-def test_the_minutes_are_every_run_of_an_own_study_and_none_of_the_handed_out_search():
+def test_the_minutes_are_every_run_of_an_own_study_and_none_of_the_handed_out_search() -> (
+    None
+):
     own, handed = "lesson1-study-a-depth", "lesson1-notebook"
     runs = [
         trial("student-a", 1, own, seconds=60.0),
@@ -1676,7 +1804,7 @@ def test_the_minutes_are_every_run_of_an_own_study_and_none_of_the_handed_out_se
     assert effort_row(effort, "student-a", 1).minutes == pytest.approx(5.0)
 
 
-def test_an_idea_of_an_unknown_or_empty_author_makes_no_row():
+def test_an_idea_of_an_unknown_or_empty_author_makes_no_row() -> None:
     study = "lesson1-study-a-depth"
     stranger = idea_attrs("nobody", "an idea of an unknown author")
     runs = [
@@ -1694,7 +1822,7 @@ def test_an_idea_of_an_unknown_or_empty_author_makes_no_row():
     assert effort.ideas.sum() == 1
 
 
-def test_one_person_spelled_in_two_cases_is_one_row_in_the_first_spelling():
+def test_one_person_spelled_in_two_cases_is_one_row_in_the_first_spelling() -> None:
     one = [trial("Student-A", 1, "lesson1-study-a-x", idea=LESSON1_IDEA)]
     two = [trial("student-a", 2, "lesson2-study-a-y", idea=LESSON1_IDEA)]
     effort = class_analysis.effort_of({1: one, 2: two})
@@ -1704,7 +1832,7 @@ def test_one_person_spelled_in_two_cases_is_one_row_in_the_first_spelling():
     assert set(spelled.student) == {"student-a"}
 
 
-def test_the_teacher_is_left_out_whatever_the_case_of_the_login():
+def test_the_teacher_is_left_out_whatever_the_case_of_the_login() -> None:
     runs = [
         trial("Tutor", 1, "lesson1-study-t-x"),
         trial("student-a", 1, "lesson1-study-a-x"),
@@ -1717,7 +1845,9 @@ def test_the_teacher_is_left_out_whatever_the_case_of_the_login():
     assert class_analysis.course_logins(subs, "tutor") == ["ann"]
 
 
-def test_the_legend_has_the_colours_of_the_bars_and_a_swatch_for_the_lighter_part():
+def test_the_legend_has_the_colours_of_the_bars_and_a_swatch_for_the_lighter_part() -> (
+    None
+):
     page = effort_page()
     legend = re.search(r"<p class='legend'>.*?</p>", page, re.DOTALL)
     assert legend is not None
@@ -1737,7 +1867,7 @@ def test_the_legend_has_the_colours_of_the_bars_and_a_swatch_for_the_lighter_par
     assert legend.group(0).count("<i ") == len(full) + 2
 
 
-def test_the_page_over_the_lessons_says_where_its_runs_come_from():
+def test_the_page_over_the_lessons_says_where_its_runs_come_from() -> None:
     effort = class_analysis.effort_of(effort_class(), "tutor")
     page = class_analysis.course_page(
         effort, [1, 2], source="a/b at main", submitted=7, plotly="cdn"
@@ -1748,7 +1878,7 @@ def test_the_page_over_the_lessons_says_where_its_runs_come_from():
     )
 
 
-def run_main(monkeypatch, tmp_path, *extra):
+def run_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *extra: str) -> None:
     monkeypatch.setattr(class_analysis, "COURSE_ROOT", tmp_path / "course-root")
     argv = ["class_analysis.py", "--demo", "--plotly", "cdn", *extra]
     monkeypatch.setattr("sys.argv", argv)
@@ -1756,8 +1886,8 @@ def run_main(monkeypatch, tmp_path, *extra):
 
 
 def test_a_page_written_at_out_writes_nothing_else_and_has_no_chip_to_the_page_over_the_lessons(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     out = tmp_path / "lesson.html"
     run_main(monkeypatch, tmp_path, "--out", str(out))
     assert not (tmp_path / "course-root").exists()
@@ -1765,7 +1895,9 @@ def test_a_page_written_at_out_writes_nothing_else_and_has_no_chip_to_the_page_o
     assert "over the lessons" not in out.read_text(encoding="utf-8")
 
 
-def test_a_lesson_page_built_earlier_gets_the_chip_of_a_later_lesson(tmp_path):
+def test_a_lesson_page_built_earlier_gets_the_chip_of_a_later_lesson(
+    tmp_path: Path,
+) -> None:
     root = tmp_path / "class-analysis"
     for n in (1, 2):
         (root / f"lesson{n}").mkdir(parents=True)
@@ -1785,8 +1917,8 @@ def test_a_lesson_page_built_earlier_gets_the_chip_of_a_later_lesson(tmp_path):
 
 
 def test_without_out_the_page_over_the_lessons_is_written_beside_the_lesson_pages(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run_main(monkeypatch, tmp_path)
     folder = tmp_path / "course-root" / "artefacts" / "class-analysis"
     lesson = (folder / "lesson1" / "index.html").read_text(encoding="utf-8")
@@ -1796,7 +1928,7 @@ def test_without_out_the_page_over_the_lessons_is_written_beside_the_lesson_page
     ).read_text(encoding="utf-8")
 
 
-def test_a_grid_is_named_by_its_axes_and_its_part_of_the_class():
+def test_a_grid_is_named_by_its_axes_and_its_part_of_the_class() -> None:
     assert class_analysis.grid_name("depth", "width", "256") == "depth_width_256"
     assert class_analysis.grid_name("input", "width", "all") == "input_width"
     assert (
@@ -1809,7 +1941,7 @@ def test_a_grid_is_named_by_its_axes_and_its_part_of_the_class():
     )
 
 
-def test_a_grid_reads_dropout_in_bins_of_five_hundredths():
+def test_a_grid_reads_dropout_in_bins_of_five_hundredths() -> None:
     scope = pd.DataFrame(
         {"p_dropout": [0.0, 0.03, 0.07, 0.1, 0.149, None], "experiment": ["s"] * 6}
     )
@@ -1824,14 +1956,14 @@ def test_a_grid_reads_dropout_in_bins_of_five_hundredths():
     ]
 
 
-def test_a_grid_reads_a_width_at_its_nearest_power_of_two():
+def test_a_grid_reads_a_width_at_its_nearest_power_of_two() -> None:
     scope = pd.DataFrame({"p_width": [57, 83, 92, 125, 16], "experiment": ["s"] * 5})
     r = class_analysis.class_range(scope, "width")
     assert r.order == ["16", "64", "128"]
     assert list(r.level) == ["64", "64", "128", "128", "16"]
 
 
-def test_a_cost_falls_in_halves_of_a_power_of_ten():
+def test_a_cost_falls_in_halves_of_a_power_of_ten() -> None:
     named, order = class_analysis.decades(pd.Series([1e4, 2.9e4, 3e4, 9e4, 1e5, None]))
     assert order == ["10⁴–3·10⁴", "3·10⁴–10⁵", "10⁵–3·10⁵"]
     assert list(named[:5]) == [
@@ -1843,7 +1975,9 @@ def test_a_cost_falls_in_halves_of_a_power_of_ten():
     ]
 
 
-def test_the_heatmaps_show_one_pair_at_a_time_over_every_part_first_then_per_part():
+def test_the_heatmaps_show_one_pair_at_a_time_over_every_part_first_then_per_part() -> (
+    None
+):
     trials = grid_trials(False)
     trials = trials.assign(
         p_per_class=[16 if k % 2 else 32 for k in range(len(trials))]
@@ -1869,7 +2003,7 @@ def test_the_heatmaps_show_one_pair_at_a_time_over_every_part_first_then_per_par
     assert (part.width, part.height) == (whole.width, whole.height)
 
 
-def test_a_signature_reads_as_a_line_per_layer_that_shapes_the_numbers():
+def test_a_signature_reads_as_a_line_per_layer_that_shapes_the_numbers() -> None:
     sig = "Linear(384->16) > Identity > GELU > Dropout > Linear(16->321)"
     assert class_analysis.layer_lines(sig) == [
         "Linear 384→16 · GELU · Dropout",
@@ -1878,7 +2012,7 @@ def test_a_signature_reads_as_a_line_per_layer_that_shapes_the_numbers():
     assert class_analysis.layer_lines(None) == []
 
 
-def test_a_graph_of_a_run_is_drawn_small_with_a_label_per_block():
+def test_a_graph_of_a_run_is_drawn_small_with_a_label_per_block() -> None:
     node = {"input_shapes": [], "output_shape": None, "params": None, "attrs": {}}
     architecture = {
         "graph": {
@@ -1911,7 +2045,9 @@ def test_a_graph_of_a_run_is_drawn_small_with_a_label_per_block():
     assert class_analysis.graph_of({"signature": "Linear(4->2)"}) is None
 
 
-def test_the_front_under_the_heatmaps_carries_the_card_and_click_of_the_pareto_curve():
+def test_the_front_under_the_heatmaps_carries_the_card_and_click_of_the_pareto_curve() -> (
+    None
+):
     trials = grid_trials().assign(
         flops_per_image=lambda t: 1e6 * t.p_width,
         p_skip=lambda t: t.p_depth > 1,
@@ -1932,7 +2068,7 @@ def test_the_front_under_the_heatmaps_carries_the_card_and_click_of_the_pareto_c
     assert "Ada" in {d[0] for t in dots for d in t.customdata}
 
 
-def test_every_axis_never_pooled_over_has_its_own_row_and_the_rows_combine():
+def test_every_axis_never_pooled_over_has_its_own_row_and_the_rows_combine() -> None:
     trials = grid_trials(False)
     n = len(trials)
     trials = trials.assign(
@@ -1955,7 +2091,9 @@ def test_every_axis_never_pooled_over_has_its_own_row_and_the_rows_combine():
     assert f"&quot;n&quot;: {n // 2}" in page
 
 
-def test_the_idea_bars_start_at_the_lower_fence_so_one_low_final_does_not_squeeze_them():
+def test_the_idea_bars_start_at_the_lower_fence_so_one_low_final_does_not_squeeze_them() -> (
+    None
+):
     scores = [0.575, 0.83, 0.85, 0.86, 0.87, 0.88, 0.89, 0.90]
     lo, hi = class_analysis.bar_range(scores)
     assert 0.575 < lo < 0.83 and hi == 0.90
@@ -1967,7 +2105,7 @@ def test_the_idea_bars_start_at_the_lower_fence_so_one_low_final_does_not_squeez
     assert "bar cut" not in class_analysis.score_cell(high, lo, hi)
 
 
-def minimised(s, cost: float):
+def minimised(s: Submission, cost: float) -> Submission:
     """`s` as a run of a study that minimises the measure `total_cost`, at `cost`."""
     study = s.run.study.model_copy(
         update={
@@ -1989,7 +2127,7 @@ def minimised(s, cost: float):
     return class_analysis.Submission.model_validate(dumped | {"schema": "mads-run/3"})
 
 
-def cost_runs():
+def cost_runs() -> list[Submission]:
     trials = [(cost / 1000, "COMPLETE", {"lr": 0.01}) for cost in (900, 700, 800)]
     runs = study_runs("alice", "alice-a", ALICE, 0.0, 0.0, trials=trials)
     costs = [1000.0, 760.0, 900.0, 700.0, 800.0]  # baseline, winner, the three trials
@@ -1998,8 +2136,8 @@ def cost_runs():
 
 @pytest.mark.parametrize("metric", ["total_cost", "total_cost_handed_out"])
 def test_a_minimised_measure_is_read_in_its_own_units_and_its_lowest_trial_is_best(
-    metric,
-):
+    metric: str,
+) -> None:
     df = class_analysis.runs_frame(cost_runs(), metric)
     # the direction is data of the runs: any metric the studies name as minimised,
     # their objective or not, is read lower the better
@@ -2017,7 +2155,7 @@ def test_a_minimised_measure_is_read_in_its_own_units_and_its_lowest_trial_is_be
     )
 
 
-def test_the_class_page_of_a_cost_puts_the_lowest_first_and_flips_the_grid():
+def test_the_class_page_of_a_cost_puts_the_lowest_first_and_flips_the_grid() -> None:
     runs = cost_runs()
     df = class_analysis.runs_frame(runs, "total_cost_handed_out")
     trials = class_analysis.all_trials(df)

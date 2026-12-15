@@ -1,4 +1,5 @@
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -45,11 +46,11 @@ def make_submission(
 
 
 @pytest.fixture
-def submission():
+def submission() -> Callable[[str], Submission]:
     return make_submission
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch) -> World:
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     """The git world of `scripts/gitworld.py`: class repository, alice's fork and her clone."""
     return make_world(tmp_path, monkeypatch)

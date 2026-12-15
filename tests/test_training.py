@@ -1,10 +1,13 @@
 """`hpo.measure.Training`, the training of every lesson: its defaults, and the parameter
 groups, optimizer settings and scheduler it hands to vectormesh's `Trainer`."""
 
+from pathlib import Path
+
 import pytest
 import torch
 from torch import nn
 from torch.optim.lr_scheduler import LambdaLR
+from torch.optim.optimizer import ParamsT
 from torch.utils.data import DataLoader, TensorDataset
 
 from hpo.measure import Fit, Training
@@ -37,8 +40,8 @@ def built() -> tuple[list[torch.optim.Optimizer], type[torch.optim.Optimizer]]:
     seen: list[torch.optim.Optimizer] = []
 
     class Spy(torch.optim.AdamW):
-        def __init__(self, params, **kwargs) -> None:
-            super().__init__(params, **kwargs)
+        def __init__(self, params: ParamsT, **kwargs: object) -> None:
+            super().__init__(params, **kwargs)  # ty: ignore[invalid-argument-type]  (the stand-in forwards whatever the trainer passes)
             seen.append(self)
 
     return seen, Spy
@@ -50,8 +53,9 @@ def fit(training: Training, model: nn.Module) -> Fit:
 
 
 def test_by_default_one_group_trains_every_parameter_at_lr_and_no_scheduler_moves_it(
-    built, tmp_path
-):
+    built: tuple[list[torch.optim.Optimizer], type[torch.optim.Optimizer]],
+    tmp_path: Path,
+) -> None:
     seen, spy = built
     model = Two()
     training = Training(lr=1e-2, epochs=2, logdir=tmp_path, optimizer=spy, device="cpu")
@@ -68,8 +72,9 @@ def test_by_default_one_group_trains_every_parameter_at_lr_and_no_scheduler_move
 
 
 def test_param_groups_optimizer_kwargs_and_a_step_scheduler_reach_the_trainer(
-    built, tmp_path
-):
+    built: tuple[list[torch.optim.Optimizer], type[torch.optim.Optimizer]],
+    tmp_path: Path,
+) -> None:
     seen, spy = built
     model = Two()
     training = Training(
@@ -99,7 +104,10 @@ def test_param_groups_optimizer_kwargs_and_a_step_scheduler_reach_the_trainer(
     assert body["lr"] == pytest.approx(1e-4 / (1 + steps))
 
 
-def test_a_scheduler_steps_once_per_epoch_by_default(built, tmp_path):
+def test_a_scheduler_steps_once_per_epoch_by_default(
+    built: tuple[list[torch.optim.Optimizer], type[torch.optim.Optimizer]],
+    tmp_path: Path,
+) -> None:
     seen, spy = built
     training = Training(
         lr=1e-2,

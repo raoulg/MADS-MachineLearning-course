@@ -30,7 +30,9 @@ LESSON = Path(__file__).resolve().parents[1] / "notebooks/1_representation_and_h
 
 @pytest.mark.parametrize("chosen", list(DESIGN.combinations()), ids=str)
 @pytest.mark.parametrize("norm", ["none", "batch", "layer"])
-def test_every_combination_gives_batch_by_classes(chosen, norm):
+def test_every_combination_gives_batch_by_classes(
+    chosen: dict[str, bool], norm: str
+) -> None:
     config = Config(hidden_dim=16, n_hidden_layers=2, norm=norm, dropout=0.1, **chosen)
     model = Head(config, dim=12, n_classes=5)
     assert model(torch.randn(4, 12)).shape == (4, 5)
@@ -39,13 +41,13 @@ def test_every_combination_gives_batch_by_classes(chosen, norm):
         assert (axis in ran) == on
 
 
-def test_options_names_the_axes_of_the_design():
+def test_options_names_the_axes_of_the_design() -> None:
     assert DESIGN.options() == ["skip", "gate"]
     assert len(list(DESIGN.combinations())) == 4
 
 
-def test_option_leaves_the_stage_as_it_is():
-    def stage(x):
+def test_option_leaves_the_stage_as_it_is() -> None:
+    def stage(x: torch.Tensor) -> torch.Tensor:
         return x + 1
 
     assert option("width")(stage) is stage
@@ -67,22 +69,22 @@ def check(space: dict) -> None:
     Space(space).check(DESIGN.options(), DESIGN.choices(), HARNESS.trainer)
 
 
-def test_check_space_takes_a_space_that_searches_every_option():
+def test_check_space_takes_a_space_that_searches_every_option() -> None:
     check(SPACE)
 
 
-def test_check_space_refuses_a_missing_option():
+def test_check_space_refuses_a_missing_option() -> None:
     space = {k: v for k, v in SPACE.items() if k != "gate"}
     with pytest.raises(ValueError, match="no axis 'gate'"):
         check(space)
 
 
-def test_check_space_refuses_an_unused_axis():
+def test_check_space_refuses_an_unused_axis() -> None:
     with pytest.raises(ValueError, match="'weight_decay', which neither"):
         check({**SPACE, "weight_decay": 1e-4})
 
 
-def test_drawn_keeps_the_choices_of_the_design_and_leaves_the_trainers():
+def test_drawn_keeps_the_choices_of_the_design_and_leaves_the_trainers() -> None:
     config = DESIGN.drawn(
         {"hidden_dim": 48, "skip": True, "lr": 1e-3, "dataset": "dtd"}
     )
@@ -90,7 +92,7 @@ def test_drawn_keeps_the_choices_of_the_design_and_leaves_the_trainers():
 
 
 @pytest.mark.parametrize("axis", DESIGN.options())
-def test_an_option_changes_what_the_head_computes(axis):
+def test_an_option_changes_what_the_head_computes(axis: str) -> None:
     torch.manual_seed(0)
     model = Head(Config(hidden_dim=16, **{axis: True}), dim=12, n_classes=5).eval()
     embed = torch.randn(4, 12)
@@ -99,13 +101,13 @@ def test_an_option_changes_what_the_head_computes(axis):
     assert not torch.allclose(with_it, model(embed))
 
 
-def test_trace_leaves_the_model_as_it_found_it():
+def test_trace_leaves_the_model_as_it_found_it() -> None:
     model = Head(Config(hidden_dim=16, skip=True), dim=12, n_classes=5).train()
     DESIGN.trace(model, torch.randn(4, 12))
     assert model.training and "skip" not in vars(model)
 
 
-def test_a_head_without_a_hidden_block_is_refused_by_name():
+def test_a_head_without_a_hidden_block_is_refused_by_name() -> None:
     with pytest.raises(ValueError, match="n_hidden_layers must be at least 1"):
         Head(Config(n_hidden_layers=0), dim=12, n_classes=5)
 
@@ -113,13 +115,17 @@ def test_a_head_without_a_hidden_block_is_refused_by_name():
 @pytest.mark.parametrize(
     "script", [LESSON / "exercises/designs.py", LESSON / "fusion_architecture.py"]
 )
-def test_a_design_script_runs_to_the_end_and_shows_every_combination(script, capsys):
+def test_a_design_script_runs_to_the_end_and_shows_every_combination(
+    script: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     runpy.run_path(str(script), run_name="__main__")
     shown = capsys.readouterr().out
     assert "params)" in shown and "classify" in shown
 
 
-def test_make_model_builds_what_a_drawn_config_chooses(monkeypatch):
+def test_make_model_builds_what_a_drawn_config_chooses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # the handed-out study.py holds placeholders, which pass only under the tester
     monkeypatch.setenv("NOTEBOOKTESTER_RUNNING", "1")
     spec = importlib.util.spec_from_file_location(

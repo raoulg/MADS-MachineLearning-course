@@ -6,7 +6,9 @@ import importlib.util
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 
 import class_rehearsal as rehearsal  # ty: ignore[import-not-found]  (scripts/ is on sys.path, see conftest.py)
 import pytest
@@ -14,6 +16,7 @@ import submit_runs  # ty: ignore[import-not-found]
 from gitworld import FAKE_GH, gitconfig, make_world  # ty: ignore[import-not-found]
 from run_submission import (  # ty: ignore[import-not-found]
     MAX_CHANGED_FILES,
+    Submission,
     idea_id,
     idea_name,
 )
@@ -24,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STUDY = ROOT / rehearsal.STUDY_FILE
 
 
-def test_the_plan_is_a_dag_whose_rounds_name_earlier_parents():
+def test_the_plan_is_a_dag_whose_rounds_name_earlier_parents() -> None:
     plan = rehearsal.PLAN
     rehearsal.check_plan(plan)
     by_key = {p.key: p for p in plan}
@@ -44,7 +47,7 @@ def test_the_plan_is_a_dag_whose_rounds_name_earlier_parents():
         assert all(by_key[parent].round < p.round for parent in p.builds_on)
 
 
-def test_round_0_is_the_teacher_publishing_what_the_lesson_hands_out():
+def test_round_0_is_the_teacher_publishing_what_the_lesson_hands_out() -> None:
     [h0] = [p for p in rehearsal.PLAN if p.round == 0]
     assert h0.handed_out and h0.student == rehearsal.TEACHER and not h0.builds_on
     assert h0.hands_in == "lesson1-notebook*"
@@ -64,7 +67,9 @@ def test_round_0_is_the_teacher_publishing_what_the_lesson_hands_out():
         ("a1", {"round": 0}, "round 0 is the teacher's"),
     ],
 )
-def test_a_plan_that_names_no_earlier_study_is_refused(key, change, says):
+def test_a_plan_that_names_no_earlier_study_is_refused(
+    key: str, change: dict[str, tuple[str, ...] | int], says: str
+) -> None:
     plan = tuple(
         dataclasses.replace(p, **change) if p.key == key else p for p in rehearsal.PLAN
     )
@@ -72,7 +77,7 @@ def test_a_plan_that_names_no_earlier_study_is_refused(key, change, says):
         rehearsal.check_plan(plan)
 
 
-def test_a_child_searches_what_its_parents_changed_and_its_own():
+def test_a_child_searches_what_its_parents_changed_and_its_own() -> None:
     handed_out = rehearsal.handed_out_space(STUDY.read_text(encoding="utf-8"))
     c2 = rehearsal.space_of("c2", rehearsal.PLAN, handed_out)
     assert c2["n_hidden_layers"] == "Int(1, 3)"  # from a1, through b1
@@ -85,7 +90,7 @@ def test_a_child_searches_what_its_parents_changed_and_its_own():
         )
 
 
-def load_study(path: Path, monkeypatch):
+def load_study(path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     # the placeholder login of notebooktester, so importing never asks gh
     monkeypatch.setenv("NOTEBOOKTESTER_RUNNING", "1")
     monkeypatch.syspath_prepend(str(STUDY.parent))
@@ -100,8 +105,8 @@ def load_study(path: Path, monkeypatch):
     "builds_on", [(), ("blissful-bee-18",), ("blissful-bee-18", "zany-heron-41")]
 )
 def test_the_edit_of_study_py_imports_and_carries_the_answers(
-    builds_on, tmp_path, monkeypatch
-):
+    builds_on: tuple[str, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     text = STUDY.read_text(encoding="utf-8")
     space = rehearsal.handed_out_space(text) | {
         "hidden_dim": "Int(256, 2048, log=True)",
@@ -138,7 +143,7 @@ def test_the_edit_of_study_py_imports_and_carries_the_answers(
     )
 
 
-def test_an_edit_of_a_study_py_without_an_answer_is_refused():
+def test_an_edit_of_a_study_py_without_an_answer_is_refused() -> None:
     text = STUDY.read_text(encoding="utf-8").replace("MINUTES = ", "BUDGET = ")
     answers = rehearsal.Answers("a-x", "words of an idea", (), "expects", {}, 1)
     with pytest.raises(rehearsal.Stop, match="MINUTES"):
@@ -152,7 +157,7 @@ def executable(path: Path, text: str) -> Path:
     return path
 
 
-def test_the_guard_refuses_a_real_gh(tmp_path):
+def test_the_guard_refuses_a_real_gh(tmp_path: Path) -> None:
     fake = executable(tmp_path / "sandbox/bin/gh", FAKE_GH)
     real = executable(tmp_path / "elsewhere/gh", "#!/bin/sh\necho real\n")
     rehearsal.check_gh(f"{fake.parent}:{real.parent}", fake)
@@ -171,7 +176,7 @@ def git_env(config: Path) -> dict[str, str]:
     }
 
 
-def test_the_guard_refuses_a_rewrite_outside_the_sandbox(tmp_path):
+def test_the_guard_refuses_a_rewrite_outside_the_sandbox(tmp_path: Path) -> None:
     sandbox = tmp_path / "sandbox"
     sandbox.mkdir()
     text = rehearsal.sandbox_gitconfig(sandbox, ["a", "b"])
@@ -198,7 +203,9 @@ def test_the_guard_refuses_a_rewrite_outside_the_sandbox(tmp_path):
         rehearsal.check_rewrite(git_env(sandbox / "gitconfig"), sandbox)
 
 
-def test_a_remote_on_github_passes_only_where_git_cannot_fetch_it(tmp_path):
+def test_a_remote_on_github_passes_only_where_git_cannot_fetch_it(
+    tmp_path: Path,
+) -> None:
     sandbox = tmp_path / "sandbox"
     repo = sandbox / "students/a/course"
     repo.mkdir(parents=True)
@@ -223,7 +230,9 @@ def test_a_remote_on_github_passes_only_where_git_cannot_fetch_it(tmp_path):
     rehearsal.check_remotes([repo], rehearsal.plain_env(env))
 
 
-def test_a_pinned_fork_clone_reaches_the_sandbox_in_a_plain_shell(tmp_path):
+def test_a_pinned_fork_clone_reaches_the_sandbox_in_a_plain_shell(
+    tmp_path: Path,
+) -> None:
     sandbox = tmp_path / "sandbox"
     repo = sandbox / "students/a/mads-runs"
     repo.mkdir(parents=True)
@@ -241,7 +250,9 @@ def test_a_pinned_fork_clone_reaches_the_sandbox_in_a_plain_shell(tmp_path):
     assert got == f"file://{sandbox}/gh-root/a/mads-ml-runs-2026-11.git"
 
 
-def test_the_sandbox_env_finds_the_fake_gh_before_a_real_one(tmp_path, monkeypatch):
+def test_the_sandbox_env_finds_the_fake_gh_before_a_real_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     real = executable(tmp_path / "elsewhere/gh", "#!/bin/sh\necho real\n")
     monkeypatch.setenv("PATH", f"{real.parent}:/usr/bin:/bin")
     r = rehearsal.Rehearsal(tmp_path / "sandbox", tmp_path / "studies.db", 1)
@@ -249,7 +260,7 @@ def test_the_sandbox_env_finds_the_fake_gh_before_a_real_one(tmp_path, monkeypat
     rehearsal.check_gh(r.env("a")["PATH"], r.fake)
 
 
-def with_idea_on(sub, parent: str):
+def with_idea_on(sub: Submission, parent: str) -> Submission:
     """`sub` with a study idea of its student that builds on `parent`."""
     words = "an idea on something unpublished"
     id_ = idea_id(sub.student, words, [parent])
@@ -263,7 +274,7 @@ def with_idea_on(sub, parent: str):
 
 
 @pytest.fixture
-def rehearsed(tmp_path, monkeypatch):
+def rehearsed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> rehearsal.Rehearsal:
     """A rehearsal over a git world whose class repository is the rehearsal's, its
     validator and workflow those of this checkout's commit."""
     world = make_world(tmp_path, monkeypatch, upstream=rehearsal.CLASS_REPO)
@@ -273,13 +284,13 @@ def rehearsed(tmp_path, monkeypatch):
     return r
 
 
-def pull_requests(r) -> list[dict]:
+def pull_requests(r: rehearsal.Rehearsal) -> list[dict]:
     return json.loads((r.sandbox / "gh-prs.json").read_text(encoding="utf-8"))
 
 
 def test_the_check_merges_a_valid_pull_request_and_stops_an_invalid_one(
-    rehearsed, submission
-):
+    rehearsed: rehearsal.Rehearsal, submission: Callable[..., Submission]
+) -> None:
     world = rehearsed.world
     good = submission("alice")
     submit_runs.submit(world.clone, 1, "alice", [good])
@@ -301,8 +312,10 @@ def test_the_check_merges_a_valid_pull_request_and_stops_an_invalid_one(
     "change", [{"base": "develop"}, {"repo": "someone/mads-ml-runs-2026-11"}]
 )
 def test_a_pull_request_off_main_of_the_class_repository_is_refused(
-    rehearsed, submission, change
-):
+    rehearsed: rehearsal.Rehearsal,
+    submission: Callable[..., Submission],
+    change: dict[str, str],
+) -> None:
     submit_runs.submit(rehearsed.world.clone, 1, "alice", [submission("alice")])
     [pr] = pull_requests(rehearsed)
     (rehearsed.sandbox / "gh-prs.json").write_text(
@@ -313,12 +326,12 @@ def test_a_pull_request_off_main_of_the_class_repository_is_refused(
     assert rehearsed.world.on_upstream() == []
 
 
-def outcome(key: str, idea: str, parents: tuple[str, ...]):
+def outcome(key: str, idea: str, parents: tuple[str, ...]) -> rehearsal.Outcome:
     planned = next(p for p in rehearsal.PLAN if p.key == key)
     return rehearsal.Outcome(planned, parents, idea)
 
 
-def test_the_closing_check_stops_when_the_parents_differ_from_the_plan():
+def test_the_closing_check_stops_when_the_parents_differ_from_the_plan() -> None:
     outcomes = {
         "h0": outcome("h0", "root-idea-01", ()),
         "a1": outcome("a1", "first-idea-02", ("root-idea-01",)),
@@ -334,7 +347,7 @@ def test_the_closing_check_stops_when_the_parents_differ_from_the_plan():
         rehearsal.check_ideas(outcomes, held[:1])
 
 
-def test_a_submitted_path_of_this_machine_is_found():
+def test_a_submitted_path_of_this_machine_is_found() -> None:
     texts = {
         "lesson1/a/x.json": '{"remote": "https://github.com/raoulg/x.git"}',
         "lesson1/a/y.json": f'{{"remote": "{Path.home()}/code/course"}}',
@@ -343,7 +356,7 @@ def test_a_submitted_path_of_this_machine_is_found():
     assert rehearsal.local_paths(texts) == ["lesson1/a/y.json", "lesson1/a/z.json"]
 
 
-def test_a_study_planned_over_the_check_s_file_limit_is_warned_about():
+def test_a_study_planned_over_the_check_s_file_limit_is_warned_about() -> None:
     seconds, repeats = 3.25, 3
     short = rehearsal.run_files(1, seconds, repeats)
     long = rehearsal.run_files(60, seconds, repeats)
@@ -355,7 +368,7 @@ def test_a_study_planned_over_the_check_s_file_limit_is_warned_about():
     assert list(rehearsal.file_warnings(rehearsal.PLAN, short, 1500)) == ["h0"]
 
 
-def test_a_step_output_is_read_as_github_writes_it(tmp_path):
+def test_a_step_output_is_read_as_github_writes_it(tmp_path: Path) -> None:
     output = tmp_path / "out"
     output.write_text(
         "problems<<EOF_1\nline one\nline=two\nEOF_1\nstatus=1\n", encoding="utf-8"
@@ -366,7 +379,9 @@ def test_a_step_output_is_read_as_github_writes_it(tmp_path):
     }
 
 
-def test_the_teachers_class_page_links_the_course_start_page(tmp_path):
+def test_the_teachers_class_page_links_the_course_start_page(
+    tmp_path: Path,
+) -> None:
     page = tmp_path / "dashboard" / "index.html"
     command = rehearsal.teacher_page_command(page)
     assert command[:3] == ["uv", "run", "scripts/class_analysis.py"]

@@ -6,6 +6,7 @@ from functools import partial
 
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import pytest
 
 from hpo.page import blocks
@@ -20,7 +21,7 @@ from hpo.page.read import (
 )
 
 
-def runs_of_two_searches():
+def runs_of_two_searches() -> pd.DataFrame:
     """Two searches: one varied the gate and the depth, the other only the depth."""
     return pd.DataFrame({
         "experiment": ["a"] * 8 + ["b"] * 4,
@@ -35,12 +36,12 @@ def runs_of_two_searches():
 # ---- what the blocks read ---------------------------------------------------------------
 
 
-def test_the_front_keeps_the_cheapest_way_to_each_score():
+def test_the_front_keeps_the_cheapest_way_to_each_score() -> None:
     points = pd.DataFrame({"cost": [1, 2, 3, 4, 5], "score": [0.5, 0.4, 0.7, 0.6, 0.8]})
     assert list(pareto(points, "cost").score) == [0.5, 0.7, 0.8]
 
 
-def test_an_axis_falls_in_levels_by_what_it_holds():
+def test_an_axis_falls_in_levels_by_what_it_holds() -> None:
     named, order = levels(pd.Series([True, False, None], dtype=object))
     assert order == ["off", "on"] and named.isna().iloc[2]
     _, order = levels(pd.Series([3, 5, 9, 3]))
@@ -53,7 +54,7 @@ def test_an_axis_falls_in_levels_by_what_it_holds():
     assert len(order) == 5
 
 
-def test_a_grid_holds_every_cell_and_counts_runs_and_people():
+def test_a_grid_holds_every_cell_and_counts_runs_and_people() -> None:
     runs = runs_of_two_searches()
     runs = runs.assign(gate=levels(runs.p_gate)[0], depth=levels(runs.p_depth)[0])
     table = cells(
@@ -69,7 +70,9 @@ def test_a_grid_holds_every_cell_and_counts_runs_and_people():
     assert best_cell(table, least=99) is None
 
 
-def test_a_choice_moved_is_read_per_search_from_off_and_a_number_from_low_to_high():
+def test_a_choice_moved_is_read_per_search_from_off_and_a_number_from_low_to_high() -> (
+    None
+):
     found = moved(runs_of_two_searches(), "gate")
     # search b held the gate off: it has no row
     [row] = found.to_dict("records")
@@ -81,7 +84,7 @@ def test_a_choice_moved_is_read_per_search_from_off_and_a_number_from_low_to_hig
     assert depth.loc["b", "moved"] == pytest.approx(0.1)
 
 
-def test_a_student_keeps_a_look_whoever_else_ran():
+def test_a_student_keeps_a_look_whoever_else_ran() -> None:
     course = ["ann", "ben", "cas", "dee", "eve", "fay", "gus"]
     every = looks(course)
     assert every["ann"].colour == HUES[0] and every["ann"].symbol == SYMBOLS[0]
@@ -94,7 +97,7 @@ def test_a_student_keeps_a_look_whoever_else_ran():
 # ---- the blocks ---------------------------------------------------------------------------
 
 
-def test_the_front_draws_one_trace_per_student_the_line_and_their_strips():
+def test_the_front_draws_one_trace_per_student_the_line_and_their_strips() -> None:
     runs = runs_of_two_searches()
     people = looks(["ann", "ben"])
     fig = blocks.front(
@@ -112,7 +115,7 @@ def test_the_front_draws_one_trace_per_student_the_line_and_their_strips():
     assert any(s.type == "rect" for s in fig.layout.shapes)  # the baseline band
 
 
-def test_a_baseline_under_the_scores_is_a_line_of_text():
+def test_a_baseline_under_the_scores_is_a_line_of_text() -> None:
     fig = blocks.front(
         runs_of_two_searches(), title="t", cost="flops", cost_label="FLOPs",
         baseline=(0.30, 0.01), colour="p_depth",
@@ -121,7 +124,7 @@ def test_a_baseline_under_the_scores_is_a_line_of_text():
     assert any("under this axis" in a.text for a in fig.layout.annotations)
 
 
-def test_the_curves_draw_every_run_in_a_panel_per_size_with_its_count():
+def test_the_curves_draw_every_run_in_a_panel_per_size_with_its_count() -> None:
     runs = pd.DataFrame({
         "n_params": [10] * 3 + [1000] * 2,
         "losses": [([1.0, 0.5], [1.1, 0.9]), ([0.8, 0.4, 0.2], [0.9, 0.7, 0.8]), ([0.6], [0.7])]
@@ -148,7 +151,7 @@ def test_the_curves_draw_every_run_in_a_panel_per_size_with_its_count():
     assert trials.layout.annotations[0].text == "small · 3 trials"
 
 
-def test_a_curve_carries_the_card_of_its_run_at_every_point():
+def test_a_curve_carries_the_card_of_its_run_at_every_point() -> None:
     runs = pd.DataFrame({
         "n_params": [10, 10], "score": [0.7, 0.8], "flops": [1e6, 2e6], "student": ["ann", "ben"],
         "losses": [([1.0, 0.5], [1.1, 0.9]), ([0.8, 0.4, 0.2], [0.9, 0.7, 0.8])],
@@ -169,7 +172,24 @@ def test_a_curve_carries_the_card_of_its_run_at_every_point():
     assert all(t.customdata is None for t in plain_.data)
 
 
-def test_a_contrast_dot_carries_the_best_run_of_the_higher_side():
+def test_a_full_panel_draws_some_of_its_runs_over_the_whole_range_of_scores() -> None:
+    runs = pd.DataFrame({
+        "n_params": [10] * 9, "score": [k / 10 for k in range(9)],
+        "losses": [([1.0, 0.5], [1.1, float(k)]) for k in range(9)],
+    })  # fmt: skip
+    fig = blocks.curves(
+        runs, title="t", groups=[(0, 100, "small")], most=3, noun="trials"
+    )
+    assert fig.layout.annotations[0].text == "small · 3 of 9 trials"
+    test = [t for t in fig.data if t.name == "test loss" and t.x[0] is not None]
+    assert [t.y[-1] for t in test] == [
+        0.0,
+        4.0,
+        8.0,
+    ]  # the lowest, the middle, the highest
+
+
+def test_a_contrast_dot_carries_the_best_run_of_the_higher_side() -> None:
     runs = runs_of_two_searches()
     keyed = pd.Series([f"r{i}" for i in range(len(runs))], index=runs.index)
     fig = blocks.contrast(
@@ -189,7 +209,7 @@ def test_a_contrast_dot_carries_the_best_run_of_the_higher_side():
     assert all(c[7] == "" for t in nokey.data for c in t.customdata)
 
 
-def test_the_loss_axis_of_the_curves_passes_a_run_that_blew_up():
+def test_the_loss_axis_of_the_curves_passes_a_run_that_blew_up() -> None:
     calm = [([1.0, 0.5], [1.0, 0.6])] * 200
     runs = pd.DataFrame(
         {"n_params": [10] * 201, "losses": [*calm, ([900.0, 800.0], [900.0, 800.0])]}
@@ -198,7 +218,7 @@ def test_the_loss_axis_of_the_curves_passes_a_run_that_blew_up():
     assert fig.layout.yaxis.range[1] < 2
 
 
-def test_a_block_names_the_columns_a_frame_lacks():
+def test_a_block_names_the_columns_a_frame_lacks() -> None:
     runs = runs_of_two_searches().drop(columns="student")
     with pytest.raises(ValueError, match="front needs the columns score, flops, student; this frame has no student"):  # fmt: skip
         blocks.front(runs, title="t", cost="flops", cost_label="FLOPs")
@@ -213,7 +233,7 @@ def test_a_block_names_the_columns_a_frame_lacks():
         blocks.contrast(runs, ["depth"], title="t", search="search")
 
 
-def test_the_grid_marks_its_best_cell_and_hatches_what_nobody_tried():
+def test_the_grid_marks_its_best_cell_and_hatches_what_nobody_tried() -> None:
     runs = runs_of_two_searches()
     runs = runs.assign(gate=levels(runs.p_gate)[0], depth=levels(runs.p_depth)[0])
     fig = blocks.grid(
@@ -228,7 +248,7 @@ def test_the_grid_marks_its_best_cell_and_hatches_what_nobody_tried():
     assert (frame.y0 + frame.y1) / 2 == pytest.approx(0)  # gate off
 
 
-def test_a_grid_of_one_column_is_wide_enough_for_its_title():
+def test_a_grid_of_one_column_is_wide_enough_for_its_title() -> None:
     runs = runs_of_two_searches()
     runs = runs.assign(gate=levels(runs.p_gate)[0], depth=levels(runs.p_depth)[0])
     title = "dropout × FLOPs of training · data share 2048"
@@ -239,7 +259,7 @@ def test_a_grid_of_one_column_is_wide_enough_for_its_title():
     assert fig.layout.width >= blocks.TITLE_EM * len(title)
 
 
-def test_the_contrast_draws_a_dot_per_search_and_the_handed_out_one_apart():
+def test_the_contrast_draws_a_dot_per_search_and_the_handed_out_one_apart() -> None:
     runs = runs_of_two_searches()
     fig = blocks.contrast(
         runs, ["gate", "depth"], title="moved", looks=looks(["ann", "ben"]),
@@ -255,7 +275,7 @@ def test_the_contrast_draws_a_dot_per_search_and_the_handed_out_one_apart():
     assert len(open_) < 2 * LEAST
 
 
-def test_the_contrast_names_a_search_split_in_parts_once_in_the_legend():
+def test_the_contrast_names_a_search_split_in_parts_once_in_the_legend() -> None:
     runs = runs_of_two_searches()
     fig = blocks.contrast(
         runs, ["gate", "depth"], title="moved",
@@ -266,7 +286,7 @@ def test_the_contrast_names_a_search_split_in_parts_once_in_the_legend():
     assert sum(t.showlegend is not False for t in named) == 1
 
 
-def test_the_chain_and_the_space_take_their_title():
+def test_the_chain_and_the_space_take_their_title() -> None:
     ideas = pd.DataFrame(
         {"label": ["a", "b"], "final": [0.6, 0.7], "final_std": [0.01, 0.02]}
     )
@@ -278,7 +298,7 @@ def test_the_chain_and_the_space_take_their_title():
 @pytest.mark.parametrize(
     "name", ["front", "curves", "grid", "contrast", "chain", "space"]
 )
-def test_a_block_without_runs_says_so_under_its_title(name):
+def test_a_block_without_runs_says_so_under_its_title(name: str) -> None:
     empty = pd.DataFrame({
         "score": [], "flops": [], "losses": [], "n_params": [], "experiment": [],
         "student": [], "final": [], "label": [], "p_depth": [], "a": [], "b": [],
@@ -300,7 +320,9 @@ def test_a_block_without_runs_says_so_under_its_title(name):
 # ---- what a reader sees -------------------------------------------------------------------
 
 
-def test_a_grid_cell_says_its_median_above_the_baseline_its_runs_and_its_students():
+def test_a_grid_cell_says_its_median_above_the_baseline_its_runs_and_its_students() -> (
+    None
+):
     runs = pd.DataFrame({
         "depth": ["1"] * 3 + ["2"] * 3, "width": ["8"] * 6,
         "score": [0.70, 0.72, 0.74, 0.60, 0.61, 0.62],
@@ -317,14 +339,16 @@ def test_a_grid_cell_says_its_median_above_the_baseline_its_runs_and_its_student
     ]
 
 
-def test_a_contrast_dot_stands_at_the_points_the_choice_moved():
+def test_a_contrast_dot_stands_at_the_points_the_choice_moved() -> None:
     fig = blocks.contrast(runs_of_two_searches(), ["gate"], title="moved")
     [dots] = fig.data[:1]
     assert list(dots.y) == ["gate on"]
     assert list(dots.x) == pytest.approx([100 * (0.715 - 0.615)])
 
 
-def test_the_front_draws_each_run_where_it_lies_and_the_cheapest_way_through_them():
+def test_the_front_draws_each_run_where_it_lies_and_the_cheapest_way_through_them() -> (
+    None
+):
     runs = runs_of_two_searches()
     fig = blocks.front(
         runs, title="t", cost="flops", cost_label="FLOPs", looks=looks(["ann", "ben"])
@@ -341,7 +365,7 @@ def test_the_front_draws_each_run_where_it_lies_and_the_cheapest_way_through_the
     ]  # fmt: skip
 
 
-def test_the_front_by_a_choice_draws_the_cheapest_way_to_each_score_per_level():
+def test_the_front_by_a_choice_draws_the_cheapest_way_to_each_score_per_level() -> None:
     runs = pd.DataFrame(
         {
             "flops": [1e5, 2e5, 3e5, 4e5, 1e5, 2e5, 3e5],
@@ -367,7 +391,7 @@ def test_the_front_by_a_choice_draws_the_cheapest_way_to_each_score_per_level():
     assert sorted(len(t.x) for t in dots) == [3, 4]
 
 
-def test_a_level_with_one_run_has_a_front_of_a_corner():
+def test_a_level_with_one_run_has_a_front_of_a_corner() -> None:
     runs = pd.DataFrame(
         {"flops": [1e5, 2e5, 3e5], "score": [0.5, 0.6, 0.7], "depth": ["1", "1", "7"]}
     )
@@ -378,7 +402,7 @@ def test_a_level_with_one_run_has_a_front_of_a_corner():
     assert len(seven.x) == 3 and seven.x[0] == seven.x[1] == 3e5 and seven.x[2] > 3e5
 
 
-def test_the_dots_of_a_level_lie_on_top_of_the_lines_of_the_front():
+def test_the_dots_of_a_level_lie_on_top_of_the_lines_of_the_front() -> None:
     runs = pd.DataFrame(
         {
             "flops": [1e5, 2e5, 3e5, 4e5],
@@ -393,7 +417,7 @@ def test_the_dots_of_a_level_lie_on_top_of_the_lines_of_the_front():
     assert fig.data[-1].mode == "markers" and fig.data[-1].legendgroup
 
 
-def test_a_level_keeps_its_colour_on_a_part_that_lacks_the_levels_before_it():
+def test_a_level_keeps_its_colour_on_a_part_that_lacks_the_levels_before_it() -> None:
     runs = pd.DataFrame(
         {
             "flops": [1e5, 2e5, 3e5, 4e5],
@@ -417,7 +441,7 @@ def test_a_level_keeps_its_colour_on_a_part_that_lacks_the_levels_before_it():
 # ---- effort -----------------------------------------------------------------------------
 
 
-def effort_runs():
+def effort_runs() -> pd.DataFrame:
     """Three students over two lessons; `student-c` has runs in lesson 2 only."""
     return pd.DataFrame({
         "student": ["student-b", "student-a", "student-b", "student-c"],
@@ -428,17 +452,17 @@ def effort_runs():
     })  # fmt: skip
 
 
-def bars(fig):
+def bars(fig: go.Figure) -> list[go.Bar]:
     return [t for t in fig.data if t.type == "bar"]
 
 
-def ends(fig):
+def ends(fig: go.Figure) -> dict[str, str]:
     """The number at the end of each row, by row."""
     text = fig.data[-1]
     return dict(zip(text.y, text.text, strict=True))
 
 
-def test_effort_has_a_bar_per_lesson_in_the_lessons_own_hue():
+def test_effort_has_a_bar_per_lesson_in_the_lessons_own_hue() -> None:
     fig = blocks.effort(effort_runs(), title="t", value="ideas")
     assert [b.name for b in bars(fig)] == ["lesson 1", "lesson 2"]
     assert [b.marker.color for b in bars(fig)] == [lesson_colour(1), lesson_colour(2)]
@@ -446,7 +470,9 @@ def test_effort_has_a_bar_per_lesson_in_the_lessons_own_hue():
     assert fig.layout.barmode == "stack"
 
 
-def test_effort_rows_are_alphabetical_by_shown_name_and_the_same_in_every_call():
+def test_effort_rows_are_alphabetical_by_shown_name_and_the_same_in_every_call() -> (
+    None
+):
     names = {"student-a": "Zoe", "student-b": "Ann", "student-c": "Mia"}
     figs = [
         blocks.effort(effort_runs(), title="t", value=v, light=light, names=names)
@@ -466,13 +492,15 @@ def test_effort_rows_are_alphabetical_by_shown_name_and_the_same_in_every_call()
         ]
 
 
-def test_effort_order_does_not_follow_the_amounts():
+def test_effort_order_does_not_follow_the_amounts() -> None:
     runs = effort_runs().assign(ideas=[99, 1, 1, 1])
     fig = blocks.effort(runs, title="t", value="ideas")
     assert list(fig.layout.yaxis.tickvals) == ["student-a", "student-b", "student-c"]
 
 
-def test_effort_by_amount_puts_the_largest_end_number_on_top_and_names_among_equals():
+def test_effort_by_amount_puts_the_largest_end_number_on_top_and_names_among_equals() -> (
+    None
+):
     runs = pd.DataFrame({
         "student": ["student-a", "student-b", "student-c", "student-d"],
         "lesson": [1, 1, 1, 1],
@@ -493,7 +521,9 @@ def test_effort_by_amount_puts_the_largest_end_number_on_top_and_names_among_equ
     assert list(fig.layout.yaxis.categoryarray)[-1] == "student-b"
 
 
-def test_effort_a_student_without_runs_in_a_lesson_has_no_bar_there_but_keeps_the_row():
+def test_effort_a_student_without_runs_in_a_lesson_has_no_bar_there_but_keeps_the_row() -> (
+    None
+):
     fig = blocks.effort(effort_runs(), title="t", value="ideas")
     lesson1 = bars(fig)[0]
     by_row = dict(zip(lesson1.y, lesson1.x, strict=True))
@@ -502,18 +532,18 @@ def test_effort_a_student_without_runs_in_a_lesson_has_no_bar_there_but_keeps_th
     assert "student-c" in list(fig.layout.yaxis.tickvals)
 
 
-def test_effort_a_student_on_the_list_without_any_run_keeps_a_row_with_a_zero():
+def test_effort_a_student_on_the_list_without_any_run_keeps_a_row_with_a_zero() -> None:
     fig = blocks.effort(effort_runs(), title="t", value="ideas", people=["student-d"])
     assert "student-d" in list(fig.layout.yaxis.tickvals)
     assert ends(fig)["student-d"] == "0"
 
 
-def test_effort_ends_each_row_with_the_sum_over_the_lessons():
+def test_effort_ends_each_row_with_the_sum_over_the_lessons() -> None:
     fig = blocks.effort(effort_runs(), title="t", value="ideas")
     assert ends(fig) == {"student-a": "1", "student-b": "5", "student-c": "4"}
 
 
-def test_effort_draws_the_light_part_in_a_lighter_shade_of_the_same_lesson():
+def test_effort_draws_the_light_part_in_a_lighter_shade_of_the_same_lesson() -> None:
     fig = blocks.effort(effort_runs(), title="t", value="finished", light="pruned")
     full, pale = bars(fig)[0], bars(fig)[1]
     assert full.marker.color == lesson_colour(1)
@@ -522,36 +552,36 @@ def test_effort_draws_the_light_part_in_a_lighter_shade_of_the_same_lesson():
     assert ends(fig)["student-b"] == "17 + 5"
 
 
-def test_wash_moves_a_colour_towards_the_paper():
+def test_wash_moves_a_colour_towards_the_paper() -> None:
     assert wash("#000000", 0) == "#000000"
     assert wash("#0072B2", 1) == "#f2f3ef"
 
 
-def test_effort_names_a_missing_column():
+def test_effort_names_a_missing_column() -> None:
     with pytest.raises(ValueError, match="effort needs the columns.*pruned"):
         blocks.effort(effort_runs().drop(columns="pruned"), title="t", value="finished", light="pruned")  # fmt: skip
 
 
-def test_effort_title_is_the_callers():
+def test_effort_title_is_the_callers() -> None:
     assert (
         blocks.effort(effort_runs(), title="Ideas", value="ideas").layout.title.text
         == "Ideas"
     )
 
 
-def test_the_seven_lessons_have_seven_different_hues():
+def test_the_seven_lessons_have_seven_different_hues() -> None:
     colours = [lesson_colour(n) for n in range(1, 8)]
     assert len(set(colours)) == 7
     assert "#F0E442" not in colours  # the pale yellow does not read on the paper
 
 
-def test_effort_drops_a_zero_light_part_from_the_end_number():
+def test_effort_drops_a_zero_light_part_from_the_end_number() -> None:
     runs = effort_runs().assign(pruned=[4, 0, 1, 0])
     fig = blocks.effort(runs, title="t", value="finished", light="pruned")
     assert ends(fig)["student-a"] == "5"
 
 
-def test_effort_shows_one_decimal_under_one():
+def test_effort_shows_one_decimal_under_one() -> None:
     runs = effort_runs().assign(ideas=[0.5, 0.0, 0.25, 12.0])
     got = ends(blocks.effort(runs, title="t", value="ideas"))
     assert (
@@ -561,7 +591,9 @@ def test_effort_shows_one_decimal_under_one():
     )
 
 
-def test_effort_takes_a_lesson_as_a_float_and_adds_up_rows_of_the_same_student_and_lesson():
+def test_effort_takes_a_lesson_as_a_float_and_adds_up_rows_of_the_same_student_and_lesson() -> (
+    None
+):
     runs = pd.DataFrame({
         "student": ["student-a", "student-a", "student-a"],
         "lesson": [1.0, 1.0, 2.0],
@@ -573,14 +605,14 @@ def test_effort_takes_a_lesson_as_a_float_and_adds_up_rows_of_the_same_student_a
     assert ends(fig) == {"student-a": "9"}
 
 
-def test_effort_leaves_the_end_label_room_in_the_right_margin():
+def test_effort_leaves_the_end_label_room_in_the_right_margin() -> None:
     short = blocks.effort(effort_runs(), title="t", value="ideas")
     big = effort_runs().assign(ideas=[2000000, 1, 3, 4])
     long = blocks.effort(big, title="t", value="ideas")
     assert long.layout.margin.r > short.layout.margin.r
 
 
-def test_a_part_against_the_rest_keeps_the_axes_and_draws_both_lines():
+def test_a_part_against_the_rest_keeps_the_axes_and_draws_both_lines() -> None:
     runs = runs_of_two_searches()
     part, rest = runs[runs.student == "ann"], runs[runs.student != "ann"]
     whole = blocks.front(
@@ -603,7 +635,7 @@ def test_a_part_against_the_rest_keeps_the_axes_and_draws_both_lines():
     assert list(own.x) == list(pareto(part, "flops").flops)
 
 
-def test_every_drawing_of_the_front_has_the_same_frame_whatever_it_shows():
+def test_every_drawing_of_the_front_has_the_same_frame_whatever_it_shows() -> None:
     runs = runs_of_two_searches()
     part, rest = runs[runs.student == "ann"], runs[runs.student != "ann"]
     faces = looks(["ann", "ben"])
@@ -629,7 +661,9 @@ def test_every_drawing_of_the_front_has_the_same_frame_whatever_it_shows():
     }
 
 
-def test_a_dot_of_the_front_carries_its_card_and_no_name_is_written_on_the_picture():
+def test_a_dot_of_the_front_carries_its_card_and_no_name_is_written_on_the_picture() -> (
+    None
+):
     runs = runs_of_two_searches()
     label = runs.student.map({"ann": "Ann", "ben": "Ben"})
     fig = blocks.front(
@@ -650,7 +684,7 @@ def test_a_dot_of_the_front_carries_its_card_and_no_name_is_written_on_the_pictu
     assert fig.data[-1].mode == "markers"
 
 
-def test_a_grid_cell_of_one_run_shows_its_value_and_takes_no_frame():
+def test_a_grid_cell_of_one_run_shows_its_value_and_takes_no_frame() -> None:
     runs = pd.DataFrame({
         "depth": ["1", "1", "1", "2"], "width": ["8"] * 4,
         "score": [0.70, 0.72, 0.74, 0.90], "student": ["ann", "ann", "ben", "ben"],
@@ -672,7 +706,9 @@ def test_a_grid_cell_of_one_run_shows_its_value_and_takes_no_frame():
     )  # depth 1, the cell of three runs
 
 
-def test_a_grid_coloured_around_a_midpoint_given_reads_its_cells_on_that_scale():
+def test_a_grid_coloured_around_a_midpoint_given_reads_its_cells_on_that_scale() -> (
+    None
+):
     runs = pd.DataFrame({
         "depth": ["1", "2"], "width": ["8", "8"], "score": [0.80, 0.90], "student": ["ann", "ben"],
     })  # fmt: skip
@@ -688,7 +724,7 @@ def test_a_grid_coloured_around_a_midpoint_given_reads_its_cells_on_that_scale()
     assert (heat.zmin, heat.zmax) == pytest.approx((0.75, 1.15))
 
 
-def test_a_grid_shows_its_colour_scale_with_a_bar_over_its_own_cells():
+def test_a_grid_shows_its_colour_scale_with_a_bar_over_its_own_cells() -> None:
     runs = pd.DataFrame({
         "depth": ["1", "2"], "width": ["8", "8"], "score": [0.80, 0.90], "student": ["ann", "ben"],
     })  # fmt: skip
@@ -705,7 +741,7 @@ def test_a_grid_shows_its_colour_scale_with_a_bar_over_its_own_cells():
     assert list(bar.y) == pytest.approx([0.80, 0.90])
 
 
-def test_a_log_axis_has_five_to_seven_ticks_at_round_marks():
+def test_a_log_axis_has_five_to_seven_ticks_at_round_marks() -> None:
     from hpo.page.read import log_ticks
 
     assert [blocks.power_text(t) for t in log_ticks(1.5e4, 8e5)] == [
@@ -715,7 +751,7 @@ def test_a_log_axis_has_five_to_seven_ticks_at_round_marks():
     assert len(log_ticks(1e2, 1e14)) <= 7
 
 
-def test_the_cost_axis_of_a_front_sits_above_the_rows_of_strips():
+def test_the_cost_axis_of_a_front_sits_above_the_rows_of_strips() -> None:
     runs = pd.DataFrame({
         "flops": [1e4, 3e4, 1e5, 4e5], "score": [0.6, 0.7, 0.8, 0.85],
         "student": ["ann", "ann", "ben", "ben"],
@@ -729,7 +765,7 @@ def test_the_cost_axis_of_a_front_sits_above_the_rows_of_strips():
     assert len(fig.layout.xaxis.tickvals) >= 5
 
 
-def test_a_lower_score_is_better_on_the_front_and_in_the_grid_when_asked():
+def test_a_lower_score_is_better_on_the_front_and_in_the_grid_when_asked() -> None:
     points = pd.DataFrame({"flops": [1, 2, 3, 4], "score": [900, 950, 700, 800]})
     assert list(pareto(points, "flops").score) == [900, 950]
     assert list(pareto(points, "flops", lower_is_better=True).score) == [900, 700]

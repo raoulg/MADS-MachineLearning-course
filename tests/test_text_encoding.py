@@ -76,7 +76,7 @@ def sources() -> list[tuple[str, str]]:
     return out
 
 
-def test_text_io_names_its_encoding():
+def test_text_io_names_its_encoding() -> None:
     missing = []
     for place, code in sources():
         try:

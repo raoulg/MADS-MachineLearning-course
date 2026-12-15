@@ -5,6 +5,7 @@ lesson's block on that page opens with "Your research" and three prompts of its 
 import importlib.util
 import re
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -12,7 +13,7 @@ LESSON = Path(__file__).resolve().parents[1] / "notebooks/1_representation_and_h
 
 
 @pytest.fixture(scope="module")
-def plotting():
+def plotting() -> ModuleType:
     spec = importlib.util.spec_from_file_location("plotting", LESSON / "plotting.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -20,7 +21,7 @@ def plotting():
     return module
 
 
-def test_the_page_draws_the_nine_steps(plotting) -> None:
+def test_the_page_draws_the_nine_steps(plotting: ModuleType) -> None:
     figure = plotting.study_loop().data
     for step in range(1, 10):
         assert (
@@ -28,7 +29,7 @@ def test_the_page_draws_the_nine_steps(plotting) -> None:
         )
 
 
-def test_a_page_without_a_loop_is_refused(plotting) -> None:
+def test_a_page_without_a_loop_is_refused(plotting: ModuleType) -> None:
     with pytest.raises(ValueError, match="holds no loop figure"):
         plotting.study_loop("notatie.html")
 

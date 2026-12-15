@@ -2,17 +2,22 @@
 main from a git ref, whatever branch the clone is on."""
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import collect_runs  # ty: ignore[import-not-found]
 import optuna
+import pytest
 import submit_runs  # ty: ignore[import-not-found]
-from gitworld import run  # ty: ignore[import-not-found]  (conftest puts scripts/ on sys.path)
+from gitworld import World, run  # ty: ignore[import-not-found]  (conftest puts scripts/ on sys.path)
 from optuna.artifacts import FileSystemArtifactStore, get_all_artifact_meta
 from optuna.distributions import FloatDistribution
+from run_submission import Submission  # ty: ignore[import-not-found]  (conftest puts scripts/ on sys.path)
 
 
-def collect(monkeypatch, repo: Path, store: Path, *extra: str) -> None:
+def collect(
+    monkeypatch: pytest.MonkeyPatch, repo: Path, store: Path, *extra: str
+) -> None:
     argv = ["collect_runs.py", "--runs-repo", str(repo), "--store", str(store)]
     monkeypatch.setattr(sys, "argv", [*argv, *extra])
     collect_runs.main()
@@ -41,7 +46,7 @@ def imported(store: Path) -> dict[str, dict]:
     return {ref: t.user_attrs for ref, t in trials(store).items()}
 
 
-def ref(sub) -> str:
+def ref(sub: Submission) -> str:
     return sub.relpath().removesuffix(".json")
 
 
@@ -54,7 +59,7 @@ def state(repo: Path) -> tuple[str, str, str]:
     )
 
 
-def teacher_clone(world) -> Path:
+def teacher_clone(world: World) -> Path:
     """The teacher's clone of the class repository: only `origin`."""
     where = world.tmp / "class-clone"
     run("git", "clone", "--quiet", str(world.upstream), str(where))
@@ -62,8 +67,11 @@ def teacher_clone(world) -> Path:
 
 
 def test_a_students_clone_on_its_lesson_branch_reads_upstream_main(
-    world, submission, tmp_path, monkeypatch
-):
+    world: World,
+    submission: Callable[..., Submission],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     merged, pending = submission("alice"), submission("alice")
     submit_runs.submit(world.clone, 1, "alice", [merged])
     world.squash_merge()
@@ -84,7 +92,12 @@ def test_a_students_clone_on_its_lesson_branch_reads_upstream_main(
     assert state(world.clone) == before
 
 
-def test_the_teachers_clone_with_only_origin(world, submission, tmp_path, monkeypatch):
+def test_the_teachers_clone_with_only_origin(
+    world: World,
+    submission: Callable[..., Submission],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     first = submission("alice")
     world.teacher_push(first)
     clone = teacher_clone(world)
@@ -103,8 +116,11 @@ def test_the_teachers_clone_with_only_origin(world, submission, tmp_path, monkey
 
 
 def test_no_pull_fetches_main_once_when_the_clone_has_no_copy_of_it(
-    world, submission, tmp_path, monkeypatch
-):
+    world: World,
+    submission: Callable[..., Submission],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     first = submission("alice")
     world.teacher_push(first)
     clone = teacher_clone(world)
@@ -119,7 +135,12 @@ def test_no_pull_fetches_main_once_when_the_clone_has_no_copy_of_it(
     assert sorted(imported(uri)) == [ref(first)]
 
 
-def test_the_design_script_lands_as_design_py(world, submission, tmp_path, monkeypatch):
+def test_the_design_script_lands_as_design_py(
+    world: World,
+    submission: Callable[..., Submission],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     sub = submission("alice")
     design = "import torch\n\nmodel = torch.nn.Linear(4, 2)\n"
     run_ = sub.run.model_copy(update={"artifacts": {"design.py": design}})
@@ -140,8 +161,11 @@ def test_the_design_script_lands_as_design_py(world, submission, tmp_path, monke
 
 
 def test_the_architecture_becomes_the_trials_note(
-    world, submission, tmp_path, monkeypatch
-):
+    world: World,
+    submission: Callable[..., Submission],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     sub = submission("alice")
     arch = {"signature": "Linear(4->2)", "summary": "layer table"}
     run_ = sub.run.model_copy(update={"artifacts": {"architecture.json": arch}})
@@ -160,9 +184,12 @@ def test_the_architecture_becomes_the_trials_note(
 
 
 def test_the_handed_out_studies_are_pooled_and_the_others_kept_per_student(
-    world, submission, tmp_path, monkeypatch
-):
-    def in_study(sub, name):
+    world: World,
+    submission: Callable[..., Submission],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def in_study(sub: Submission, name: str) -> Submission:
         return sub.model_copy(
             update={"run": sub.run.model_copy(update={"experiment": name})}
         )
@@ -192,8 +219,11 @@ def test_the_handed_out_studies_are_pooled_and_the_others_kept_per_student(
 
 
 def test_a_trial_that_does_not_fit_the_pooled_study_goes_to_the_students_own(
-    world, submission, tmp_path, monkeypatch
-):
+    world: World,
+    submission: Callable[..., Submission],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     ok, odd = submission("alice"), submission("bob")
     run_ = odd.run.model_copy(
         update={"params": {"lr": "fast", "encoder": "dinov2-small"}}
@@ -206,8 +236,12 @@ def test_a_trial_that_does_not_fit_the_pooled_study_goes_to_the_students_own(
 
 
 def test_collecting_again_rebuilds_exactly_what_main_holds(
-    world, submission, tmp_path, monkeypatch, capsys
-):
+    world: World,
+    submission: Callable[..., Submission],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     first = submission("alice")
     world.teacher_push(first)
     clone = teacher_clone(world)
@@ -218,7 +252,12 @@ def test_collecting_again_rebuilds_exactly_what_main_holds(
     assert "1 new" in capsys.readouterr().out
 
 
-def test_a_trial_keeps_what_the_run_says(world, submission, tmp_path, monkeypatch):
+def test_a_trial_keeps_what_the_run_says(
+    world: World,
+    submission: Callable[..., Submission],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     sub = submission("alice")
     run_ = sub.run.model_copy(
         update={
@@ -252,7 +291,12 @@ def test_a_trial_keeps_what_the_run_says(world, submission, tmp_path, monkeypatc
     assert t.distributions["lr"] == FloatDistribution(0.0001, 0.01, log=True)
 
 
-def test_only_the_lessons_asked_for(world, submission, tmp_path, monkeypatch):
+def test_only_the_lessons_asked_for(
+    world: World,
+    submission: Callable[..., Submission],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     one, two = submission("alice", lesson=1), submission("bob", lesson=2)
     world.teacher_push(one)
     world.teacher_push(two)
@@ -261,7 +305,12 @@ def test_only_the_lessons_asked_for(world, submission, tmp_path, monkeypatch):
     assert sorted(imported(store)) == [ref(one)]
 
 
-def test_submit_after_collect_on_a_fork_clone(world, submission, tmp_path, monkeypatch):
+def test_submit_after_collect_on_a_fork_clone(
+    world: World,
+    submission: Callable[..., Submission],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     first, second = submission("alice"), submission("alice")
     submit_runs.submit(world.clone, 1, "alice", [first])
     world.squash_merge()

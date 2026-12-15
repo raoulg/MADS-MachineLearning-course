@@ -30,7 +30,7 @@ pre-commit:
     ruff:
       priority: 2
       files: git ls-files
-      glob: '*.py'
+      glob: '*.{py,ipynb}'
       exclude:
         - 'archive/**'
         - 'legacy/**'

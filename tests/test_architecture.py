@@ -8,6 +8,7 @@ import torch
 from loguru import logger
 from torch import nn
 from vectormesh.components import MoE, SparseMoE
+from vectormesh.design import Design
 from vectormesh.types import Padded
 
 from hpo.measure import Architecture
@@ -20,17 +21,17 @@ def dense(width: int) -> nn.Module:
     return nn.Sequential(nn.Linear(P, width), nn.GELU(), nn.Linear(width, K))
 
 
-def test_a_linear_layer_costs_a_multiply_and_an_add_per_weight():
+def test_a_linear_layer_costs_a_multiply_and_an_add_per_weight() -> None:
     arch = Architecture.of(nn.Linear(10, 3), torch.zeros(2, 10))
     assert arch.flops_per_image == 2 * 10 * 3
 
 
-def test_a_dense_head_counts_both_its_layers():
+def test_a_dense_head_counts_both_its_layers() -> None:
     arch = Architecture.of(dense(16), torch.zeros(2, P))
     assert arch.flops_per_image == 2 * (P * 16 + 16 * K)
 
 
-def test_a_sparse_mixture_counts_its_router_and_the_one_expert_that_ran():
+def test_a_sparse_mixture_counts_its_router_and_the_one_expert_that_ran() -> None:
     torch.manual_seed(0)
     moe = SparseMoE([dense(WIDTH) for _ in range(N_EXPERTS)], P, K, k=1)
     router, expert = 2 * P * N_EXPERTS, 2 * (P * WIDTH + WIDTH * K)
@@ -39,7 +40,7 @@ def test_a_sparse_mixture_counts_its_router_and_the_one_expert_that_ran():
         assert Architecture.of(moe, example).flops_per_image == router + expert
 
 
-def test_a_dense_mixture_counts_every_expert():
+def test_a_dense_mixture_counts_every_expert() -> None:
     moe = MoE([dense(WIDTH) for _ in range(N_EXPERTS)], P, K)
     arch = Architecture.of(moe, torch.zeros(2, P))
     expert = 2 * (P * WIDTH + WIDTH * K)
@@ -47,7 +48,7 @@ def test_a_dense_mixture_counts_every_expert():
     assert arch.flops_per_image == 2 * P * N_EXPERTS + N_EXPERTS * expert
 
 
-def test_the_latency_is_measured_and_the_mode_restored():
+def test_the_latency_is_measured_and_the_mode_restored() -> None:
     model = dense(16).train()
     arch = Architecture.of(model, torch.zeros(2, P))
     assert arch.latency_us is not None and arch.latency_us > 0
@@ -65,7 +66,7 @@ class Two(nn.Module):
         return self.head(torch.cat(x, dim=-1))
 
 
-def test_a_model_with_two_streams_is_timed_on_both():
+def test_a_model_with_two_streams_is_timed_on_both() -> None:
     arch = Architecture.of(Two(), (torch.zeros(2, 4), torch.zeros(2, 2)))
     assert arch.flops_per_image == 2 * 6 * 2
     assert arch.latency_us is not None and arch.latency_us > 0
@@ -77,7 +78,7 @@ NOTEBOOKS = Path(__file__).resolve().parents[1] / "notebooks"
 SMALL = {"dim": 384, "height": 16, "breadth": 24, "n_classes": 321}
 
 
-def design_of(lesson: str):
+def design_of(lesson: str) -> Design[nn.Module, object]:
     # under a name of its own: every lesson's folder has a module designs
     spec = importlib.util.spec_from_file_location(
         f"architecture_{lesson}_designs", NOTEBOOKS / lesson / "exercises/designs.py"
@@ -121,7 +122,7 @@ def the_input(graph: Graph) -> Node:
     return start
 
 
-def test_the_plain_head_is_one_chain_from_input_to_output():
+def test_the_plain_head_is_one_chain_from_input_to_output() -> None:
     graph = graph_of({})
     assert chain(graph) == ["input", "Dense", "Projection", "output"]
     dense = graph.nodes[1]
@@ -140,7 +141,7 @@ def test_the_plain_head_is_one_chain_from_input_to_output():
     }
 
 
-def test_an_operation_on_one_tensor_is_no_node_but_part_of_the_edge():
+def test_an_operation_on_one_tensor_is_no_node_but_part_of_the_edge() -> None:
     # `image[:, rows]` and `.flatten(1)` lie between the input and the first Dense: the
     # Dense reads the input, and neither operation is a node
     graph = graph_of({})
@@ -148,7 +149,7 @@ def test_an_operation_on_one_tensor_is_no_node_but_part_of_the_edge():
     assert [node.kind for node in readers(graph, the_input(graph))] == ["Dense"]
 
 
-def test_the_skip_reads_what_the_hidden_block_reads_and_an_add_joins_them():
+def test_the_skip_reads_what_the_hidden_block_reads_and_an_add_joins_them() -> None:
     graph = graph_of({"skip": True})
     branches = readers(graph, the_input(graph))
     assert sorted(node.name for node in branches) == [
@@ -161,7 +162,7 @@ def test_the_skip_reads_what_the_hidden_block_reads_and_an_add_joins_them():
     assert [node.name for node in readers(graph, add)] == ["dense.classifier"]
 
 
-def test_a_sparse_mixture_is_one_node_that_counts_all_its_experts():
+def test_a_sparse_mixture_is_one_node_that_counts_all_its_experts() -> None:
     model = DESIGN.build({"moe": True}, **SMALL)
     graph = Graph.of(model, torch.randn(2, 2, 384))
     assert chain(graph) == ["input", "SparseMoE", "output"]
@@ -170,7 +171,7 @@ def test_a_sparse_mixture_is_one_node_that_counts_all_its_experts():
     assert moe.params == sum(p.numel() for p in model.parameters())
 
 
-def test_the_kernel_reads_the_grid_before_the_head():
+def test_the_kernel_reads_the_grid_before_the_head() -> None:
     graph = graph_of({"kernel": True}, grid=True)
     assert chain(graph) == [
         "input",
@@ -185,13 +186,15 @@ def test_the_kernel_reads_the_grid_before_the_head():
     assert conv.input_shapes == [[2, 1, 16, 24]] and conv.attrs["kernel_size"] == 3
 
 
-def test_a_model_of_torch_layers_shows_each_layer():
+def test_a_model_of_torch_layers_shows_each_layer() -> None:
     graph = Graph.of(dense(16), torch.zeros(2, P))
     assert chain(graph) == ["input", "Linear", "GELU", "Linear", "output"]
     assert graph.nodes[1].attrs == {"in_features": P, "out_features": 16}
 
 
-def test_a_layer_that_gives_back_what_it_took_leaves_its_input_to_other_readers():
+def test_a_layer_that_gives_back_what_it_took_leaves_its_input_to_other_readers() -> (
+    None
+):
     class Branches(nn.Module):
         def __init__(self) -> None:
             super().__init__()
@@ -208,7 +211,7 @@ def test_a_layer_that_gives_back_what_it_took_leaves_its_input_to_other_readers(
     ]
 
 
-def test_an_operation_on_the_tensors_of_one_node_is_no_join():
+def test_an_operation_on_the_tensors_of_one_node_is_no_join() -> None:
     class Swish(nn.Module):
         def __init__(self) -> None:
             super().__init__()
@@ -223,7 +226,7 @@ def test_an_operation_on_the_tensors_of_one_node_is_no_join():
     assert chain(graph) == ["input", "Linear", "Linear", "output"]
 
 
-def test_a_shared_mask_draws_no_edge_between_the_streams():
+def test_a_shared_mask_draws_no_edge_between_the_streams() -> None:
     # lesson 4: two padded streams with one mask; the regex stream reaches only its own
     # aggregator, not the attention or the aggregator of the chunk stream
     design = design_of("4_language")
@@ -247,7 +250,7 @@ def test_a_shared_mask_draws_no_edge_between_the_streams():
     ]
 
 
-def test_a_graph_too_large_to_carry_is_left_out_and_its_run_goes_on():
+def test_a_graph_too_large_to_carry_is_left_out_and_its_run_goes_on() -> None:
     class Loop(nn.Module):
         """One small layer, run more times than a graph keeps nodes."""
 
@@ -271,7 +274,7 @@ def test_a_graph_too_large_to_carry_is_left_out_and_its_run_goes_on():
     assert any(f"than the {MAX_GRAPH_NODES}" in message for message in warnings)
 
 
-def test_two_streams_are_two_inputs_and_a_cat_joins_them():
+def test_two_streams_are_two_inputs_and_a_cat_joins_them() -> None:
     graph = Graph.of(Two(), (torch.zeros(2, 4), torch.zeros(2, 2)))
     assert [node.kind for node in graph.nodes] == [
         "input",
@@ -285,7 +288,7 @@ def test_two_streams_are_two_inputs_and_a_cat_joins_them():
     assert edges == [(0, 2), (1, 2), (2, 3), (3, 4)]
 
 
-def test_the_graph_goes_into_architecture_json_and_back():
+def test_the_graph_goes_into_architecture_json_and_back() -> None:
     model = DESIGN.build({"skip": True}, **SMALL)
     arch = Architecture.of(model, torch.randn(2, 2, 384))
     assert arch.graph is not None
@@ -295,7 +298,7 @@ def test_the_graph_goes_into_architecture_json_and_back():
     assert Architecture.model_validate(arch.model_dump(exclude={"graph"})).graph is None
 
 
-def test_a_model_that_cannot_be_traced_gets_no_graph_and_its_run_goes_on():
+def test_a_model_that_cannot_be_traced_gets_no_graph_and_its_run_goes_on() -> None:
     class Shy(nn.Module):
         """Runs as any model, and refuses while a torch function mode watches it."""
 

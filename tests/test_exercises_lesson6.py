@@ -8,22 +8,25 @@ import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import optuna
 import pandas as pd
 import pytest
 import torch
+from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from hpo.exercise import Data, Exercise, Questions
+from hpo.measure import Fit
 from hpo.record import Idea, Store, StudyLog
 from hpo.search import Choice, Int, Space
 
 FOLDER = Path(__file__).resolve().parents[1] / "notebooks/6_uncertainty/exercises"
 
 
-def load(name: str):
+def load(name: str) -> ModuleType:
     # under a name of its own: other lessons' folders have modules called designs and
     # harness too
     spec = importlib.util.spec_from_file_location(
@@ -68,7 +71,9 @@ def history(n: int = 4) -> torch.Tensor:
 
 @pytest.mark.parametrize("head", ["gaussian", "quantile"])
 @pytest.mark.parametrize("chosen", list(DESIGN.combinations()), ids=str)
-def test_every_combination_gives_a_distribution_per_half_hour(head, chosen):
+def test_every_combination_gives_a_distribution_per_half_hour(
+    head: str, chosen: dict[str, bool]
+) -> None:
     model = Forecast(Config(head=head, hidden=8, depth=2, **chosen))
     assert model(history()).shape == (4, HORIZON_STEPS, OUT[head])
     ran = [step.stage for step in DESIGN.trace(model, history())]
@@ -77,11 +82,11 @@ def test_every_combination_gives_a_distribution_per_half_hour(head, chosen):
     assert head in ran and "naive" in ran
 
 
-def test_options_name_the_axes_of_the_design():
+def test_options_name_the_axes_of_the_design() -> None:
     assert DESIGN.options() == ["kernels"]
 
 
-def test_the_forecast_starts_from_the_naive_day():
+def test_the_forecast_starts_from_the_naive_day() -> None:
     # with every weight at zero the correction is zero: the middle is the copied day
     model = Forecast(Config(head="quantile", hidden=8))
     with torch.no_grad():
@@ -92,12 +97,14 @@ def test_the_forecast_starts_from_the_naive_day():
     assert torch.equal(out, x[:, -HORIZON_STEPS:].unsqueeze(-1).expand_as(out))
 
 
-def test_an_even_kernel_is_refused():
+def test_an_even_kernel_is_refused() -> None:
     with pytest.raises(ValueError, match="kernel_size is odd"):
         Forecast(Config(kernels=True, kernel_size=4))
 
 
-def test_the_design_script_runs_to_the_end_and_shows_every_combination(capsys):
+def test_the_design_script_runs_to_the_end_and_shows_every_combination(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     runpy.run_path(str(FOLDER / "designs.py"), run_name="__main__")
     shown = capsys.readouterr().out
     assert "params)" in shown and "quantile" in shown and "kernels" in shown
@@ -106,14 +113,16 @@ def test_the_design_script_runs_to_the_end_and_shows_every_combination(capsys):
 # the study
 
 
-def study_module(monkeypatch):
+def study_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     # the handed-out study.py holds placeholders, which pass only under the tester
     monkeypatch.setenv("NOTEBOOKTESTER_RUNNING", "1")
     with folder_on_path():
         return load("study")
 
 
-def test_the_study_searches_or_fixes_every_option_of_the_design(monkeypatch):
+def test_the_study_searches_or_fixes_every_option_of_the_design(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     study = study_module(monkeypatch)
     study.SPACE.check(
         study.DESIGN.options(), study.DESIGN.choices(), study.HARNESS.trainer
@@ -126,7 +135,9 @@ def test_the_study_searches_or_fixes_every_option_of_the_design(monkeypatch):
         assert key in study.SPACE.fixed()
 
 
-def test_make_model_builds_what_a_drawn_config_chooses(monkeypatch):
+def test_make_model_builds_what_a_drawn_config_chooses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     study = study_module(monkeypatch)
     loader: Any = DataLoader(TensorDataset(torch.zeros(1, 1), torch.zeros(1)))
     data = Data(
@@ -149,7 +160,7 @@ def test_make_model_builds_what_a_drawn_config_chooses(monkeypatch):
 DAYS = {"train": 40, "val": 12, "cal": 12, "test": 12}
 
 
-def demand(series: str = "T1", level: float = 5000.0, seed: int = 0):
+def demand(series: str = "T1", level: float = 5000.0, seed: int = 0) -> object:
     """A series with a daily rhythm and noise, cut into parts of `DAYS` days."""
     steps = harness.HORIZON_STEPS
     n = sum(DAYS.values()) * steps
@@ -165,7 +176,7 @@ def demand(series: str = "T1", level: float = 5000.0, seed: int = 0):
 
 
 @pytest.fixture
-def stand_in(monkeypatch):
+def stand_in(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
     """The stand-in series in place of the demand from the hub, for every series."""
     harness.parts.cache_clear()
     monkeypatch.setattr(harness, "load_demand", lambda series="T1": demand(series))
@@ -182,13 +193,13 @@ MEASURES = {
 }
 
 
-def config(head: str = "quantile", **more) -> dict:
+def config(head: str = "quantile", **more: object) -> dict:
     return {"dataset": "electricity", "series": "T1", "head": head, "hidden": 8,
             "kernels": False, "kernel_size": 5, "depth": 0, "dropout": 0.0,
             "lr": 1e-2, "epochs": 2, **more}  # fmt: skip
 
 
-def trained(head: str, **more):
+def trained(head: str, **more: object) -> tuple[nn.Module, Data, dict, Fit]:
     cfg = config(head, **more)
     data = harness.HARNESS.data(cfg)
     torch.manual_seed(0)
@@ -197,7 +208,9 @@ def trained(head: str, **more):
 
 
 @pytest.mark.parametrize("head", ["gaussian", "quantile"])
-def test_fit_trains_until_it_stops_and_logs_every_measure(stand_in, head):
+def test_fit_trains_until_it_stops_and_logs_every_measure(
+    stand_in: None, head: str
+) -> None:
     _, _, cfg, fit = trained(head)
     assert fit.confusion is None  # a forecast has no classes
     assert set(fit.measures) == MEASURES
@@ -211,7 +224,7 @@ def test_fit_trains_until_it_stops_and_logs_every_measure(stand_in, head):
     assert len(repeats) == 1 and repeats.logged() == list(fit.measures)
 
 
-def test_the_search_never_reads_test_or_the_calibration_year(stand_in):
+def test_the_search_never_reads_test_or_the_calibration_year(stand_in: None) -> None:
     model, _, cfg, fit = trained("quantile")
     four = harness.parts_of(cfg)
     other = harness.Parts(
@@ -224,7 +237,9 @@ def test_the_search_never_reads_test_or_the_calibration_year(stand_in):
     assert again["test_crps"] != fit.measures["test_crps"]
 
 
-def test_the_correction_holds_its_share_on_the_year_it_was_fitted_on(stand_in):
+def test_the_correction_holds_its_share_on_the_year_it_was_fitted_on(
+    stand_in: None,
+) -> None:
     model, _, cfg, _ = trained("gaussian")
     four = harness.parts_of(cfg)
     # with the calibration year as the test year too, the widened 90% interval holds
@@ -234,7 +249,7 @@ def test_the_correction_holds_its_share_on_the_year_it_was_fitted_on(stand_in):
     assert measured["test_coverage_90_corrected"] == pytest.approx(0.9, abs=0.005)
 
 
-def test_a_gaussian_read_as_quantiles_keeps_its_middle_and_its_interval():
+def test_a_gaussian_read_as_quantiles_keeps_its_middle_and_its_interval() -> None:
     out = torch.stack(
         [torch.randn(3, HORIZON_STEPS), torch.rand(3, HORIZON_STEPS) + 0.1], dim=-1
     )
@@ -246,7 +261,9 @@ def test_a_gaussian_read_as_quantiles_keeps_its_middle_and_its_interval():
     assert torch.allclose(lo, q_lo, atol=1e-4) and torch.allclose(hi, q_hi, atol=1e-4)
 
 
-def test_the_baseline_is_the_naive_distribution_and_trains_nothing(stand_in):
+def test_the_baseline_is_the_naive_distribution_and_trains_nothing(
+    stand_in: None,
+) -> None:
     base = harness.HARNESS.baseline("electricity")
     cfg = {**base.config, "series": "T1"}
     data = harness.HARNESS.data(cfg)
@@ -262,7 +279,9 @@ def test_the_baseline_is_the_naive_distribution_and_trains_nothing(stand_in):
     )
 
 
-def test_a_width_is_in_mw_of_its_own_series(stand_in, monkeypatch):
+def test_a_width_is_in_mw_of_its_own_series(
+    stand_in: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     model, data, cfg, fit = trained("quantile")
     # a series at a tenth of the level: the same scaled windows, a tenth of the MW
     harness.parts.cache_clear()
@@ -277,14 +296,16 @@ def test_a_width_is_in_mw_of_its_own_series(stand_in, monkeypatch):
     assert params["scale_mw"] == pytest.approx(harness.parts_of(cfg).std, abs=0.1)
 
 
-def test_a_series_or_a_dataset_the_harness_does_not_give_is_refused_by_name(stand_in):
+def test_a_series_or_a_dataset_the_harness_does_not_give_is_refused_by_name(
+    stand_in: None,
+) -> None:
     with pytest.raises(KeyError, match="series 'T9'"):
         harness.HARNESS.data(config(series="T9"))
     with pytest.raises(KeyError, match="one dataset, 'electricity'"):
         harness.HARNESS.data({"dataset": "mitbih"})
 
 
-def test_the_baseline_and_the_winner_take_the_same_settings():
+def test_the_baseline_and_the_winner_take_the_same_settings() -> None:
     assert harness.HARNESS.settings == {"series", "epochs"}
     assert harness.HARNESS.settings <= harness.HARNESS.trainer
 
@@ -292,21 +313,23 @@ def test_the_baseline_and_the_winner_take_the_same_settings():
 # the study around the harness
 
 
-def exercise(space: Space, objective: str = "crps", **kwargs) -> Exercise:
+def exercise(
+    space: Space, objective: str = "crps", store: Store | None = None
+) -> Exercise:
     questions = Questions(
         study="sam-kernels", idea=Idea.of("do kernels lower the crps", author="sam"),
         expects="lower", objective=objective, minutes=1,
     )  # fmt: skip
     make = lambda c, d: DESIGN.build(c)
     return Exercise(
-        harness.HARNESS, questions, space, DESIGN, make, FOLDER / "designs.py", **kwargs
+        harness.HARNESS, questions, space, DESIGN, make, FOLDER / "designs.py", store=store
     )  # fmt: skip
 
 
 SETTLED = {"dataset": "electricity", "series": "T1", "epochs": 2, "kernels": False}
 
 
-def test_the_study_minimises_the_crps(tmp_path):
+def test_the_study_minimises_the_crps(tmp_path: Path) -> None:
     on = exercise(Space(SETTLED), store=Store(tmp_path))
     assert on.direction == "minimize"
     assert {"crps", "test_crps", "test_crps_corrected"} <= set(on.minimised)
@@ -314,7 +337,7 @@ def test_the_study_minimises_the_crps(tmp_path):
         on.direction_of("coverage_90")
 
 
-def test_the_search_may_not_choose_on_test(tmp_path):
+def test_the_search_may_not_choose_on_test(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="the search chooses on 'crps'"):
         exercise(Space(SETTLED), "test_crps", store=Store(tmp_path))
 
@@ -323,14 +346,16 @@ def test_the_search_may_not_choose_on_test(tmp_path):
     "axis, drawn",
     [("series", Choice(["T1", "T3"])), ("epochs", Int(2, 4))],
 )
-def test_a_setting_of_the_study_is_never_drawn(tmp_path, axis, drawn):
+def test_a_setting_of_the_study_is_never_drawn(
+    tmp_path: Path, axis: str, drawn: Choice | Int
+) -> None:
     with pytest.raises(ValueError, match=f"SPACE draws '{axis}', a setting"):
         exercise(Space({**SETTLED, axis: drawn}), store=Store(tmp_path))
 
 
 def test_a_study_runs_from_the_timing_trial_to_the_winner(
-    stand_in, tmp_path, monkeypatch
-):
+    stand_in: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("NOTEBOOKTESTER_RUNNING", "1")
     store = Store(tmp_path, testing=True)
     monkeypatch.setattr(harness, "TIMED", {**harness.TIMED, "epochs": 1})

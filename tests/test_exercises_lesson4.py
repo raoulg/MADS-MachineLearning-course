@@ -2,7 +2,10 @@
 exercise folder, without the hub."""
 
 import importlib.util
+from collections.abc import Generator
 from pathlib import Path
+from types import ModuleType
+from typing import Protocol
 
 import numpy as np
 import pytest
@@ -11,10 +14,16 @@ from vectormesh.types import Padded
 
 from hpo.measure import Confusion, Fit
 
+
+class Streams(Protocol):
+    streams: dict[str, list[torch.Tensor]]
+    labels: torch.Tensor
+
+
 FOLDER = Path(__file__).resolve().parents[1] / "notebooks/4_language/exercises"
 
 
-def load(name: str):
+def load(name: str) -> ModuleType:
     # under a name of its own: other lessons' folders have modules called designs and
     # harness too
     spec = importlib.util.spec_from_file_location(
@@ -44,7 +53,9 @@ def opinions(lengths: tuple[int, ...] = (5, 3)) -> tuple[Padded, Padded]:
 
 @pytest.mark.parametrize("aggregate", ["mean", "weighted"])
 @pytest.mark.parametrize("chosen", list(DESIGN.combinations()), ids=str)
-def test_every_combination_gives_batch_by_areas(chosen, aggregate):
+def test_every_combination_gives_batch_by_areas(
+    chosen: dict[str, bool], aggregate: str
+) -> None:
     model = Opinion(Config(width=8, heads=2, aggregate=aggregate, **chosen), **SIZES)
     assert model(opinions()).shape == (2, 13)
     ran = [step.stage for step in DESIGN.trace(model, opinions())]
@@ -53,13 +64,15 @@ def test_every_combination_gives_batch_by_areas(chosen, aggregate):
         assert (stage in ran) == on
 
 
-def test_options_name_the_axes_of_the_design():
+def test_options_name_the_axes_of_the_design() -> None:
     assert DESIGN.options() == ["attention", "regex", "dense"]
 
 
 @pytest.mark.parametrize("aggregate", ["mean", "weighted"])
 @pytest.mark.parametrize("attention", [False, True])
-def test_padding_changes_nothing_an_opinion_scores(attention, aggregate):
+def test_padding_changes_nothing_an_opinion_scores(
+    attention: bool, aggregate: str
+) -> None:
     torch.manual_seed(0)
     config = Config(
         width=8, heads=2, attention=attention, regex=True, aggregate=aggregate
@@ -77,7 +90,7 @@ def test_padding_changes_nothing_an_opinion_scores(attention, aggregate):
 
 
 @pytest.mark.parametrize("axis", ["attention", "regex", "dense"])
-def test_an_option_changes_what_the_model_computes(axis):
+def test_an_option_changes_what_the_model_computes(axis: str) -> None:
     torch.manual_seed(0)
     model = Opinion(Config(width=8, heads=2, **{axis: True}), **SIZES).eval()
     x = opinions()
@@ -93,26 +106,28 @@ def test_an_option_changes_what_the_model_computes(axis):
     assert not torch.allclose(with_it, model(x))
 
 
-def test_a_width_that_does_not_split_over_the_heads_is_refused_by_name():
+def test_a_width_that_does_not_split_over_the_heads_is_refused_by_name() -> None:
     with pytest.raises(ValueError, match="does not split over 3 heads"):
         Opinion(Config(width=8, heads=3, attention=True), **SIZES)
     with pytest.raises(ValueError, match="width must be at least 1"):
         Opinion(Config(width=0), **SIZES)
 
 
-def test_the_baseline_is_the_masked_mean_and_one_linear_layer():
+def test_the_baseline_is_the_masked_mean_and_one_linear_layer() -> None:
     model = harness.Linear(1024, 13)
     x = opinions((2, 4))
     mean = x[0].values[0, :2].mean(0)
     assert torch.allclose(model(x)[0], model.linear(mean), atol=1e-5)
 
 
-def fake_opinions(monkeypatch, sizes: list[int]):
+def fake_opinions(
+    monkeypatch: pytest.MonkeyPatch, sizes: list[int]
+) -> tuple[Streams, Streams]:
     """Areas of `sizes` training opinions and 2 validation opinions each, of 1 to 6
     chunks, as `harness.parts` gives them."""
     rng = np.random.default_rng(0)
 
-    def streams(per_area: list[int]):
+    def streams(per_area: list[int]) -> Streams:
         labels = torch.tensor(np.repeat(np.arange(len(per_area)), per_area))
         lengths = rng.integers(1, 7, len(labels))
         embed = [torch.randn(int(n), 1024) for n in lengths]
@@ -129,13 +144,15 @@ def fake_opinions(monkeypatch, sizes: list[int]):
 
 
 @pytest.fixture
-def areas(monkeypatch):
+def areas(monkeypatch: pytest.MonkeyPatch) -> Generator[tuple[Streams, Streams]]:
     """Areas of 40, 20 and 3 training opinions."""
     yield fake_opinions(monkeypatch, [40, 20, 3])
     harness.order.cache_clear()
 
 
-def test_a_share_is_nested_and_keeps_at_least_one_opinion_of_every_area(areas):
+def test_a_share_is_nested_and_keeps_at_least_one_opinion_of_every_area(
+    areas: tuple[Streams, Streams],
+) -> None:
     train, _ = areas
     small, large = harness.cut(0.1), harness.cut(0.5)
     assert np.bincount(train.labels.numpy()[small]).tolist() == [4, 2, 1]
@@ -145,23 +162,31 @@ def test_a_share_is_nested_and_keeps_at_least_one_opinion_of_every_area(areas):
 
 
 @pytest.mark.parametrize("share", [0, 0.01, 1.5, True, "0.5"])
-def test_a_share_that_is_no_share_is_refused_by_name(areas, share):
+def test_a_share_that_is_no_share_is_refused_by_name(
+    areas: tuple[Streams, Streams], share: object
+) -> None:
     with pytest.raises(ValueError, match="share is the share of the training"):
         harness.cut(share)
 
 
 @pytest.mark.parametrize("max_chunks", [0, 2.5, True, 10**6])
-def test_a_max_chunks_that_is_no_count_is_refused_by_name(areas, max_chunks):
+def test_a_max_chunks_that_is_no_count_is_refused_by_name(
+    areas: tuple[Streams, Streams], max_chunks: object
+) -> None:
     with pytest.raises(ValueError, match="max_chunks is the most chunks"):
         harness.HARNESS.data({"max_chunks": max_chunks})
 
 
-def test_a_config_with_a_cap_per_class_is_refused_by_name(areas):
+def test_a_config_with_a_cap_per_class_is_refused_by_name(
+    areas: tuple[Streams, Streams],
+) -> None:
     with pytest.raises(KeyError, match="no axis 'per_class'"):
         harness.HARNESS.data({"per_class": 10})
 
 
-def test_the_regex_stream_is_standardised_on_the_training_opinions(areas):
+def test_the_regex_stream_is_standardised_on_the_training_opinions(
+    areas: tuple[Streams, Streams],
+) -> None:
     train, _ = areas
     done = harness.standardise(train, train)
     shares = torch.stack([m.mean(0) for m in done.streams["regex"]])
@@ -169,7 +194,9 @@ def test_the_regex_stream_is_standardised_on_the_training_opinions(areas):
     assert done.streams["embed"] is train.streams["embed"]
 
 
-def test_a_batch_is_both_streams_cut_to_max_chunks_and_padded_alike(areas):
+def test_a_batch_is_both_streams_cut_to_max_chunks_and_padded_alike(
+    areas: tuple[Streams, Streams],
+) -> None:
     train, _ = areas
     docs = harness.Opinions(train, max_chunks=2)
     (embed, regex), labels = docs[[0, 1, 2]]
@@ -178,7 +205,9 @@ def test_a_batch_is_both_streams_cut_to_max_chunks_and_padded_alike(areas):
     assert labels.tolist() == train.labels[[0, 1, 2]].tolist()
 
 
-def test_every_run_logs_its_training_opinions_and_the_chunks_it_reads(areas):
+def test_every_run_logs_its_training_opinions_and_the_chunks_it_reads(
+    areas: tuple[Streams, Streams],
+) -> None:
     whole = harness.HARNESS.data({})
     small = harness.HARNESS.data({"share": 0.1, "max_chunks": 1})
     assert (whole.dims["n_train"], small.dims["n_train"]) == (63, 7)
@@ -197,7 +226,9 @@ def fit_at(accuracy: float) -> Fit:
     return Fit(confusion=Confusion.of(truth, guess, ["a", "b"]))
 
 
-def test_patience_stops_after_epochs_without_a_better_macro_f1_and_keeps_the_best():
+def test_patience_stops_after_epochs_without_a_better_macro_f1_and_keeps_the_best() -> (
+    None
+):
     model = torch.nn.Linear(2, 2)
     patience = harness.Patience(model, patience=2)
     stops = [patience.see(e, fit_at(a)) for e, a in enumerate([0.5, 0.7, 0.6, 0.65])]
