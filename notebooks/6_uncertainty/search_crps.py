@@ -31,7 +31,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
 from australian_electricity import load_demand
-from forecasting import fit, seasonal_naive, windows
+from forecasting import DAY, fit, seasonal_naive, windows
 from probabilistic import LOSSES, build, crps, middle, naive_gaussian
 
 LR = 1e-3
@@ -75,8 +75,11 @@ def main() -> None:
     logger.add(sys.stderr, level="WARNING")
     optuna.logging.set_verbosity(optuna.logging.WARNING)
 
-    demand = load_demand()
-    train_windows, valid_windows = windows(demand, "train"), windows(demand, "val")
+    demand = load_demand(series="T1")
+    train_windows, valid_windows = (
+        windows(demand, "train", stride=DAY // 2),
+        windows(demand, "val", stride=DAY),
+    )
     train_history, train_horizon = train_windows
     valid_history, valid_horizon = valid_windows
 
@@ -113,6 +116,7 @@ def main() -> None:
             args.epochs,
             PATIENCE,
             LR,
+            batch_size=64,
         )
         seconds = time.perf_counter() - start
         with torch.no_grad():

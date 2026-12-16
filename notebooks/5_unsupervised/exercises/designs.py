@@ -128,7 +128,10 @@ class Count(nn.Module):
             # a Dense is Linear, Norm, GELU, Dropout; norm "none" leaves its part in as
             # the identity
             self.head = Serial(
-                [Dense(a, b, dropout=config.dropout) for a, b in pairwise(widths)]
+                [
+                    Dense(a, b, dropout=config.dropout, norm="none", activation="gelu")
+                    for a, b in pairwise(widths)
+                ]
             )
             self.d_hidden = config.width
         else:

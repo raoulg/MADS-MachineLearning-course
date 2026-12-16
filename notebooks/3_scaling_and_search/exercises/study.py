@@ -68,14 +68,14 @@ SPACE = Space(
     {
         "dataset": "mix7",
         "encoder": "dinov2-small",
-        "per_class": Int(20, PER_CLASS_ALL, log=True),
+        "per_class": Int(20, PER_CLASS_ALL, log=True, step=1),
         "drop_domain": "none",
         "form": "flat",
         "input": Choice(["cls", "mean", "both"]),
-        "width": Int(16, 256, log=True),
-        "depth": Int(1, 2),
+        "width": Int(16, 256, log=True, step=1),
+        "depth": Int(1, 2, log=False, step=1),
         "norm": "none",
-        "dropout": Float(0.0, 0.3),
+        "dropout": Float(0.0, 0.3, log=False, step=None),
         "kernel": False,
         "skip": False,
         "gate": False,
@@ -113,7 +113,15 @@ def main() -> None:
     # heads the Pareto front asks about. Every run stops by itself once its validation
     # accuracy settles (harness.py).
     exercise = Exercise(
-        HARNESS, questions, SPACE, DESIGN, make_model, Path(designs.__file__).resolve()
+        HARNESS,
+        questions,
+        SPACE,
+        DESIGN,
+        make_model,
+        Path(designs.__file__).resolve(),
+        sampler=optuna.samplers.RandomSampler(),
+        pruner=optuna.pruners.NopPruner(),
+        like="lesson3-notebook",
     )
     exercise.run()
 

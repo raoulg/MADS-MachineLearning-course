@@ -228,8 +228,8 @@ def test_the_search_never_reads_test_or_the_calibration_year(stand_in: None) -> 
     model, _, cfg, fit = trained("quantile")
     four = harness.parts_of(cfg)
     other = harness.Parts(
-        four.train, four.val, harness.windows(demand(seed=7), "val"),
-        harness.windows(demand(seed=9), "test"), four.mean, four.std,
+        four.train, four.val, harness.windows(demand(seed=7), "val", stride=harness.DAY),
+        harness.windows(demand(seed=9), "test", stride=harness.DAY), four.mean, four.std,
     )  # fmt: skip
     again = harness.measured(model, other, "quantile")
     for name in VALID:

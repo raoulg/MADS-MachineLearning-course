@@ -18,7 +18,16 @@ from hpo.measure.metrics import (
     is_share,
     lower_is_better,
 )
-from hpo.measure.training import Curves, Fit, OnEpoch, Training, best_device, repeat
+from hpo.measure.training import (
+    Curves,
+    Fit,
+    OnEpoch,
+    ScoreMetric,
+    Training,
+    best_device,
+    earlystop_params,
+    repeat,
+)
 
 __all__ = [
     "OBJECTIVES",
@@ -35,10 +44,12 @@ __all__ = [
     "Repeats",
     "Results",
     "Scalars",
+    "ScoreMetric",
     "Scorer",
     "Scores",
     "Training",
     "best_device",
+    "earlystop_params",
     "is_share",
     "lower_is_better",
     "repeat",

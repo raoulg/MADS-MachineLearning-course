@@ -35,12 +35,11 @@ def train_scale(demand: Demand) -> tuple[float, float]:
 
 
 @jaxtyped(typechecker=beartype)
-def windows(demand: Demand, part: str, stride: int | None = None) -> Pair:
+def windows(demand: Demand, part: str, stride: int) -> Pair:
     """The windows of one part, scaled with train's mean and std: per window the
-    history of `HISTORY_STEPS` steps and the horizon of `HORIZON_STEPS` steps after it. Windows start `stride`
-    steps apart: half a day in train, a day in the other parts."""
-    if stride is None:
-        stride = DAY // 2 if part == "train" else DAY
+    history of `HISTORY_STEPS` steps and the horizon of `HORIZON_STEPS` steps after it.
+    Windows start `stride` steps apart; the course takes half a day (`DAY // 2`) in
+    train and a day (`DAY`) in the other parts."""
     mean, std = train_scale(demand)
     scaled = (demand.part(part) - mean) / std
     cut: Float[Tensor, "windows steps"] = scaled[
@@ -63,7 +62,7 @@ class GRUTrunk(nn.Module):
     def __init__(self, hidden: int) -> None:
         super().__init__()
         self.hidden = hidden
-        self.gru = Recurrent(1, hidden, kind="gru")
+        self.gru = Recurrent(1, hidden, kind="gru", n_layers=1)
 
     def forward(
         self, history: Float[Tensor, "batch window"]
@@ -138,6 +137,8 @@ def fit(
         valid_steps=len(validloader),
         optimizer_kwargs={"lr": lr},
         earlystop_kwargs={"patience": patience, "save": False, "verbose": False},
+        scheduler_kwargs=None,
+        scheduler_interval="epoch",
     )
     result = Trainer(
         model=model,
@@ -148,6 +149,10 @@ def fit(
         validdataloader=validloader,
         progress=False,
         reporters=[record],
+        scheduler=None,
+        param_groups=None,
+        step=None,
+        device=None,
     ).loop()
     model.eval()
     return Curves(train=curves.train, val=curves.val, best=result.epoch + 1)

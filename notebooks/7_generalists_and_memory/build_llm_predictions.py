@@ -27,13 +27,18 @@ CACHE_PATH = Path(__file__).parent / "data" / "scotus_llm_predictions.json"
 
 
 def main() -> None:
-    test_cache = VectorCache.from_hub(CACHE_REPO, split="test")
+    test_cache = VectorCache.from_hub(CACHE_REPO, split="test", revision=None)
     opinion_texts = scotus_opinions(test_cache.dataset, doc_chars=LLM_CHARS)
     logger.info(
         f"{len(opinion_texts)} opinions, {LLM_CHARS:,} chars each — roughly 30 minutes"
     )
 
-    llm = CachedLLM(CACHE_PATH, live=True)
+    llm = CachedLLM(
+        CACHE_PATH,
+        live=True,
+        model="qwen3.6:35b",
+        url="http://localhost:11434/api/generate",
+    )
     logger.info(f"{len(llm)} answers already cached")
 
     for start in range(0, len(opinion_texts), BATCH):

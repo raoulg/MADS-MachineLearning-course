@@ -60,7 +60,7 @@ SPACE = Space(
     {
         "dataset": "scotus",
         "share": 1.0,
-        "max_chunks": Int(1, CHUNKS_ALL, log=True),
+        "max_chunks": Int(1, CHUNKS_ALL, log=True, step=1),
         "width": 64,
         "heads": 4,
         "attention": Choice([False, True]),
@@ -97,7 +97,15 @@ def main() -> None:
     # No pruner: every run stops by itself once its validation macro F1 settles
     # (harness.py).
     exercise = Exercise(
-        HARNESS, questions, SPACE, DESIGN, make_model, Path(designs.__file__).resolve()
+        HARNESS,
+        questions,
+        SPACE,
+        DESIGN,
+        make_model,
+        Path(designs.__file__).resolve(),
+        sampler=optuna.samplers.RandomSampler(),
+        pruner=optuna.pruners.NopPruner(),
+        like="lesson4-notebook",
     )
     exercise.run()
 

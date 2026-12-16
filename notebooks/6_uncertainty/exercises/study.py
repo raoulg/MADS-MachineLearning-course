@@ -78,11 +78,11 @@ SPACE = Space(
         "dataset": "electricity",
         "series": "T1",
         "head": Choice(["gaussian", "quantile"]),
-        "hidden": Int(8, 64, log=True),
+        "hidden": Int(8, 64, log=True, step=1),
         "kernels": Choice([False, True]),
         "kernel_size": Choice([3, 5, 9]),
-        "depth": Int(0, 2),
-        "dropout": Float(0.0, 0.3),
+        "depth": Int(0, 2, log=False, step=1),
+        "dropout": Float(0.0, 0.3, log=False, step=None),
         "lr": LR,
         "epochs": EPOCHS,
     }
@@ -113,6 +113,9 @@ def main() -> None:
         DESIGN,
         make_model,
         Path(designs.__file__).resolve(),
+        sampler=optuna.samplers.RandomSampler(),
+        pruner=optuna.pruners.NopPruner(),
+        like="lesson6-notebook",
     )
     exercise.run()
 

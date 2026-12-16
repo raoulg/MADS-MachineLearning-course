@@ -116,7 +116,7 @@ class Opinion(nn.Module):
         # an optional stage's layers exist only in the subgraph that uses them, so
         # n_params counts what the trial trained
         if config.attention:
-            self.mixing = Attention(config.width, num_heads=config.heads)
+            self.mixing = Attention(config.width, num_heads=config.heads, dropout=0.1)
         self.pooling = (
             AttentionAggregator(config.width)
             if config.aggregate == "weighted"
@@ -126,7 +126,11 @@ class Opinion(nn.Module):
         self.d_fused = config.width + (n_patterns if config.regex else 0)
         if config.dense:
             self.hidden_layer = Dense(
-                self.d_fused, config.width, dropout=config.dropout
+                self.d_fused,
+                config.width,
+                dropout=config.dropout,
+                norm="none",
+                activation="gelu",
             )
         self.d_head = config.width if config.dense else self.d_fused
         self.classifier = Projection(self.d_head, n_classes)

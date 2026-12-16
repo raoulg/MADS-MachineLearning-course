@@ -81,7 +81,7 @@ class Head(nn.Module):
         self.dim = dim
         self.hidden_dim = config.hidden_dim
         self.n_classes = n_classes
-        self.noise = GaussianNoise(sigma=config.sigma)
+        self.noise = GaussianNoise(sigma=config.sigma, relative=True)
         # a Dense is Linear, Norm, activation, Dropout; `norm="none"` and `dropout=0.0`
         # leave their part in as the identity
         widths = [dim] + [config.hidden_dim] * config.n_hidden_layers

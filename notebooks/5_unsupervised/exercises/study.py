@@ -87,11 +87,11 @@ SPACE = Space(
     {
         "dataset": "clevr-count",
         "encoder": "dinov2-small",
-        "unfrozen": Int(1, 3),
+        "unfrozen": Int(1, 3, log=False, step=1),
         "start": "pretrained",
         "n_labels": 1000,
         "lr": 1e-3,
-        "lr_blocks": Float(1e-5, 3e-4, log=True),
+        "lr_blocks": Float(1e-5, 3e-4, log=True, step=None),
         "schedule": Choice(["constant", "warmup-cosine", "warmup-linear"]),
         "weight_decay": 0.01,
         "pool": "mean",
@@ -134,7 +134,15 @@ def main() -> None:
     # No pruner: every run takes the same number of steps, and a run with a schedule
     # that decays late is behind in its first epochs without being worse at its last.
     exercise = Exercise(
-        HARNESS, questions, SPACE, DESIGN, make_model, Path(designs.__file__).resolve()
+        HARNESS,
+        questions,
+        SPACE,
+        DESIGN,
+        make_model,
+        Path(designs.__file__).resolve(),
+        sampler=optuna.samplers.RandomSampler(),
+        pruner=optuna.pruners.NopPruner(),
+        like="lesson5-notebook",
     )
     exercise.run()
 

@@ -55,20 +55,20 @@ SPACE = Space(
     {
         "dataset": "mitbih",
         "kernel_size": Choice([3, 5, 9]),
-        "width": Int(16, 64, log=True),
-        "depth": Int(1, 5),
+        "width": Int(16, 64, log=True, step=1),
+        "depth": Int(1, 5, log=False, step=1),
         "downsample": Choice(["pool", "stride"]),
         "norm": "none",
         "sigma": 0.0,
-        "dropout": Float(0.0, 0.5),
+        "dropout": Float(0.0, 0.5, log=False, step=None),
         "parallel": Choice([False, True]),
         "fold": False,
         "skip": Choice([False, True]),
         "excite": False,
         "state": False,
         "gate": Choice([False, True]),
-        "class_weight": Float(0.0, 1.0),
-        "lr": Float(3e-4, 3e-3, log=True),
+        "class_weight": Float(0.0, 1.0, log=False, step=None),
+        "lr": Float(3e-4, 3e-3, log=True, step=None),
         "epochs": EPOCHS,
     }
 )
@@ -101,6 +101,8 @@ def main() -> None:
         pruner=optuna.pruners.PercentilePruner(
             75.0, n_startup_trials=5, n_warmup_steps=3
         ),
+        sampler=optuna.samplers.RandomSampler(),
+        like="lesson2-notebook",
     )
     exercise.run()
 

@@ -94,7 +94,9 @@ def build_pipeline(config: HeadConfig, embedding_dim: int, n_classes: int) -> Se
     for _ in range(config["n_transformer_blocks"]):
         blocks.append(
             TransformerBlock(
-                hidden_size=config["hidden_dim"], num_heads=config["num_heads"]
+                hidden_size=config["hidden_dim"],
+                num_heads=config["num_heads"],
+                dropout=0.1,
             )
         )
     blocks.append(AGGREGATORS[config["aggregator"]](config["hidden_dim"]))
@@ -192,9 +194,18 @@ def run(
         train_documents,
         config["max_chunks"],
         balanced=config["balanced"],
+        shuffle=True,
+        batch_size=32,
         label_col=label_col,
     )
-    valid_loader = make_loader(valid_documents, config["max_chunks"], shuffle=False)
+    valid_loader = make_loader(
+        valid_documents,
+        config["max_chunks"],
+        balanced=False,
+        shuffle=False,
+        batch_size=32,
+        label_col=label_col,
+    )
     model = build_pipeline(config, embedding_dim, n_classes)
     settings = TrainerSettings(
         epochs=epochs,
@@ -202,16 +213,29 @@ def run(
         logdir=LOGDIR / logdir,
         train_steps=len(train_loader),
         valid_steps=len(valid_loader),
+        optimizer_kwargs={
+            "lr": 1e-3,
+            "weight_decay": 0.0,
+            "betas": (0.9, 0.999),
+            "eps": 1e-8,
+            "amsgrad": False,
+        },
         earlystop_kwargs=earlystop_kwargs,
+        scheduler_kwargs=None,
+        scheduler_interval="epoch",
     )
     Trainer(
         model=model,
         settings=settings,
-        loss_fn=nn.CrossEntropyLoss(),
+        loss_fn=nn.CrossEntropyLoss(weight=None, label_smoothing=0.0),
         optimizer=torch.optim.Adam,
         traindataloader=train_loader,
         validdataloader=valid_loader,
         device=device,
         progress=False,
+        scheduler=None,
+        param_groups=None,
+        step=None,
+        reporters=(),
     ).loop()
     return HeadRun(model, predict(model, valid_loader, device))

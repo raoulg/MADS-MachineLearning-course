@@ -68,7 +68,14 @@ from long_documents import (
 )
 
 from hpo.exercise import Baseline, Data
-from hpo.measure import Architecture, Confusion, Fit, OnEpoch, Training
+from hpo.measure import (
+    Architecture,
+    Confusion,
+    Fit,
+    OnEpoch,
+    ScoreMetric,
+    Training,
+)
 from hpo.record import Idea, RunRecord, Store, StudyLog
 from hpo.record.runs import Role
 from hpo.search import Choice, Config, Float, Int, Param, Space
@@ -326,7 +333,8 @@ class Lesson4:
         config: Config,
         on_epoch: OnEpoch | None = None,
     ) -> Fit:
-        """Train `model` until its validation macro F1 settles, and keep its best epoch."""
+        """Train `model` until its validation macro F1 settles, and keep its best epoch.
+        Every setting of `hpo.measure.Training` is named, defaults included."""
         patience = Patience(model, self.patience)
 
         def watch(epoch: int, fit: Fit) -> None:
@@ -340,6 +348,24 @@ class Lesson4:
             epochs=int(config.get("epochs", EPOCHS)),
             logdir=self.store.logdir(),
             optimizer=torch.optim.AdamW,
+            optimizer_kwargs={
+                "weight_decay": 0.01,
+                "betas": (0.9, 0.999),
+                "eps": 1e-8,
+                "amsgrad": False,
+            },
+            param_groups=None,  # every parameter in one group, at `lr`
+            scheduler=None,  # `lr` stays where it starts
+            scheduler_interval="epoch",
+            # a run stops through `Patience` (PATIENCE), which watches the validation
+            # macro F1, not vectormesh's early stopping on the loss
+            metrics=[
+                ScoreMetric("accuracy", data.classes),
+                ScoreMetric("macro_recall", data.classes),
+                ScoreMetric("macro_f1", data.classes),
+            ],
+            earlystop_kwargs=None,
+            loss_fn=nn.CrossEntropyLoss(weight=None, label_smoothing=0.0),
             device="cpu",
         )
         try:
@@ -526,6 +552,8 @@ def search(space: Space, n_trials: int, make: Make, experiment: str) -> list[dic
         idea=Idea.handed_out(lesson=4),
         objective=OBJECTIVE,
         attrs={"origin": "notebook"},
+        sampler=optuna.samplers.RandomSampler(),
+        pruner=optuna.pruners.NopPruner(),
     )
 
     mine: list[int] = []  # the numbers of this search's trials

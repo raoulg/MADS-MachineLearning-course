@@ -134,35 +134,37 @@ class Beats(nn.Module):
         self.short = shortened(STEPS, config.depth, config.downsample)
         width, k = config.width, config.kernel_size
 
-        self.noise = GaussianNoise(sigma=config.sigma)
-        self.narrow = Conv1D(1, width, k, padding=k // 2)
+        self.noise = GaussianNoise(sigma=config.sigma, relative=True)
+        self.narrow = Conv1D(1, width, k, padding=k // 2, stride=1, dilation=1)
         # an optional stage's layers exist only in the subgraph that uses them, so
         # n_params counts what the trial trained
         if config.parallel:
             wk = config.wide_kernel
-            self.wide = Conv1D(1, width, wk, padding=wk // 2)
-            self.join = Conv1D(2 * width, width, 1)
+            self.wide = Conv1D(1, width, wk, padding=wk // 2, stride=1, dilation=1)
+            self.join = Conv1D(2 * width, width, 1, stride=1, padding=0, dilation=1)
         if config.fold:
-            self.grid = Conv2D(1, width, 3, padding=1)
+            self.grid = Conv2D(1, width, 3, padding=1, stride=1, dilation=1)
         self.blocks = nn.ModuleList()
         self.downs = nn.ModuleList()
         for _ in range(config.depth):
-            layers: list[nn.Module] = [Conv1D(width, width, k, padding=k // 2)]
+            layers: list[nn.Module] = [
+                Conv1D(width, width, k, padding=k // 2, stride=1, dilation=1)
+            ]
             if config.norm != "none":
                 layers.append(Norm(width, kind=config.norm))
             layers.append(nn.GELU())
             self.blocks.append(nn.Sequential(*layers))
             self.downs.append(
-                Pool1D(2)
+                Pool1D(2, kind="max")
                 if config.downsample == "pool"
-                else Conv1D(width, width, 3, stride=2, padding=1)
+                else Conv1D(width, width, 3, stride=2, padding=1, dilation=1)
             )
         if config.excite:
             self.excitations = nn.ModuleList(
                 SqueezeExcite(width) for _ in range(config.depth)
             )
         if config.state:
-            self.recurrent = Recurrent(width, width, kind="gru")
+            self.recurrent = Recurrent(width, width, kind="gru", n_layers=1)
         if config.gate:
             self.gating = Gate(width)
         self.drop = nn.Dropout(config.dropout)

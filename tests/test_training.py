@@ -1,5 +1,5 @@
-"""`hpo.measure.Training`, the training of every lesson: its defaults, and the parameter
-groups, optimizer settings and scheduler it hands to vectormesh's `Trainer`."""
+"""`hpo.measure.Training`, the training of every lesson: the parameter groups,
+optimizer settings, scheduler and early stopping it hands to vectormesh's `Trainer`."""
 
 from pathlib import Path
 
@@ -10,7 +10,7 @@ from torch.optim.lr_scheduler import LambdaLR
 from torch.optim.optimizer import ParamsT
 from torch.utils.data import DataLoader, TensorDataset
 
-from hpo.measure import Fit, Training
+from hpo.measure import Fit, ScoreMetric, Training, earlystop_params
 
 STEPS = 4  # the batches of one epoch
 
@@ -47,19 +47,40 @@ def built() -> tuple[list[torch.optim.Optimizer], type[torch.optim.Optimizer]]:
     return seen, Spy
 
 
+def plain(
+    logdir: Path, optimizer: type[torch.optim.Optimizer], **given: object
+) -> Training:
+    """One optimizer on every parameter at 1e-2 for 2 epochs, no scheduler and no early
+    stopping, with `given` in place of any of these."""
+    training = Training(
+        lr=1e-2,
+        epochs=2,
+        logdir=logdir,
+        optimizer=optimizer,
+        optimizer_kwargs={},
+        param_groups=None,
+        scheduler=None,
+        scheduler_interval="epoch",
+        metrics=[],
+        earlystop_kwargs=None,
+        loss_fn=nn.CrossEntropyLoss(),
+        device="cpu",
+    )
+    return training.model_copy(update=given)
+
+
 def fit(training: Training, model: nn.Module) -> Fit:
     train, test = loaders()
     return training.fit(model, train, test, ["no", "yes"])
 
 
-def test_by_default_one_group_trains_every_parameter_at_lr_and_no_scheduler_moves_it(
+def test_without_groups_one_group_trains_every_parameter_at_lr_and_nothing_moves_it(
     built: tuple[list[torch.optim.Optimizer], type[torch.optim.Optimizer]],
     tmp_path: Path,
 ) -> None:
     seen, spy = built
     model = Two()
-    training = Training(lr=1e-2, epochs=2, logdir=tmp_path, optimizer=spy, device="cpu")
-    result = fit(training, model)
+    result = fit(plain(tmp_path, spy), model)
     (optimizer,) = seen
     (group,) = optimizer.param_groups
     assert {id(p) for p in group["params"]} == {id(p) for p in model.parameters()}
@@ -77,12 +98,9 @@ def test_param_groups_optimizer_kwargs_and_a_step_scheduler_reach_the_trainer(
 ) -> None:
     seen, spy = built
     model = Two()
-    training = Training(
-        lr=1e-2,
-        epochs=2,
-        logdir=tmp_path,
-        optimizer=spy,
-        device="cpu",
+    training = plain(
+        tmp_path,
+        spy,
         optimizer_kwargs={"weight_decay": 0.5},
         param_groups=lambda m: [
             {"params": m.head.parameters()},
@@ -104,19 +122,74 @@ def test_param_groups_optimizer_kwargs_and_a_step_scheduler_reach_the_trainer(
     assert body["lr"] == pytest.approx(1e-4 / (1 + steps))
 
 
-def test_a_scheduler_steps_once_per_epoch_by_default(
+def test_an_epoch_scheduler_steps_once_per_epoch(
     built: tuple[list[torch.optim.Optimizer], type[torch.optim.Optimizer]],
     tmp_path: Path,
 ) -> None:
     seen, spy = built
-    training = Training(
-        lr=1e-2,
-        epochs=2,
-        logdir=tmp_path,
-        optimizer=spy,
-        device="cpu",
+    training = plain(
+        tmp_path,
+        spy,
         scheduler=lambda optimizer: LambdaLR(optimizer, lambda step: 1 / (1 + step)),
     )
     fit(training, Two())
     (optimizer,) = seen
     assert optimizer.param_groups[0]["lr"] == pytest.approx(1e-2 / 3)
+
+
+def test_early_stopping_scores_the_fit_on_the_best_epoch_it_restored(
+    tmp_path: Path,
+) -> None:
+    # at lr 10 the loss jumps about; from seed 5 the run stops early, and its best epoch
+    # scores another accuracy than its last one
+    torch.manual_seed(5)
+    model = Two()
+    training = plain(
+        tmp_path,
+        torch.optim.SGD,
+        lr=10.0,
+        epochs=12,
+        earlystop_kwargs={"patience": 2, "save": False, "verbose": False},
+    )
+    train, test = loaders()
+    result = training.fit(model, train, test, ["no", "yes"])
+    losses, accuracy = result.curves.test_loss, result.curves.accuracy
+    best = losses.index(min(losses))
+    assert len(losses) < 12
+    assert accuracy[best] != accuracy[-1]
+    assert result.scores().accuracy == pytest.approx(accuracy[best])
+
+
+def test_early_stopping_on_a_score_metric_keeps_the_epoch_of_its_best_value(
+    tmp_path: Path,
+) -> None:
+    # from seed 2 at lr 3 the best accuracy and the lowest loss fall in other epochs
+    torch.manual_seed(2)
+    model = Two()
+    training = plain(
+        tmp_path,
+        torch.optim.SGD,
+        lr=3.0,
+        epochs=12,
+        metrics=[ScoreMetric("accuracy", ["no", "yes"])],
+        earlystop_kwargs={"patience": 2, "monitor": "accuracy", "mode": "max"},
+    )
+    train, test = loaders()
+    result = training.fit(model, train, test, ["no", "yes"])
+    accuracy = result.curves.accuracy
+    best = accuracy.index(max(accuracy))
+    losses = result.curves.test_loss
+    assert accuracy[losses.index(min(losses))] != accuracy[best]
+    assert result.kept_epoch == best + 1
+    assert result.scores().accuracy == pytest.approx(accuracy[best])
+    assert result.kept() == {"kept_epoch": best + 1}
+
+
+def test_a_run_logs_whether_early_stopping_was_on_and_how() -> None:
+    assert earlystop_params(None) == {"earlystop": False}
+    assert earlystop_params({"patience": 3, "monitor": "accuracy", "mode": "max"}) == {
+        "earlystop": True,
+        "earlystop_monitor": "accuracy",
+        "earlystop_patience": 3,
+        "earlystop_delta": 0.0,
+    }

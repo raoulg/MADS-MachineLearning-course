@@ -16,6 +16,7 @@ much as the others, however rare.
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
+from typing import Any
 
 import numpy as np
 import torch
@@ -25,12 +26,20 @@ from torch.utils.data import DataLoader, TensorDataset
 from vectormesh import VectorCache
 
 from hpo.exercise import Baseline, Data
-from hpo.measure import Fit, OnEpoch, Training
+from hpo.measure import Fit, OnEpoch, ScoreMetric, Training, earlystop_params
 from hpo.record import Store
 from hpo.search import Config, Param
 
 EPOCHS = param(8, test=1)
 REPEATS = param(3, test=2)
+# Early stopping, the keywords of vectormesh's EarlyStopping. None trains every epoch
+# and a run keeps its last one. A dict stops a run once its validation loss has not
+# fallen by more than `delta` for `patience` epochs in a row, and keeps the weights of
+# its best epoch, for instance
+# {"patience": 3, "delta": 0.0, "monitor": "test_loss", "mode": "min", "save": False, "verbose": False}
+# `monitor` is the validation loss ("test_loss", mode "min") or a metric of `metrics`
+# in `fit` by its name ("accuracy", "macro_recall", "macro_f1", mode "max").
+EARLYSTOP: dict[str, Any] | None = None
 # train beats under notebooktester; the patients scored on are always all six
 TRAIN_ROWS = param(None, test=2000)
 
@@ -153,19 +162,39 @@ class Lesson2:
         config: Config,
         on_epoch: OnEpoch | None = None,
     ) -> Fit:
+        """Train `model` through `hpo.measure.Training`, with the class weights of
+        `class_weight` in the loss, and score it on the validation patients after every
+        epoch. Every setting is named, defaults included."""
         labels = data.train.dataset.tensors[1]  # ty: ignore[missing-attribute]  (a TensorDataset)
         counts = np.bincount(labels.numpy(), minlength=len(data.classes))
         loss_fn = nn.CrossEntropyLoss(
-            weight=weights(counts, float(config.get("class_weight", 0.0)))
+            weight=weights(counts, float(config.get("class_weight", 0.0))),
+            label_smoothing=0.0,
         )
         training = Training(
             lr=float(config.get("lr", 1e-3)),
             epochs=int(config.get("epochs", EPOCHS)),
             logdir=self.store.logdir(),
+            optimizer=torch.optim.Adam,
+            optimizer_kwargs={
+                "weight_decay": 0.0,
+                "betas": (0.9, 0.999),
+                "eps": 1e-8,
+                "amsgrad": False,
+            },
+            param_groups=None,  # every parameter in one group, at `lr`
+            scheduler=None,  # `lr` stays where it starts
+            scheduler_interval="epoch",
+            metrics=[
+                ScoreMetric("accuracy", data.classes),
+                ScoreMetric("macro_recall", data.classes),
+                ScoreMetric("macro_f1", data.classes),
+            ],
+            earlystop_kwargs=EARLYSTOP,
+            loss_fn=loss_fn,
+            device=None,  # the fastest device there is
         )
-        return training.fit(
-            model, data.train, data.test, data.classes, on_epoch, loss_fn=loss_fn
-        )
+        return training.fit(model, data.train, data.test, data.classes, on_epoch)
 
     def baseline(self, dataset: str) -> Baseline:
         """A linear model on the 187 steps of the beat, with the plain loss."""
@@ -178,7 +207,7 @@ class Lesson2:
 
     def params(self, config: Config, data: Data) -> dict[str, Param]:
         """The params of a run: its choices, the budget, the shape of a beat."""
-        return {"epochs": EPOCHS, **config, **data.dims}
+        return {"epochs": EPOCHS, **earlystop_params(EARLYSTOP), **config, **data.dims}
 
 
 HARNESS = Lesson2()

@@ -68,6 +68,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import forecasting
 from australian_electricity import ITEM_ID, SERIES, load_demand
 from forecasting import (
+    DAY,
     HISTORY_STEPS,
     HORIZON_STEPS,
     Pair,
@@ -92,6 +93,7 @@ EPOCHS = param(30, test=1)  # a ceiling: early stopping picks the epoch
 PATIENCE = 5  # the epochs without a lower validation loss after which a run stops
 REPEATS = 1  # one seed per run, the course's default
 LR = 1e-3
+BATCH = 64  # the train windows of one optimizer step
 # train windows under notebooktester; the other parts are always whole
 TRAIN_WINDOWS = param(None, test=256)
 LEVELS = [0.1, 0.3, 0.5, 0.7, 0.9]  # the intervals the correction widens
@@ -164,14 +166,14 @@ def parts(series: str, n_train: int | None) -> Parts:
     train windows, the first ones."""
     demand = load_demand(series)
     mean, std = train_scale(demand)
-    x, y = windows(demand, "train")
+    x, y = windows(demand, "train", stride=DAY // 2)
     if n_train is not None:
         x, y = x[:n_train], y[:n_train]
     return Parts(
         train=(x, y),
-        val=windows(demand, "val"),
-        cal=windows(demand, "cal"),
-        test=windows(demand, "test"),
+        val=windows(demand, "val", stride=DAY),
+        cal=windows(demand, "cal", stride=DAY),
+        test=windows(demand, "test", stride=DAY),
         mean=mean,
         std=std,
     )
@@ -293,7 +295,7 @@ class Lesson6:
             )
         four = parts_of(config)
         return Data(
-            train=loader(four.train, 64, shuffle=True),
+            train=loader(four.train, BATCH, shuffle=True),
             test=loader(four.val, 1024),
             classes=[],
             example=four.train[0][:2],
@@ -315,7 +317,8 @@ class Lesson6:
         on_epoch: OnEpoch | None = None,
     ) -> Fit:
         """Train `model` with the loss of its head until its validation loss stops
-        falling, keep its best epoch, and measure it (`measured`). A model with nothing
+        falling, keep its best epoch, and measure it (`measured`). Every argument of
+        `forecasting.fit` is named, defaults included. A model with nothing
         to train, such as the baseline, is measured as it is."""
         four = parts_of(config)
         head = head_of(config)
@@ -324,13 +327,14 @@ class Lesson6:
         if any(p.requires_grad for p in model.parameters()):
             start = time.perf_counter()
             got = forecasting.fit(
-                model,
-                LOSSES[head],
-                four.train,
-                four.val,
-                int(config.get("epochs", EPOCHS)),
-                self.patience,
-                float(config.get("lr", LR)),
+                model=model,
+                loss_fn=LOSSES[head],
+                train=four.train,
+                valid=four.val,
+                max_epochs=int(config.get("epochs", EPOCHS)),
+                patience=self.patience,
+                lr=float(config.get("lr", LR)),
+                batch_size=BATCH,
             )
             seconds = time.perf_counter() - start
             curves = Curves(train_loss=got.train, test_loss=got.val)
@@ -382,6 +386,8 @@ def timed(
         minimised=MINIMISED,
         attrs={"origin": "notebook"},
         store=store,
+        sampler=optuna.samplers.RandomSampler(),
+        pruner=optuna.pruners.NopPruner(),
     )
 
     def run_trial(trial: optuna.Trial) -> float:

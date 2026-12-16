@@ -10,6 +10,7 @@ as `make_model(config, data)`, which builds the model a drawn config chooses.
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
+from typing import Any
 
 import torch
 from notebooktester import param
@@ -19,13 +20,21 @@ from vectormesh import VectorCache
 from vectormesh.data import Collate, OneHot
 
 from hpo.exercise import Baseline, Data
-from hpo.measure import Fit, OnEpoch, Training
+from hpo.measure import Fit, OnEpoch, ScoreMetric, Training, earlystop_params
 from hpo.record import Store
 from hpo.search import Config, Param
 
 # The same as in 05_exercises.ipynb, so Part 1's trials say what one trial costs here.
 EPOCHS = param(15, test=1)
 REPEATS = param(3, test=2)
+# Early stopping, the keywords of vectormesh's EarlyStopping. None trains every epoch
+# and a run keeps its last one. A dict stops a run once its validation loss has not
+# fallen by more than `delta` for `patience` epochs in a row, and keeps the weights of
+# its best epoch, for instance
+# {"patience": 3, "delta": 0.0, "monitor": "test_loss", "mode": "min", "save": False, "verbose": False}
+# `monitor` is the validation loss ("test_loss", mode "min") or a metric of `metrics`
+# in `fit` by its name ("accuracy", "macro_recall", "macro_f1", mode "max").
+EARLYSTOP: dict[str, Any] | None = None
 
 # Every published cache, by dataset and encoder.
 ENCODERS = ["dinov2-small", "resnet-18", "mobilenet_v2_1.0_224"]
@@ -78,7 +87,7 @@ def load(dataset: str, encoder: str, split: str) -> VectorCache:
             f"no published cache for {dataset!r} with {encoder!r}; "
             f"CACHES has { ({d: list(e) for d, e in CACHES.items()}) }"
         )
-    return VectorCache.from_hub(CACHES[dataset][encoder], split=split)
+    return VectorCache.from_hub(CACHES[dataset][encoder], split=split, revision=None)
 
 
 @cache
@@ -157,10 +166,30 @@ class Lesson1:
         config: Config,
         on_epoch: OnEpoch | None = None,
     ) -> Fit:
+        """Train `model` through `hpo.measure.Training` and score it on the test split
+        after every epoch. Every setting is named, defaults included."""
         training = Training(
             lr=float(config.get("lr", 1e-3)),
             epochs=int(config.get("epochs", EPOCHS)),
             logdir=self.store.logdir(),
+            optimizer=torch.optim.Adam,
+            optimizer_kwargs={
+                "weight_decay": 0.0,
+                "betas": (0.9, 0.999),
+                "eps": 1e-8,
+                "amsgrad": False,
+            },
+            param_groups=None,  # every parameter in one group, at `lr`
+            scheduler=None,  # `lr` stays where it starts
+            scheduler_interval="epoch",
+            metrics=[
+                ScoreMetric("accuracy", data.classes),
+                ScoreMetric("macro_recall", data.classes),
+                ScoreMetric("macro_f1", data.classes),
+            ],
+            earlystop_kwargs=EARLYSTOP,
+            loss_fn=nn.CrossEntropyLoss(weight=None, label_smoothing=0.0),
+            device=None,  # the fastest device there is
         )
         return training.fit(model, data.train, data.test, data.classes, on_epoch)
 
@@ -178,7 +207,7 @@ class Lesson1:
 
     def params(self, config: Config, data: Data) -> dict[str, Param]:
         """The params of a run: the vectors it starts from, its choices, the budget."""
-        return {"epochs": EPOCHS, **config, **data.dims}
+        return {"epochs": EPOCHS, **earlystop_params(EARLYSTOP), **config, **data.dims}
 
 
 HARNESS = Lesson1()

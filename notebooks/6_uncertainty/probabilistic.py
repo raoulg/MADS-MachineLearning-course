@@ -213,12 +213,12 @@ class KernelTrunk(nn.Module):
     def __init__(self, hidden: int) -> None:
         super().__init__()
         self.kernels = nn.Sequential(
-            Conv1D(1, hidden, 5, padding=2),
+            Conv1D(1, hidden, 5, padding=2, stride=1, dilation=1),
             nn.GELU(),
-            Pool1D(4),  # 192 -> 48 steps, two hours each
-            Conv1D(hidden, hidden, 5, padding=2),
+            Pool1D(4, kind="max"),  # 192 -> 48 steps, two hours each
+            Conv1D(hidden, hidden, 5, padding=2, stride=1, dilation=1),
             nn.GELU(),
-            Pool1D(4),  # 48 -> 12 steps, eight hours each
+            Pool1D(4, kind="max"),  # 48 -> 12 steps, eight hours each
         )
         self.linear = nn.Linear(HISTORY_STEPS // 16 * hidden, hidden)
 

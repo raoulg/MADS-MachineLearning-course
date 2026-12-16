@@ -19,12 +19,15 @@ from hpo.measure.metrics import (
     OBJECTIVES,
     Confusion,
     MetricName,
+    Objective,
     Repeats,
     Scorer,
     Scores,
     check_measures,
+    labels_of,
 )
-from hpo.measure.tensors import Batch
+from hpo.measure.tensors import Batch, Targets
+from hpo.search.space import Param
 
 
 class Curves(BaseModel):
@@ -53,15 +56,22 @@ class Curves(BaseModel):
 
 
 class Fit(BaseModel):
-    """What training a model gave: the confusion after the last epoch, the seconds spent
+    """What training a model gave: the confusion of the epoch it kept, the seconds spent
     in training steps, the curves, and the measures a lesson's harness takes of the
     trained model besides its confusion (`hpo.measure.metrics`, empty when it takes
-    none)."""
+    none). `kept_epoch`, counted from 1, is the epoch whose weights early stopping
+    kept; without early stopping it is None and the fit keeps its last epoch."""
 
     confusion: Confusion | None = None
     seconds: float = 0.0
     curves: Curves = Field(default_factory=Curves)
     measures: dict[str, float] = Field(default_factory=dict)
+    kept_epoch: int | None = None
+
+    def kept(self) -> dict[str, Param]:
+        """The epoch early stopping kept, as a run logs it; empty without early
+        stopping."""
+        return {} if self.kept_epoch is None else {"kept_epoch": self.kept_epoch}
 
     def scores(self) -> Scores:
         if self.confusion is None:
@@ -103,6 +113,45 @@ class TimedTrainer(Trainer):
         return loss
 
 
+class ScoreMetric:
+    """One metric of `Scores` (`"accuracy"`, `"macro_recall"`, `"macro_f1"`) as a metric
+    of vectormesh's Trainer: called once per epoch on the targets and outputs of every
+    validation batch, and named by its `str()`, which is what `EarlyStopping`'s
+    `monitor` names. It counts as the `Scorer` does, so its value is the one the curves
+    log."""
+
+    def __init__(self, name: Objective, classes: Sequence[str]) -> None:
+        if name not in OBJECTIVES:
+            raise ValueError(f"ScoreMetric: {name!r} is not one of {OBJECTIVES}")
+        self.name = name
+        self.classes = [str(c) for c in classes]
+
+    def __str__(self) -> str:
+        return self.name
+
+    def __repr__(self) -> str:
+        return f"ScoreMetric({self.name!r})"
+
+    def __call__(self, targets: Targets, outputs: torch.Tensor) -> float:
+        guess = outputs.argmax(dim=-1).cpu()
+        confusion = Confusion.of(labels_of(targets).cpu(), guess, self.classes)
+        return confusion.scores().get(self.name)
+
+
+def earlystop_params(earlystop_kwargs: dict[str, Any] | None) -> dict[str, Param]:
+    """Early stopping as the params of a run: `earlystop` False, or True with what it
+    watches, its patience and its delta (vectormesh's defaults where a key is left
+    out)."""
+    if earlystop_kwargs is None:
+        return {"earlystop": False}
+    return {
+        "earlystop": True,
+        "earlystop_monitor": str(earlystop_kwargs.get("monitor", "test_loss")),
+        "earlystop_patience": int(earlystop_kwargs.get("patience", 7)),
+        "earlystop_delta": float(earlystop_kwargs.get("delta", 0.0)),
+    }
+
+
 def best_device() -> str:
     """The fastest device on this machine: cuda, then mps, then cpu."""
     if torch.cuda.is_available():
@@ -113,27 +162,40 @@ def best_device() -> str:
 
 
 class Training(BaseModel):
-    """How long and how fast a model learns, where its trainer may write, and on which
-    device it trains (by default the fastest one there is).
+    """How a model learns, where its trainer may write, and on which device it trains.
 
-    By default one optimizer trains `model.parameters()` at `lr`, with no scheduler. A
-    lesson that fine-tunes gives `param_groups` (the optimizer's groups, built from the
-    model; a group without its own `lr` takes `lr`), `optimizer_kwargs` (the defaults of
-    every group besides `lr`, such as `weight_decay`) and `scheduler` (built on the
-    optimizer, stepped once per epoch or, with `scheduler_interval="step"`, after every
-    optimizer step). Each goes to vectormesh's `Trainer` as it is."""
+    No field has a default: a lesson's harness states every choice, so a student reads
+    each one there and can change it there. The optimizer trains `model.parameters()`
+    at `lr`, or the groups `param_groups` builds from the model (a group without its
+    own `lr` takes `lr`); `optimizer_kwargs` are the optimizer's other settings for
+    every group, such as `weight_decay`. `scheduler` is built on the optimizer and
+    stepped once per epoch or, with `scheduler_interval="step"`, after every optimizer
+    step; `None` keeps the learning rates where they start. `earlystop_kwargs` are
+    those of vectormesh's `EarlyStopping`: `None` trains every epoch and keeps the
+    last one; a dict stops after `patience` epochs without a better validation loss
+    and keeps the weights of the best epoch, which is the epoch the fit is scored on.
+    It watches the validation loss (`"monitor": "test_loss"`, `"mode": "min"`) or one
+    of `metrics` by its name (`"monitor": "accuracy"`, `"mode": "max"`). `metrics` are
+    what vectormesh's Trainer computes on the validation rows after every epoch, such
+    as `ScoreMetric`s; the fit's scores and curves come from the `Scorer`, whatever
+    `metrics` holds.
+    `device=None` is the fastest device there is. Each goes to vectormesh's `Trainer`
+    as it is."""
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
-    lr: float = 1e-3
+    lr: float
     epochs: int
     logdir: Path
-    optimizer: type[torch.optim.Optimizer] = torch.optim.Adam
-    device: str | None = None
-    optimizer_kwargs: dict[str, Any] = Field(default_factory=dict)
-    param_groups: Callable[[nn.Module], Iterable] | None = None
-    scheduler: Callable[[torch.optim.Optimizer], LRScheduler] | None = None
-    scheduler_interval: Literal["epoch", "step"] = "epoch"
+    optimizer: type[torch.optim.Optimizer]
+    optimizer_kwargs: dict[str, Any]
+    param_groups: Callable[[nn.Module], Iterable] | None
+    scheduler: Callable[[torch.optim.Optimizer], LRScheduler] | None
+    scheduler_interval: Literal["epoch", "step"]
+    metrics: list[Callable]
+    earlystop_kwargs: dict[str, Any] | None
+    loss_fn: nn.Module
+    device: str | None
 
     def fit(
         self,
@@ -142,10 +204,10 @@ class Training(BaseModel):
         test: DataLoader[Batch],
         classes: Sequence[str],
         on_epoch: OnEpoch | None = None,
-        loss_fn: nn.Module | None = None,
     ) -> Fit:
         """Train `model` and score it on `test` after every epoch; `on_epoch` sees the
-        fit after each one."""
+        fit after each one. With early stopping the model ends on its best epoch, and
+        the fit's confusion is that epoch's."""
         scorer = Scorer(test, classes)
         fit = Fit()
 
@@ -163,20 +225,20 @@ class Training(BaseModel):
 
         settings = TrainerSettings(
             epochs=self.epochs,
-            metrics=[],  # every metric comes from the scorer, over the whole test set
+            metrics=self.metrics,
             logdir=self.logdir,
             train_steps=len(train),
             valid_steps=len(test),
             optimizer_kwargs={**self.optimizer_kwargs, "lr": self.lr},
             scheduler_kwargs={},  # `scheduler` is built on the optimizer alone
             scheduler_interval=self.scheduler_interval,
-            earlystop_kwargs=None,
+            earlystop_kwargs=self.earlystop_kwargs,
         )
         device = self.device or best_device()
         trainer = TimedTrainer(
             model=model,
             settings=settings,
-            loss_fn=(loss_fn or nn.CrossEntropyLoss()).to(device),
+            loss_fn=self.loss_fn.to(device),
             optimizer=self.optimizer,
             param_groups=self.param_groups,
             scheduler=self.scheduler,
@@ -186,7 +248,11 @@ class Training(BaseModel):
             reporters=[report],
             device=device,
         )
-        trainer.loop()
+        result = trainer.loop()
+        if trainer.early_stopping is not None:
+            # the loop ended on the weights of the best epoch
+            fit.confusion = scorer(model)
+            fit.kept_epoch = result.epoch + 1
         fit.seconds = trainer.train_seconds
         return fit
 

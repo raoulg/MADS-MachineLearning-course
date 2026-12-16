@@ -51,10 +51,11 @@ The trainer axes:
 A run is a fixed number of optimizer steps of `BATCH` rows, whatever `n_labels` is:
 `EPOCHS` epochs of `STEPS_PER_EPOCH` steps, with the validation rows scored after every
 epoch. So two runs cost the same, and a run with fewer labels passes over them more
-often. A run keeps its last epoch. It trains through `hpo.measure.Training`, the
-training of every lesson, with AdamW in two parameter groups (`groups`) and the schedule
-stepped after every optimizer step, on the fastest device there is (CUDA, MPS, else the
-CPU).
+often. A run keeps its last epoch, or with `EARLYSTOP` its best one. It trains through
+`hpo.measure.Training`, the training of every lesson, with AdamW in two parameter groups
+(`groups`) and the schedule stepped after every optimizer step, on the fastest device
+there is (CUDA, MPS, else the CPU). `fit` names every setting of that training,
+defaults included, so each can be changed there.
 
 The notebook's helpers are at the end: `run` (one run, logged), `search` (the handed-out
 search, which measures what one trial costs on this machine) and `from_study` (a setting
@@ -69,6 +70,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import datasets
 import numpy as np
@@ -86,7 +88,15 @@ from vectormesh import VectorCache
 from vectormesh.components import Serial
 
 from hpo.exercise import Baseline, Data
-from hpo.measure import Architecture, Fit, OnEpoch, Training, best_device
+from hpo.measure import (
+    Architecture,
+    Fit,
+    OnEpoch,
+    ScoreMetric,
+    Training,
+    best_device,
+    earlystop_params,
+)
 from hpo.record import Idea, RunRecord, Store, StudyLog
 from hpo.record.runs import Role
 from hpo.search import Choice, Config, Float, Int, Param, Space
@@ -105,6 +115,14 @@ STEPS_PER_EPOCH = param(75, test=2)  # the optimizer steps of an epoch
 REPEATS = 1  # one seed per run, the course's default
 BATCH = 32
 DEVICE = best_device()
+# Early stopping, the keywords of vectormesh's EarlyStopping. None trains every epoch
+# and a run keeps its last one. A dict stops a run once its validation loss has not
+# fallen by more than `delta` for `patience` epochs in a row, and keeps the weights of
+# its best epoch, for instance
+# {"patience": 3, "delta": 0.0, "monitor": "test_loss", "mode": "min", "save": False, "verbose": False}
+# `monitor` is the validation loss ("test_loss", mode "min") or a metric of `metrics`
+# in `fit` by its name ("accuracy", "macro_recall", "macro_f1", mode "max").
+EARLYSTOP: dict[str, Any] | None = None
 
 # The caches, by encoder and by the blocks still to run after them, with the revision
 # every run reads.
@@ -459,7 +477,8 @@ class Lesson5:
     ) -> Fit:
         """Train `model` for `epochs` epochs of `STEPS_PER_EPOCH` steps and score it on
         the validation rows after every epoch, through `hpo.measure.Training`: AdamW on
-        `groups`, and the schedule moving every group after every step."""
+        `groups`, the schedule moving every group after every step, and `EARLYSTOP`.
+        Every setting is named, defaults included."""
         epochs = int(config.get("epochs", EPOCHS))
         total = epochs * len(data.train)
         kind = str(config.get("schedule", "warmup-cosine"))
@@ -468,11 +487,23 @@ class Lesson5:
             epochs=epochs,
             logdir=self.store.logdir(),
             optimizer=torch.optim.AdamW,
-            device=DEVICE,
-            optimizer_kwargs={"weight_decay": float(config.get("weight_decay", 0.01))},
+            optimizer_kwargs={
+                "weight_decay": float(config.get("weight_decay", 0.01)),
+                "betas": (0.9, 0.999),
+                "eps": 1e-8,
+                "amsgrad": False,
+            },
             param_groups=lambda m: groups(m, config),
             scheduler=lambda optimizer: schedule(optimizer, kind, total),
             scheduler_interval="step",
+            metrics=[
+                ScoreMetric("accuracy", data.classes),
+                ScoreMetric("macro_recall", data.classes),
+                ScoreMetric("macro_f1", data.classes),
+            ],
+            earlystop_kwargs=EARLYSTOP,
+            loss_fn=nn.CrossEntropyLoss(weight=None, label_smoothing=0.0),
+            device=DEVICE,
         )
         return training.fit(model, data.train, data.test, data.classes, on_epoch)
 
@@ -488,7 +519,7 @@ class Lesson5:
     def params(self, config: Config, data: Data) -> dict[str, Param]:
         """The params of a run: its choices, the budget, and the size of its data, with
         `n_labels` and the blocks left after its cache whatever the config names."""
-        return {"epochs": EPOCHS, **config, **data.dims}
+        return {"epochs": EPOCHS, **earlystop_params(EARLYSTOP), **config, **data.dims}
 
 
 HARNESS = Lesson5()
@@ -557,6 +588,8 @@ def search(space: Space, n_trials: int, make: Make) -> list[dict]:
         objective=OBJECTIVE,
         attrs={"origin": "notebook"},
         store=HARNESS.store,
+        sampler=optuna.samplers.RandomSampler(),
+        pruner=optuna.pruners.NopPruner(),
     )
     mine: list[int] = []  # the numbers of this search's trials
 
@@ -585,7 +618,14 @@ def search(space: Space, n_trials: int, make: Make) -> list[dict]:
                     curves=seen.curves,
                     scores=seen.confusion.scores() if seen.confusion else None,
                     confusion=seen.confusion,
-                    extra=dict(data.dims),
+                    extra={
+                        **{
+                            k: v
+                            for k, v in HARNESS.params(config, data).items()
+                            if k not in config
+                        },
+                        **seen.kept(),
+                    },
                 ),
                 Architecture.of(model, data.example),
             )

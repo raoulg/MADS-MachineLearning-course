@@ -54,15 +54,15 @@ SPACE = Space(
     {
         "dataset": "dtd",
         "encoder": Choice(["dinov2-small"]),
-        "n_hidden_layers": Int(1, 2),
-        "hidden_dim": Int(32, 1024, log=True),
+        "n_hidden_layers": Int(1, 2, log=False, step=1),
+        "hidden_dim": Int(32, 1024, log=True, step=1),
         "activation": Choice(["relu", "gelu"]),
         "norm": "none",
-        "dropout": Float(0.0, 0.5),
+        "dropout": Float(0.0, 0.5, log=False, step=None),
         "sigma": 0.0,
         "skip": Choice([False, True]),
         "gate": Choice([False, True]),
-        "lr": Float(1e-4, 1e-2, log=True),
+        "lr": Float(1e-4, 1e-2, log=True, step=None),
         "epochs": EPOCHS,
     }
 )
@@ -95,6 +95,8 @@ def main() -> None:
         pruner=optuna.pruners.PercentilePruner(
             75.0, n_startup_trials=5, n_warmup_steps=4
         ),
+        sampler=optuna.samplers.RandomSampler(),
+        like="lesson1-notebook",
     )
     exercise.run()
 

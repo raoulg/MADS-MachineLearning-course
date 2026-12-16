@@ -120,7 +120,7 @@ class Head(nn.Module):
         widths = [d_in] + [config.width] * config.depth
         self.block = Serial(
             [
-                Dense(a, b, norm=config.norm, dropout=config.dropout)
+                Dense(a, b, norm=config.norm, dropout=config.dropout, activation="gelu")
                 for a, b in pairwise(widths)
             ]
         )
@@ -195,7 +195,14 @@ class Mix(nn.Module):
             k = config.kernel_size
             self.kernels = Serial(
                 [
-                    Conv2D(self.n_in, config.channels, k, padding=k // 2),
+                    Conv2D(
+                        self.n_in,
+                        config.channels,
+                        k,
+                        padding=k // 2,
+                        stride=1,
+                        dilation=1,
+                    ),
                     Activation("gelu"),
                     Pool2D(2, kind=config.pool),
                 ]
@@ -208,7 +215,7 @@ class Mix(nn.Module):
             heads = [
                 Head(config, self.d_in, n_classes) for _ in range(config.n_experts)
             ]
-            self.experts = SparseMoE(heads, self.d_in, n_classes, k=1)
+            self.experts = SparseMoE(heads, self.d_in, n_classes, k=1, normalize=False)
         else:
             self.dense = Head(config, self.d_in, n_classes)
 

@@ -263,7 +263,16 @@ class Exercise:
                         scores=seen.confusion.scores() if seen.confusion else None,
                         confusion=seen.confusion,
                         measures=seen.measures,
-                        extra=dict(data.dims),
+                        # what the harness logs of a run besides its config: the
+                        # sizes of its data, the training settings no axis names
+                        extra={
+                            **{
+                                k: v
+                                for k, v in self.harness.params(config, data).items()
+                                if k not in config
+                            },
+                            **seen.kept(),
+                        },
                     ),
                     Architecture.of(model, data.example),
                     self.script,

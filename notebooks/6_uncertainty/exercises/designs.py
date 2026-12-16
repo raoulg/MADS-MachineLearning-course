@@ -108,14 +108,26 @@ class Forecast(nn.Module):
             pad = config.kernel_size // 2  # every step keeps its place
             self.convolutions = Serial(
                 [
-                    Conv1D(1, config.hidden, config.kernel_size, padding=pad),
-                    nn.GELU(),
-                    Pool1D(POOL),
                     Conv1D(
-                        config.hidden, config.hidden, config.kernel_size, padding=pad
+                        1,
+                        config.hidden,
+                        config.kernel_size,
+                        padding=pad,
+                        stride=1,
+                        dilation=1,
                     ),
                     nn.GELU(),
-                    Pool1D(POOL),
+                    Pool1D(POOL, kind="max"),
+                    Conv1D(
+                        config.hidden,
+                        config.hidden,
+                        config.kernel_size,
+                        padding=pad,
+                        stride=1,
+                        dilation=1,
+                    ),
+                    nn.GELU(),
+                    Pool1D(POOL, kind="max"),
                 ]
             )
             self.d_features = steps // POOL**2 * config.hidden
@@ -126,7 +138,13 @@ class Forecast(nn.Module):
             # a Dense is Linear, GELU and Dropout here
             self.layers = Serial(
                 [
-                    Dense(config.hidden, config.hidden, dropout=config.dropout)
+                    Dense(
+                        config.hidden,
+                        config.hidden,
+                        dropout=config.dropout,
+                        norm="none",
+                        activation="gelu",
+                    )
                     for _ in range(config.depth)
                 ]
             )
