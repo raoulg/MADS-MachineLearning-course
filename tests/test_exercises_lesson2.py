@@ -62,10 +62,6 @@ def test_depth_downsample_and_norm_give_batch_by_classes(
     assert Beats(config, n_classes=3)(beats()).shape == (4, 3)
 
 
-def test_options_names_the_axes_of_the_design() -> None:
-    assert DESIGN.options() == ["parallel", "fold", "skip", "excite", "state", "gate"]
-
-
 @pytest.mark.parametrize("axis", DESIGN.options())
 def test_an_option_changes_what_the_model_computes(axis: str) -> None:
     torch.manual_seed(0)

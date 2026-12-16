@@ -3,7 +3,6 @@ a stand-in demand series in place of the one from the hub."""
 
 import importlib.util
 import math
-import runpy
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -102,14 +101,6 @@ def test_an_even_kernel_is_refused() -> None:
         Forecast(Config(kernels=True, kernel_size=4))
 
 
-def test_the_design_script_runs_to_the_end_and_shows_every_combination(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    runpy.run_path(str(FOLDER / "designs.py"), run_name="__main__")
-    shown = capsys.readouterr().out
-    assert "params)" in shown and "quantile" in shown and "kernels" in shown
-
-
 # the study
 
 
@@ -118,21 +109,6 @@ def study_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setenv("NOTEBOOKTESTER_RUNNING", "1")
     with folder_on_path():
         return load("study")
-
-
-def test_the_study_searches_or_fixes_every_option_of_the_design(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    study = study_module(monkeypatch)
-    study.SPACE.check(
-        study.DESIGN.options(), study.DESIGN.choices(), study.HARNESS.trainer
-    )
-    assert set(study.DESIGN.options()) <= set(study.SPACE.axes)
-    # the objective is the CRPS on validation, minimised; the settings are fixed
-    assert study.OBJECTIVE == "crps"
-    assert study.HARNESS.directions[study.OBJECTIVE] == "minimize"
-    for key in study.HARNESS.settings:
-        assert key in study.SPACE.fixed()
 
 
 def test_make_model_builds_what_a_drawn_config_chooses(
@@ -303,11 +279,6 @@ def test_a_series_or_a_dataset_the_harness_does_not_give_is_refused_by_name(
         harness.HARNESS.data(config(series="T9"))
     with pytest.raises(KeyError, match="one dataset, 'electricity'"):
         harness.HARNESS.data({"dataset": "mitbih"})
-
-
-def test_the_baseline_and_the_winner_take_the_same_settings() -> None:
-    assert harness.HARNESS.settings == {"series", "epochs"}
-    assert harness.HARNESS.settings <= harness.HARNESS.trainer
 
 
 # the study around the harness

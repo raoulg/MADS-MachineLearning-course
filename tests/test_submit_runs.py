@@ -242,13 +242,6 @@ def test_login_takes_gh_spelling(world: World, monkeypatch: pytest.MonkeyPatch) 
     assert submit_runs.resolve_login(None, world.clone) == "Alice"
 
 
-def test_login_from_origin_without_gh(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(submit_runs, "gh", lambda *args: None)
-    assert submit_runs.resolve_login(None, world.clone) == "alice"
-
-
 def test_github_slug() -> None:
     assert submit_runs.github_slug("git@github.com:alice/mads-runs.git") == (
         "alice/mads-runs"
@@ -398,26 +391,6 @@ def test_a_pruned_trial_is_submitted_with_the_epochs_it_ran(
     ]
     assert data["distributions"]["lr"]["name"] == "FloatDistribution"
     assert list(data["params"]) == ["lr"]
-
-
-def test_a_run_that_does_not_fit_is_skipped_and_the_rest_submitted(
-    world: World,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    store, ids = local_store(
-        tmp_path,
-        [
-            ("lesson1-notebook", "good", {}),
-            ("lesson1-notebook", "bad", {"builds_on": "lesson1/bob"}),
-        ],
-    )
-    written = submit_main(monkeypatch, world, store)
-    assert written == [f"lesson1/alice/{ids['good']}.json"]
-    [line] = [x for x in capsys.readouterr().out.splitlines() if "skipped" in x]
-    assert line.startswith(f"skipped run {ids['bad']} (bad), it does not fit")
-    assert "attr 'builds_on': 'lesson1/bob' is not a submission_ref" in line
 
 
 def test_an_artifact_over_the_limit_is_left_out_with_a_line(

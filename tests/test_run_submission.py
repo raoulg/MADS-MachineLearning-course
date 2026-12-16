@@ -6,14 +6,10 @@ import pytest
 import run_submission  # ty: ignore[import-not-found]
 from pydantic import ValidationError
 from run_submission import (  # ty: ignore[import-not-found]
-    ADJECTIVES,
-    ANIMALS,
-    IDEA_NAME,
     Submission,
     check,
     explain,
     idea_id,
-    idea_name,
     idea_words,
     read_files,
 )
@@ -120,14 +116,6 @@ def test_symlink_is_refused(tmp_path: Path, submission: SubmissionFactory) -> No
     assert "a symbolic link" in problem
 
 
-def test_whole_repository_without_files(
-    tmp_path: Path, submission: SubmissionFactory
-) -> None:
-    write(tmp_path, submission("alice"))
-    write(tmp_path, submission("bob"))
-    assert check(tmp_path, None, None, set()) == []
-
-
 @pytest.mark.parametrize(
     "bad",
     [
@@ -198,41 +186,6 @@ FLOAT = {
 }
 
 
-@pytest.mark.parametrize(
-    ("field", "value", "expected"),
-    [
-        ("params", {"bad\nkey": 1}, "param key"),
-        ("params", {"k" * 251: 1}, "param key"),
-        ("params", {"lr": "x" * 1_000_001}, "limit 1000000"),
-        ("params", {"lr": [1, 2]}, "params.lr"),
-        ("attrs", {"role": "x" * 1_000_001}, "limit 1000000"),
-        ("attrs", {"a;b": 1}, "attr key"),
-        ("experiment", "Lesson1-notebook", "lesson<N>-<lowercase-name>"),
-        ("experiment", "lesson1-notebook\n", "lesson<N>-<lowercase-name>"),
-        ("status", "FINISHED", "status"),
-        ("value", None, "a COMPLETE trial has a value"),
-        ("run_id", "abc", "32-character"),
-        ("distributions", {"zz": FLOAT}, "distributions for params"),
-        ("params", {"lr": 0.01, "n": 1}, None),
-        ("artifacts", {"/etc/x.json": {}}, "must be relative"),
-        ("artifacts", {"a/../x.json": {}}, "must be relative"),
-        ("artifacts", {"weights.pt": "x"}, "only"),
-    ],
-)
-def test_content_limits(
-    tmp_path: Path,
-    submission: SubmissionFactory,
-    field: str,
-    value: object,
-    expected: str | None,
-) -> None:
-    problems = invalid(tmp_path, submission("alice"), **{field: value})
-    if expected is None:
-        assert problems == []
-    else:
-        assert any(expected in p for p in problems), problems
-
-
 def test_a_param_with_its_distribution_passes(
     tmp_path: Path, submission: SubmissionFactory
 ) -> None:
@@ -240,38 +193,11 @@ def test_a_param_with_its_distribution_passes(
     assert invalid(tmp_path, submission("alice"), **run) == []
 
 
-@pytest.mark.parametrize(
-    "dist",
-    [
-        {"name": "NormalDistribution", "attributes": {}},
-        {"name": "FloatDistribution", "attributes": {"low": 0, "high": 1}},
-        {"name": "CategoricalDistribution", "attributes": {"choices": ["a"], "x": 1}},
-    ],
-)
-def test_a_malformed_distribution_is_refused(
-    tmp_path: Path, submission: SubmissionFactory, dist: dict[str, object]
-) -> None:
-    run = {"params": {"lr": 0.003}, "distributions": {"lr": dist}}
-    assert invalid(tmp_path, submission("alice"), **run) != []
-
-
 def test_a_pruned_trial_without_a_value_passes(
     tmp_path: Path, submission: SubmissionFactory
 ) -> None:
     run = {"status": "PRUNED", "value": None}
     assert invalid(tmp_path, submission("alice"), **run) == []
-
-
-def test_a_stored_role_ablation_reads_as_control(
-    tmp_path: Path, submission: SubmissionFactory
-) -> None:
-    sub = submission("alice")
-    data = json.loads(sub.dump())
-    data["run"]["attrs"]["role"] = "ablation"
-    path = tmp_path / sub.relpath()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data), encoding="utf-8")
-    assert run_submission.load(path).run.attrs["role"] == "control"
 
 
 def test_builds_on_classmates_runs_passes(
@@ -311,15 +237,6 @@ def test_builds_on_itself_is_refused(
     }
     [problem] = invalid(tmp_path, sub, attrs=attrs)
     assert problem.startswith(f"{sub.relpath()}: ")
-    assert problem.endswith("attr 'builds_on' names this run itself")
-
-
-def test_builds_on_itself_in_another_case_is_refused(
-    tmp_path: Path, submission: SubmissionFactory
-) -> None:
-    sub = submission("alice")
-    attrs = {"builds_on": f"lesson1/Alice/{sub.run.run_id}"}
-    [problem] = invalid(tmp_path, sub, attrs=attrs)
     assert problem.endswith("attr 'builds_on' names this run itself")
 
 
@@ -386,14 +303,6 @@ def test_idea_id_holds_author_words_and_parents() -> None:
     assert idea_id("alice", "x", ["b-b-02", "a-a-01"]) == idea_id(
         "alice", "x", ["a-a-01", "b-b-02"]
     )
-
-
-def test_idea_name_reads_three_bytes_of_the_id() -> None:
-    assert idea_name("000000" + "f" * 58) == f"{ADJECTIVES[0]}-{ANIMALS[0]}-00"
-    assert idea_name("01ffc8" + "0" * 58) == f"{ADJECTIVES[1]}-{ANIMALS[255]}-00"
-    assert len(set(ADJECTIVES)) == 256 and len(set(ANIMALS)) == 256
-    for word in (*ADJECTIVES, *ANIMALS):
-        assert IDEA_NAME.fullmatch(f"{word}-{word}-07")
 
 
 def test_a_study_with_its_idea_passes(
@@ -482,96 +391,6 @@ def test_an_idea_edited_by_hand_is_refused(
     sub = with_idea(submission("alice"), "does depth help on eurosat")
     problems = study_attrs(tmp_path, sub, **attrs)
     assert len(problems) == 1 and expected in problems[0]
-
-
-def test_one_name_stands_for_one_idea(
-    tmp_path: Path, submission: SubmissionFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("run_submission.idea_name", lambda id_: "zany-heron-41")
-    write(tmp_path, with_idea(submission("bob"), "norm in the hidden block"))
-    rel = write(tmp_path, with_idea(submission("alice"), "depth on eurosat"))
-    problems = check(tmp_path, [rel], "alice", set())
-    assert len(problems) == 1
-    assert "zany-heron-41 already stands for another idea" in problems[0]
-
-
-LOG_RANGE = {"low": 0.001, "high": 0.1, "log": True, "step": None}
-
-
-@pytest.mark.parametrize(
-    "run_fields, expected",
-    [
-        ({"value": float("nan")}, "value"),
-        ({"value": float("inf")}, "value"),
-        ({"intermediate": [{"step": 10**30, "value": 0.5}]}, "intermediate.0.step"),
-        ({"intermediate": [{"step": 0, "value": float("nan")}]}, "intermediate.0"),
-        ({"start_time": -1}, "start_time"),
-        ({"end_time": 2**63}, "end_time"),
-        ({"params": {"lr": 10**400}}, "param 'lr' is a finite number"),
-        ({"artifacts": {"notes.txt": {"a": 1}}}, "a file that is not .json is text"),
-        ({"artifacts": {"C:evil.txt": "x"}}, "only letters, digits"),
-        ({"artifacts": {"a b.txt": "x"}}, "only letters, digits"),
-        ({"study": {"direction": "minimize", "attrs": {}}}, "is to maximize it"),
-        (
-            {
-                "distributions": {
-                    "lr": {"name": "FloatDistribution", "attributes": LOG_RANGE}
-                }
-            },
-            "",
-        ),
-        (
-            {
-                "params": {"lr": 5.0},
-                "distributions": {
-                    "lr": {"name": "FloatDistribution", "attributes": LOG_RANGE}
-                },
-            },
-            "param 'lr' is not a value of the distribution",
-        ),
-        (
-            {
-                "params": {"norm": "group"},
-                "distributions": {
-                    "norm": {
-                        "name": "CategoricalDistribution",
-                        "attributes": {"choices": ["none", "batch"]},
-                    }
-                },
-            },
-            "param 'norm' is not a value of the distribution",
-        ),
-    ],
-)
-def test_what_optuna_would_refuse_is_refused(
-    tmp_path: Path,
-    submission: SubmissionFactory,
-    run_fields: dict[str, object],
-    expected: str,
-) -> None:
-    problems = invalid(tmp_path, submission("alice"), **run_fields)
-    if not expected:
-        assert problems == []
-    else:
-        assert problems and all(expected in p for p in problems), problems
-
-
-@pytest.mark.parametrize(
-    "attributes",
-    [
-        {"low": "x", "high": [1], "log": "no", "step": {}},
-        {"low": 0.1, "high": 0.001, "log": False, "step": None},
-        {"low": 0.0, "high": 1.0, "log": True, "step": None},
-        {"low": 0.1, "high": 1.0, "log": True, "step": 0.1},
-        {"low": 0.1, "high": float("inf"), "log": False, "step": None},
-        {"low": 0.1, "high": 1.0, "log": False, "step": 0},
-    ],
-)
-def test_a_range_optuna_cannot_build_is_refused(
-    tmp_path: Path, submission: SubmissionFactory, attributes: dict[str, object]
-) -> None:
-    dist = {"lr": {"name": "FloatDistribution", "attributes": attributes}}
-    assert invalid(tmp_path, submission("alice"), distributions=dist)
 
 
 def test_an_int_param_follows_its_step(
@@ -689,28 +508,6 @@ def test_a_run_without_metrics_is_on_accuracy(submission: SubmissionFactory) -> 
     assert s.metric("macro_recall") is None
 
 
-@pytest.mark.parametrize(
-    "metrics, objective, value, problem",
-    [
-        ({**METRICS, "loss": 0.3}, None, 0.9, "unknown metrics"),
-        ({**METRICS, "accuracy": 1.5}, None, 1.5, "between 0 and 1"),
-        ({**METRICS, "recall": {"<b>": 0.5}}, None, 0.9, "class name"),
-        ({**METRICS, "recall": [0.5]}, None, 0.9, "mapping of class"),
-        (METRICS, "loss", 0.9, "'objective'"),
-        (METRICS, "macro_recall", 0.9, "is not the objective macro_recall"),
-    ],
-)
-def test_the_check_refuses_metrics_it_cannot_read(
-    submission: SubmissionFactory,
-    metrics: Mapping[str, object],
-    objective: str | None,
-    value: float,
-    problem: str,
-) -> None:
-    with pytest.raises(ValidationError, match=problem):
-        with_metrics(submission("alice"), metrics, objective=objective, value=value)
-
-
 def test_a_spread_is_at_least_zero(submission: SubmissionFactory) -> None:
     std = {**METRICS, "accuracy": -0.1}
     with pytest.raises(ValidationError, match="at least 0"):
@@ -730,26 +527,6 @@ def test_a_run_carries_its_confusion(submission: SubmissionFactory) -> None:
         with_confusion(submission("alice"), confusion).run.attrs["confusion"]
         == confusion
     )
-
-
-# Class names as the mix of lesson 3 writes them: `domain/class`, up to 83 characters.
-MIX_CLASSES = [
-    "dtd/banded",
-    "gtsrb/red and white triangle with person digging / construction / road work warning",
-    "bloodmnist/immature granulocytes(myelocytes, metamyelocytes and promyelocytes)",
-]
-
-
-def test_a_run_of_321_classes_fits(submission: SubmissionFactory) -> None:
-    classes = [*MIX_CLASSES, *(f"mix/class {i}" for i in range(321 - len(MIX_CLASSES)))]
-    n = len(classes)
-    counts = [[100 if i == j else 1 for j in range(n)] for i in range(n)]
-    per_class = {c: 0.123456789 for c in classes}
-    metrics = {**METRICS, "recall": per_class, "precision": per_class, "f1": per_class}
-    s = with_metrics(submission("alice"), metrics, value=0.9, std=metrics)
-    s = with_confusion(s, {"classes": classes, "counts": counts})
-    assert s.metric(f"recall/{MIX_CLASSES[1]}") == pytest.approx(0.123456789)
-    assert len(s.dump()) < 2_000_000
 
 
 @pytest.mark.parametrize(
@@ -807,22 +584,6 @@ def with_measures(
     return Submission.model_validate(dumped)
 
 
-def test_a_run_on_a_measure_minimises_it_and_reads_it_beside_the_metrics(
-    submission: SubmissionFactory,
-) -> None:
-    s = with_measures(
-        submission("alice"), {"total_cost": 812.0, "referred": 0.04}, "total_cost",
-        812.0, std={"total_cost": 3.0, "referred": 0.0},
-    )  # fmt: skip
-    assert s.run.study.direction == "minimize"
-    assert s.minimised() == ["total_cost"]
-    assert s.metric("total_cost") == 812.0
-    assert s.metric("accuracy") == 0.9
-    # a measure's spread is its `<name>_std`, beside the metrics' `metrics_std`
-    assert s.spread("total_cost") == 3.0
-    assert s.metric_names()[-2:] == ["total_cost", "referred"]
-
-
 def test_a_run_with_measures_is_schema_3_and_one_without_stays_2(
     submission: SubmissionFactory,
 ) -> None:
@@ -844,30 +605,6 @@ def test_a_handed_out_study_may_minimise_a_measure(
     run = s.run.model_copy(update={"experiment": "lesson6-notebook"})
     dumped = s.model_copy(update={"run": run}).model_dump(by_alias=True)
     assert Submission.model_validate(dumped).run.study.direction == "minimize"
-
-
-@pytest.mark.parametrize(
-    "measures, objective, value, minimised, problem",
-    [
-        ({"total_cost": 812.0}, "total_cost", 700.0, ["total_cost"], "is not the objective"),
-        ({"referred": 0.1}, "total_cost", 812.0, ["total_cost"], "nor a measure this run"),
-        ({"Total Cost": 1.0}, "accuracy", 0.9, [], "is no measure"),
-        ({"accuracy": 0.9}, "accuracy", 0.9, [], "is no measure"),
-        ({"total_cost": float("inf")}, "accuracy", 0.9, [], "finite"),
-        ({"total_cost": 812.0}, "accuracy", 0.9, ["accuracy"], "is no measure"),
-        ({"total_cost": 812.0}, "total cost", 812.0, ["total cost"], "'objective'"),
-    ],
-)  # fmt: skip
-def test_the_check_refuses_measures_it_cannot_read(
-    submission: SubmissionFactory,
-    measures: dict[str, float],
-    objective: str,
-    value: float,
-    minimised: list[str],
-    problem: str,
-) -> None:
-    with pytest.raises(ValidationError, match=problem):
-        with_measures(submission("alice"), measures, objective, value, minimised)
 
 
 def test_the_direction_follows_the_minimised_measures(

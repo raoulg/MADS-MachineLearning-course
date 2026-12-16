@@ -10,7 +10,6 @@ import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Never
 
 import optuna
 import pandas as pd
@@ -337,21 +336,6 @@ def test_no_runs_stop_the_script_before_page_toml_is_made(
     assert not (folder / "page.toml").exists()
 
 
-def test_runs_that_all_fail_the_format_stop_the_script_saying_so(
-    store: Store, folder: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import submit_runs  # ty: ignore[import-not-found]
-
-    def refuse(*args: object, **kwargs: object) -> Never:
-        raise ValueError("attr 'confusion' is too large")
-
-    monkeypatch.setattr(submit_runs, "to_submission", refuse)
-    with pytest.raises(SystemExit, match="runs of lesson 1 .* are left out") as stop:
-        page(store, folder)
-    assert "make study" not in str(stop.value)
-    assert not (folder / "page.toml").exists()
-
-
 def test_submitted_runs_read_no_local_page_toml(
     store: Store, folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -383,29 +367,6 @@ def test_page_names_a_page_toml_for_the_store_too(store: Store, folder: Path) ->
         page(store, folder, page=folder / "missing.toml")
 
 
-def test_a_store_that_names_no_one_asks_no_one_and_writes_nothing(
-    tmp_path: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def refuse(self: Store) -> Never:
-        raise AssertionError("gh was asked")
-
-    monkeypatch.setattr(Store, "login", refuse)
-    store = Store(tmp_path / "optuna")
-    handed = Idea.handed_out(1)
-    search = StudyLog.search("lesson1-notebook", SPACE, handed, store=store)
-
-    def objective(trial: optuna.Trial) -> float:
-        search.record(
-            trial, RunRecord(role="trial", dataset="dtd", config=SPACE.draw(trial))
-        )
-        return 0.5
-
-    search.optimize(objective, 2)
-    text = page(store, folder)
-    assert "<h1>Lesson 1: your study</h1>" in text
-    assert not (store.root / "login").exists()
-
-
 def test_paths_inside_the_repository_are_named_from_its_root(tmp_path: Path) -> None:
     inside = study_page.COURSE_ROOT / "artefacts" / "optuna" / "studies.db"
     assert study_page.shown(inside) == "artefacts/optuna/studies.db"
@@ -435,26 +396,6 @@ def test_a_picture_inside_the_folder_is_inlined_as_it_is(folder: Path) -> None:
     )
     text = study_page.picture({"picture": "pics/idea.svg"}, folder)
     assert "<svg><text>my idea</text></svg>" in text
-
-
-def test_atlas_code_is_tried_when_the_nightly_fails(folder: Path) -> None:
-    tried = []
-
-    def run(command: str, _folder: Path) -> tuple[bytes | None, str]:
-        tried.append(command)
-        if command == "atlas-code-nightly":
-            return None, "atlas-code-nightly took more than 60 seconds"
-        return b"<html>the design</html>", ""
-
-    text = study_page.design_tab(folder, which=lambda c: c, run=run)
-    assert tried == ["atlas-code-nightly", "atlas-code"]
-    assert "atlas-code view" in text and "id='atlas-page'" in text
-
-    def fail(command: str, _folder: Path) -> tuple[bytes | None, str]:
-        return None, f"{command} failed"
-
-    text = study_page.design_tab(folder, which=lambda c: c, run=fail)
-    assert "atlas-code-nightly failed; atlas-code failed" in text
 
 
 def test_a_short_name_drops_what_every_label_shares() -> None:

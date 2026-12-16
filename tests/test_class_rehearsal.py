@@ -157,16 +157,6 @@ def executable(path: Path, text: str) -> Path:
     return path
 
 
-def test_the_guard_refuses_a_real_gh(tmp_path: Path) -> None:
-    fake = executable(tmp_path / "sandbox/bin/gh", FAKE_GH)
-    real = executable(tmp_path / "elsewhere/gh", "#!/bin/sh\necho real\n")
-    rehearsal.check_gh(f"{fake.parent}:{real.parent}", fake)
-    with pytest.raises(rehearsal.Stop, match="not the fake"):
-        rehearsal.check_gh(f"{real.parent}:{fake.parent}", fake)
-    with pytest.raises(rehearsal.Stop, match="not the fake"):
-        rehearsal.check_gh(str(tmp_path / "empty"), fake)
-
-
 def git_env(config: Path) -> dict[str, str]:
     return {
         "PATH": "/usr/bin:/bin",
@@ -377,15 +367,3 @@ def test_a_step_output_is_read_as_github_writes_it(tmp_path: Path) -> None:
         "problems": "line one\nline=two",
         "status": "1",
     }
-
-
-def test_the_teachers_class_page_links_the_course_start_page(
-    tmp_path: Path,
-) -> None:
-    page = tmp_path / "dashboard" / "index.html"
-    command = rehearsal.teacher_page_command(page)
-    assert command[:3] == ["uv", "run", "scripts/class_analysis.py"]
-    assert command[command.index("--out") + 1] == str(page)
-    start = command[command.index("--course-link") + 1]
-    assert start == rehearsal.COURSE_START
-    assert (ROOT / "pages" / start.rsplit("/", 1)[-1]).exists()

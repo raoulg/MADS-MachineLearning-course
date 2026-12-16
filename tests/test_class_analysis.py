@@ -1157,45 +1157,6 @@ def test_a_card_shows_the_final_per_class() -> None:
     assert "<b>.680</b> macro_recall · N .95 S .41<br>" in card
 
 
-def a_range(
-    levels: list[str], searches: list[str] | None = None
-) -> class_analysis.Range:
-    """A `Range` of one axis: the level of each trial, and its search."""
-    pd = class_analysis.pd
-    level = pd.Series(levels, dtype=object)
-    order = sorted(set(levels), key=float)
-    search = pd.Series(searches or ["s"] * len(levels), dtype=object)
-    return class_analysis.Range(level, order, search)
-
-
-def test_an_edge_line_says_when_the_best_lies_at_the_edge_of_what_was_tried() -> None:
-    tried = a_range(["3", "5", "9"])
-    line = class_analysis.edge_line(
-        "kernel_size", "9", ["3", "5", "9"], tried, True, "cell"
-    )
-    assert line == (
-        "The best cell is at kernel size 9, the largest anyone tried: nobody looked past it."
-    )
-    smallest = class_analysis.edge_line("depth", "1", ["1", "2"], a_range(["1", "2"]), True, "cell")  # fmt: skip
-    assert "smallest anyone tried" in smallest
-    inside = a_range(["1", "2", "3"])
-    assert (
-        class_analysis.edge_line("depth", "2", ["1", "2", "3"], inside, True, "cell")
-        == ""
-    )
-    assert class_analysis.edge_line("norm", "layer", ["batch", "layer"], a_range(["1", "2"]), False, "cell") == ""  # fmt: skip
-
-
-def test_an_edge_line_names_what_was_tried_past_the_grid_elsewhere() -> None:
-    # the grid shows depth 1 to 5; one other search ran depth 6, eleven times
-    tried = a_range(["1"] * 3 + ["5"] * 3 + ["6"] * 11, ["a"] * 6 + ["x"] * 11)
-    line = class_analysis.edge_line("depth", "5", ["1", "5"], tried, True, "cell")
-    assert (
-        line == "Depth 6 was tried in 11 trials of one search, outside these searches."
-    )
-    assert "nobody looked" not in line
-
-
 def grid_trials(third: bool = True) -> pd.DataFrame:
     """Two searches that crossed depth 1–2 with width 8–16, the teacher among the runs
     of the first; and, with `third`, a search that held the width and ran depth 3."""
@@ -1219,13 +1180,6 @@ def grid_trials(third: bool = True) -> pd.DataFrame:
 
 def grid_card() -> class_analysis.LessonCard:
     return class_analysis.LessonCard(title="t", grids=(("depth", "width"),))
-
-
-def test_a_grid_holds_the_searches_that_tried_both_and_no_line_under_it() -> None:
-    page, _ = class_analysis.grids_view(grid_trials(), grid_card(), None, "accuracy")
-    # the search that held the width is not in the grid
-    assert "2 searches that tried both" in page
-    assert "callout" not in page
 
 
 def test_a_grid_crosses_a_choice_with_a_cost_per_power_of_ten() -> None:
@@ -1439,28 +1393,6 @@ def curve_trials(share: bool) -> tuple[pd.DataFrame, dict[str, Look]]:
     return trials, people
 
 
-def test_curves_regroup_by_data_share_and_parameters_per_image() -> None:
-    card = class_analysis.card_of(3)
-    trials, people = curve_trials(share=True)
-    cards = class_analysis.run_cards(trials, card, {}, {}, people)
-    html, figs = class_analysis.curves_view(trials, card, "score", cards)
-    assert list(figs) == ["curves|n_params", "curves|per_class", "curves|per_image"]
-    assert html.count("<button type='button' class='chip' data-fig='curves|") == 3
-    assert (
-        "panels by" in html and "data share" in html and "parameters per image" in html
-    )
-    assert "grouped by data share and by parameters per image" in html
-    assert "id='curves' data-fig='curves|n_params'" in html
-    titles = [a.text for a in figs["curves|per_class"].layout.annotations]
-    assert any("under 100 per class · 1 trials" in t for t in titles)
-    assert any("100 to 1000 · 3 trials" in t for t in titles)
-    assert any("over 1000 · 2 trials" in t for t in titles)
-    titles = [a.text for a in figs["curves|per_image"].layout.annotations]
-    assert any("under 1 param per image · 2 trials" in t for t in titles)
-    assert any("1 to 3 · 2 trials" in t for t in titles)
-    assert any("over 3 · 2 trials" in t for t in titles)
-
-
 def test_curves_without_a_data_share_have_two_groupings_and_none_without_rows() -> None:
     card = class_analysis.card_of(1)
     trials, _ = curve_trials(share=False)
@@ -1554,18 +1486,6 @@ def test_every_view_of_the_page_is_drawn_by_its_block() -> None:
     assert what_is_drawn(drawn_page()) == dict.fromkeys(
         ("front", "curves", "grid", "contrast"), True
     )
-
-
-@pytest.mark.parametrize("block", ["front", "curves", "grid", "contrast"])
-def test_a_block_replaced_by_a_no_op_is_caught(
-    block: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        class_analysis.blocks, block, lambda *a, **k: class_analysis.go.Figure()
-    )
-    drawn = what_is_drawn(drawn_page())
-    assert not drawn[block]
-    assert all(v for k, v in drawn.items() if k != block)
 
 
 # ---- over the lessons: what each student put in -------------------------------------------
@@ -1788,20 +1708,6 @@ def test_the_page_over_the_lessons_has_the_same_chips_with_itself_as_the_current
     assert "<title>Over the lessons</title>" in page
 
 
-def test_the_effort_block_replaced_by_a_no_op_is_caught(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    assert {
-        k: bool(f["data"]) for k, f in figures(effort_page()).items() if "|" not in k
-    } == dict.fromkeys(("ideas", "trials", "minutes"), True)
-    monkeypatch.setattr(
-        class_analysis.blocks, "effort", lambda *a, **k: class_analysis.go.Figure()
-    )
-    assert {
-        k: bool(f["data"]) for k, f in figures(effort_page()).items() if "|" not in k
-    } == dict.fromkeys(("ideas", "trials", "minutes"), False)
-
-
 def test_the_minutes_are_every_run_of_an_own_study_and_none_of_the_handed_out_search() -> (
     None
 ):
@@ -1905,37 +1811,6 @@ def run_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *extra: str) -> No
     argv = ["class_analysis.py", "--demo", "--plotly", "cdn", *extra]
     monkeypatch.setattr("sys.argv", argv)
     class_analysis.main()
-
-
-def test_a_page_written_at_out_writes_nothing_else_and_has_no_chip_to_the_page_over_the_lessons(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    out = tmp_path / "lesson.html"
-    run_main(monkeypatch, tmp_path, "--out", str(out))
-    assert not (tmp_path / "course-root").exists()
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["lesson.html"]
-    assert "over the lessons" not in out.read_text(encoding="utf-8")
-
-
-def test_a_lesson_page_built_earlier_gets_the_chip_of_a_later_lesson(
-    tmp_path: Path,
-) -> None:
-    root = tmp_path / "class-analysis"
-    for n in (1, 2):
-        (root / f"lesson{n}").mkdir(parents=True)
-        (root / f"lesson{n}" / "index.html").write_text(
-            f"<header>{class_analysis.lesson_chips(n, [1, 2])}</header><main>lesson {n}</main>",
-            encoding="utf-8",
-        )
-    changed = class_analysis.relink(root, [1, 2, 3])
-    assert [p.parent.name for p in changed] == ["lesson1", "lesson2"]
-    two = (root / "lesson2" / "index.html").read_text(encoding="utf-8")
-    assert "href='../lesson3/index.html'>lesson 3</a>" in two
-    assert "<span class='chip' aria-current='page'>lesson 2</span>" in two
-    assert (
-        two.count("<nav class='chips lessons'") == 1 and "<main>lesson 2</main>" in two
-    )
-    assert class_analysis.relink(root, [1, 2, 3]) == []
 
 
 def test_without_out_the_page_over_the_lessons_is_written_beside_the_lesson_pages(

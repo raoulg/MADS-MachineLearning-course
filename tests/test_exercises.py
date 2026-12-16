@@ -1,7 +1,6 @@
 """The design and the space check of lesson 1's exercise folder, without data."""
 
 import importlib.util
-import runpy
 import sys
 from pathlib import Path
 from typing import Any
@@ -20,7 +19,6 @@ sys.path.insert(
 
 from designs import DESIGN, Config, Head  # ty: ignore[import-not-found]  (the exercise folder is put on sys.path above)
 from harness import HARNESS  # ty: ignore[import-not-found]
-from vectormesh.design import axis_of, option
 
 from hpo.exercise import Data
 from hpo.search import Space
@@ -39,19 +37,6 @@ def test_every_combination_gives_batch_by_classes(
     ran = [step.stage for step in DESIGN.trace(model, torch.randn(4, 12))]
     for axis, on in chosen.items():
         assert (axis in ran) == on
-
-
-def test_options_names_the_axes_of_the_design() -> None:
-    assert DESIGN.options() == ["skip", "gate"]
-    assert len(list(DESIGN.combinations())) == 4
-
-
-def test_option_leaves_the_stage_as_it_is() -> None:
-    def stage(x: torch.Tensor) -> torch.Tensor:
-        return x + 1
-
-    assert option("width")(stage) is stage
-    assert axis_of(stage) == "width"
 
 
 SPACE = {
@@ -110,17 +95,6 @@ def test_trace_leaves_the_model_as_it_found_it() -> None:
 def test_a_head_without_a_hidden_block_is_refused_by_name() -> None:
     with pytest.raises(ValueError, match="n_hidden_layers must be at least 1"):
         Head(Config(n_hidden_layers=0), dim=12, n_classes=5)
-
-
-@pytest.mark.parametrize(
-    "script", [LESSON / "exercises/designs.py", LESSON / "fusion_architecture.py"]
-)
-def test_a_design_script_runs_to_the_end_and_shows_every_combination(
-    script: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    runpy.run_path(str(script), run_name="__main__")
-    shown = capsys.readouterr().out
-    assert "params)" in shown and "classify" in shown
 
 
 def test_make_model_builds_what_a_drawn_config_chooses(

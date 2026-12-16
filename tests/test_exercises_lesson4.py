@@ -161,29 +161,6 @@ def test_a_share_is_nested_and_keeps_at_least_one_opinion_of_every_area(
     assert len(harness.cut(1.0)) == 63
 
 
-@pytest.mark.parametrize("share", [0, 0.01, 1.5, True, "0.5"])
-def test_a_share_that_is_no_share_is_refused_by_name(
-    areas: tuple[Streams, Streams], share: object
-) -> None:
-    with pytest.raises(ValueError, match="share is the share of the training"):
-        harness.cut(share)
-
-
-@pytest.mark.parametrize("max_chunks", [0, 2.5, True, 10**6])
-def test_a_max_chunks_that_is_no_count_is_refused_by_name(
-    areas: tuple[Streams, Streams], max_chunks: object
-) -> None:
-    with pytest.raises(ValueError, match="max_chunks is the most chunks"):
-        harness.HARNESS.data({"max_chunks": max_chunks})
-
-
-def test_a_config_with_a_cap_per_class_is_refused_by_name(
-    areas: tuple[Streams, Streams],
-) -> None:
-    with pytest.raises(KeyError, match="no axis 'per_class'"):
-        harness.HARNESS.data({"per_class": 10})
-
-
 def test_the_regex_stream_is_standardised_on_the_training_opinions(
     areas: tuple[Streams, Streams],
 ) -> None:

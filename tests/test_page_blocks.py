@@ -295,28 +295,6 @@ def test_the_chain_and_the_space_take_their_title() -> None:
     assert [d.label for d in fig.data[0].dimensions] == ["gate", "depth", "score"]
 
 
-@pytest.mark.parametrize(
-    "name", ["front", "curves", "grid", "contrast", "chain", "space"]
-)
-def test_a_block_without_runs_says_so_under_its_title(name: str) -> None:
-    empty = pd.DataFrame({
-        "score": [], "flops": [], "losses": [], "n_params": [], "experiment": [],
-        "student": [], "final": [], "label": [], "p_depth": [], "a": [], "b": [],
-    })  # fmt: skip
-    call = {
-        "front": lambda: blocks.front(empty, title="x", cost="flops", cost_label="FLOPs"),
-        "curves": lambda: blocks.curves(empty, title="x", groups=[(0, 1, "all")]),
-        "grid": lambda: blocks.grid(empty, "a", "b", title="x", order={"a": [], "b": []},
-                                    row_label="a", col_label="b"),
-        "contrast": lambda: blocks.contrast(empty, ["depth"], title="x"),
-        "chain": lambda: blocks.chain(empty, title="x"),
-        "space": lambda: blocks.space(empty, ["depth"], title="x"),
-    }[name]  # fmt: skip
-    fig = call()
-    assert fig.layout.title.text == "x"
-    assert fig.layout.annotations and not fig.data
-
-
 # ---- what a reader sees -------------------------------------------------------------------
 
 

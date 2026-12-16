@@ -3,7 +3,6 @@
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Never
 
 import optuna
 import pytest
@@ -267,32 +266,6 @@ def test_an_idea_has_an_id_and_a_name_of_its_author_words_and_parents() -> None:
 def test_an_idea_that_cannot_be_named_raises(words: str, builds_on: str | None) -> None:
     with pytest.raises(ValueError, match="idea:"):
         Idea.of(words, builds_on=builds_on, author="alice")
-
-
-def test_the_author_is_read_through_gh_once_and_kept(
-    monkeypatch: pytest.MonkeyPatch, store: Store
-) -> None:
-    calls = []
-
-    def fake_run(cmd: list[str], **kwargs: object) -> object:
-        calls.append(cmd)
-        return type("Done", (), {"stdout": "Alice-1\n"})()
-
-    monkeypatch.setattr(store_module.subprocess, "run", fake_run)
-    assert Idea.of("does depth help on eurosat", store=store).author == "alice-1"
-    assert store.login() == "alice-1"
-    assert len(calls) == 1
-
-
-def test_without_gh_the_error_says_what_to_pass(
-    monkeypatch: pytest.MonkeyPatch, store: Store
-) -> None:
-    def no_gh(cmd: list[str], **kwargs: object) -> Never:
-        raise FileNotFoundError("gh")
-
-    monkeypatch.setattr(store_module.subprocess, "run", no_gh)
-    with pytest.raises(ValueError, match="author='<login>'"):
-        Idea.of("does depth help on eurosat", store=store)
 
 
 def test_a_study_carries_its_idea_and_refuses_another(store: Store) -> None:

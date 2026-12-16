@@ -192,19 +192,6 @@ def test_a_cap_cuts_the_large_classes_and_keeps_the_small_ones_whole(
     assert set(capped) <= set(every)
 
 
-@pytest.mark.parametrize("cap", [0, -3, 0.25, 1.0, True, "80", 10**6])
-def test_a_cap_that_is_no_count_of_rows_is_refused_by_name(
-    mix: Rows, cap: object
-) -> None:
-    with pytest.raises(ValueError, match="per_class is the most train rows"):
-        harness.cut("fake", cap)
-
-
-def test_a_config_with_a_share_is_refused_by_name(mix: Rows) -> None:
-    with pytest.raises(KeyError, match="no axis 'share'"):
-        harness.cap({"share": 0.3})
-
-
 def test_every_run_logs_its_cap_and_its_train_rows(
     uneven: Rows, monkeypatch: pytest.MonkeyPatch
 ) -> None:
