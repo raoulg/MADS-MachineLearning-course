@@ -38,7 +38,7 @@ import shutil
 import tarfile
 import time
 from pathlib import Path
-from typing import Any, Self
+from typing import Self, cast
 
 import numpy as np
 import pyarrow as pa
@@ -51,6 +51,7 @@ from PIL import Image
 from pydantic import model_validator
 from torch import Tensor
 from transformers import AutoModel
+from transformers.models.dinov2 import Dinov2Model
 from vectormesh import VectorCache
 from vectormesh.data.vectorizers import ChunkedVectorizer
 
@@ -136,8 +137,8 @@ def pixels(x: UInt8[np.ndarray, "b 224 224 3"]) -> Float[Tensor, "b 3 224 224"]:
     return ((b - MEAN) / STD).to(DEVICE)
 
 
-def load_encoder(encoder: str) -> Any:
-    model = AutoModel.from_pretrained(encoder).eval().to(DEVICE)
+def load_encoder(encoder: str) -> Dinov2Model:
+    model = cast(Dinov2Model, AutoModel.from_pretrained(encoder).eval().to(DEVICE))
     blocks = len(model.encoder.layer)
     if blocks != BLOCKS:
         raise SystemExit(f"{encoder} has {blocks} blocks, expected {BLOCKS}")
@@ -263,7 +264,7 @@ def build(encoder: str) -> None:
         print(f"card: {card}")
 
 
-def tail(model: Any, h: Tensor, left: int) -> Tensor:
+def tail(model: Dinov2Model, h: Tensor, left: int) -> Tensor:
     """The last `left` blocks and the final layer norm, on the tokens `h`."""
     for block in model.encoder.layer[BLOCKS - left :]:
         out = block(h)

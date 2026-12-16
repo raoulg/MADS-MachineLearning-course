@@ -17,9 +17,29 @@ import base64
 import html
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 import numpy as np
+from numpy.typing import NDArray
+
+Array = NDArray[np.float64]
+Coordinate = float | Array
+
+
+class Ecg(TypedDict):
+    signal: list[float]
+    peaks: list[int]
+    symbols: list[str]
+    start_seconds: float
+    target_sample: int
+    normal_crop: list[float]
+    s_crop: list[float]
+
+
+class Evidence(TypedDict):
+    diagnostics: dict[str, dict[str, list[float]]]
+    ecg: Ecg
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "pages/img/lesson2"
@@ -29,11 +49,26 @@ P, V, I, M, R, BG = "#1d5a73", "#c43a14", "#111111", "#5a544d", "#cfc7bb", "#f4f
 font = base64.b64encode((ROOT / "pages/fonts/Outfit-400.woff2").read_bytes()).decode()
 
 
-def text(x, y, s, size=28, c=I, anchor="start"):
+def text(
+    x: Coordinate,
+    y: Coordinate,
+    s: object,
+    size: int = 28,
+    c: str = I,
+    anchor: str = "start",
+) -> str:
     return f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" fill="{c}" text-anchor="{anchor}">{html.escape(str(s))}</text>'
 
 
-def line(x, y, xx, yy, c=R, w=2, dash=""):
+def line(
+    x: Coordinate,
+    y: Coordinate,
+    xx: Coordinate,
+    yy: Coordinate,
+    c: str = R,
+    w: float = 2,
+    dash: str = "",
+) -> str:
     return (
         f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{xx:.1f}" y2="{yy:.1f}" stroke="{c}" stroke-width="{w}"'
         + (f' stroke-dasharray="{dash}"' if dash else "")
@@ -41,7 +76,7 @@ def line(x, y, xx, yy, c=R, w=2, dash=""):
     )
 
 
-def path(x, y, c=P, w=3, dash=""):
+def path(x: Array, y: Array, c: str = P, w: float = 3, dash: str = "") -> str:
     points = " ".join(f"{a:.2f},{b:.2f}" for a, b in zip(x, y, strict=True))
     return (
         f'<polyline points="{points}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linejoin="round"'
@@ -50,11 +85,18 @@ def path(x, y, c=P, w=3, dash=""):
     )
 
 
-def rect(x, y, w, h, fill="none", stroke=R):
+def rect(
+    x: Coordinate,
+    y: Coordinate,
+    w: Coordinate,
+    h: Coordinate,
+    fill: str = "none",
+    stroke: str = R,
+) -> str:
     return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}" stroke="{stroke}"/>'
 
 
-def save(name, body, label):
+def save(name: str, body: str, label: str) -> None:
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1720 600" role="img" aria-label="{html.escape(label)}"><style>@font-face{{font-family:Outfit;src:url(data:font/woff2;base64,{font})}}text{{font-family:Outfit,Arial,sans-serif}}</style><rect width="1720" height="600" fill="{BG}"/>{body}</svg>'
     (DEST / f"{name}.svg").write_text(svg, encoding="utf-8")
 
@@ -62,13 +104,13 @@ def save(name, body, label):
 SUP = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
-def power(e):
+def power(e: int) -> str:
     return {0: "1", -1: "0.1", -2: "0.01", -3: "0.001"}.get(
         e, "10" + str(e).translate(SUP)
     )
 
 
-def diagnostics(data, key, name, ylabel):
+def diagnostics(data: Evidence, key: str, name: str, ylabel: str) -> None:
     lo, hi = (-10, 0) if key == "spread" else (-9, 0)
     x = lambda a: 260 + np.asarray(a) / 16 * 1150
     y = lambda a: 470 - (np.log10(np.maximum(a, 1e-12)) - lo) / (hi - lo) * 360
@@ -124,14 +166,16 @@ def diagnostics(data, key, name, ylabel):
 ZOOM = (4.55, 6.95)
 
 
-def beat_times(a):
+def beat_times(a: Ecg) -> tuple[Array, int]:
     peaks = np.array(a["peaks"])
     times = peaks / 360 - a["start_seconds"]
     j = int(np.flatnonzero(peaks == a["target_sample"])[0])
     return times, j
 
 
-def bracket(x0, x1, yy, label, c, size=30):
+def bracket(
+    x0: Coordinate, x1: Coordinate, yy: Coordinate, label: str, c: str, size: int = 30
+) -> str:
     return (
         line(x0, yy, x1, yy, c, 3)
         + line(x0, yy - 10, x0, yy + 10, c, 3)
@@ -140,7 +184,7 @@ def bracket(x0, x1, yy, label, c, size=30):
     )
 
 
-def rhythm(d):
+def rhythm(d: Evidence) -> None:
     a = d["ecg"]
     x = lambda t: 80 + np.asarray(t) * 156
     signal = np.array(a["signal"])
@@ -163,7 +207,7 @@ def rhythm(d):
     )
 
 
-def zoom(d):
+def zoom(d: Evidence) -> None:
     a = d["ecg"]
     lo, hi = ZOOM
     x = lambda t: 110 + (np.asarray(t) - lo) / (hi - lo) * 1500
@@ -198,7 +242,7 @@ def zoom(d):
     )
 
 
-def crop(data):
+def crop(data: Evidence) -> None:
     a = data["ecg"]
     times, j = beat_times(a)
     s_t = times[j]
@@ -242,7 +286,7 @@ def crop(data):
     )
 
 
-def question(data):
+def question(data: Evidence) -> None:
     a = data["ecg"]
     times, j = beat_times(a)
     s_t, prev = times[j], times[j - 1]
@@ -259,7 +303,9 @@ def question(data):
     for k in range(len(times)):
         s += line(x(times[k]), 215, x(times[k]), 590, V if k == j else R, 1, "4 6")
 
-    def bar(yy, start, stop, c, dash=""):
+    def bar(
+        yy: Coordinate, start: Coordinate, stop: Coordinate, c: str, dash: str = ""
+    ) -> str:
         d = f' stroke-dasharray="{dash}"' if dash else ""
         return f'<rect x="{x(start):.1f}" y="{yy - 17}" width="{x(stop) - x(start):.1f}" height="34" fill="{c}" fill-opacity="{0 if dash else 0.18}" stroke="{c}" stroke-width="2"{d}/>'
 
@@ -296,8 +342,8 @@ def question(data):
     )
 
 
-def main():
-    d = json.loads(DATA.read_text(encoding="utf-8"))
+def main() -> None:
+    d: Evidence = json.loads(DATA.read_text(encoding="utf-8"))
     diagnostics(d, "spread", "depth-spread", "spread across the 256 beats, log scale")
     diagnostics(
         d,
@@ -312,7 +358,7 @@ def main():
     print("6 figures drawn from", DATA.relative_to(ROOT))
 
 
-def measure_evidence():
+def measure_evidence() -> None:
     import ast
     import json
     import os
@@ -375,7 +421,7 @@ def measure_evidence():
         )
         inside[name] = {"spread": spread, "size": size, "gradient": gradient}
 
-    def serialise(result):
+    def serialise(result: hb.Spread) -> dict[str, object]:
         return {
             "mean": float(result.mean),
             "std": float(result.std),
@@ -406,7 +452,7 @@ def measure_evidence():
     gate = {}
     for name, gated in [("no gate", False), ("gate", True)]:
 
-        def make(gated=gated):
+        def make(gated: bool = gated) -> nn.Module:
             m = ThreeBlocks(gated)
             if gated:
                 models.append(m)

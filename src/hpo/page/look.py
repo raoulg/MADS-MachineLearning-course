@@ -79,7 +79,7 @@ def plain(text: object) -> str:
     return html.escape(str(text), quote=False)
 
 
-def style(fig: go.Figure, height: int, title: str = "", **layout) -> go.Figure:
+def style(fig: go.Figure, height: int, title: str = "", **layout: object) -> go.Figure:
     """The frame of every block: no background, the course's fonts, light grid lines,
     and `title` above the picture."""
     layout = {

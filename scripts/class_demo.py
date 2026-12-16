@@ -86,7 +86,9 @@ def n_params(cfg: dict) -> int:
     return 384 * h + h + (n - 1) * (h * h + h) + h * 47 + 47
 
 
-def distribution(low, high, log=False, integer=False) -> dict:
+def distribution(
+    low: float, high: float, log: bool = False, integer: bool = False
+) -> dict:
     return {
         "name": "IntDistribution" if integer else "FloatDistribution",
         "attributes": {
@@ -239,9 +241,22 @@ def demo_submissions(lesson: int = 1, seed: int = 7) -> list[Submission]:
     clock = [datetime(2026, 11, 20, 18, tzinfo=UTC).timestamp() * 1000]
     finals: dict[str, str] = {}
 
-    def add(student, experiment, name, role, value, *, params, attrs, study_attrs,
-            distributions=None, status="COMPLETE", intermediate=None, score=None,
-            artifacts=None):  # fmt: skip
+    def add(
+        student: str,
+        experiment: str,
+        name: str,
+        role: str,
+        value: float | None,
+        *,
+        params: dict,
+        attrs: dict,
+        study_attrs: dict,
+        distributions: dict | None = None,
+        status: str = "COMPLETE",
+        intermediate: list[dict[str, float]] | None = None,
+        score: float | None = None,
+        artifacts: dict[str, str] | None = None,
+    ) -> str:
         clock[0] += 60_000
         run_id = uuid.UUID(
             int=int(rng.integers(0, 2**62)) << 64 | int(rng.integers(0, 2**62))
@@ -286,8 +301,16 @@ def demo_submissions(lesson: int = 1, seed: int = 7) -> list[Submission]:
         return float(scores.mean()), float(scores.std())
 
     def trial(
-        student, experiment, i, cfg, acc, searched, sattrs, pruned=False, when=None
-    ):
+        student: str,
+        experiment: str,
+        i: int,
+        cfg: dict,
+        acc: float,
+        searched: list[str],
+        sattrs: dict,
+        pruned: bool = False,
+        when: dict[str, str] | None = None,
+    ) -> None:
         """One trial of a search: its curve to the end, or to where the pruner stopped
         it, its params on the axes the study searches and its config."""
         values = curve(acc, cfg["lr"], rng, PRUNED_AFTER if pruned else EPOCHS)
@@ -303,7 +326,16 @@ def demo_submissions(lesson: int = 1, seed: int = 7) -> list[Submission]:
     linear = {"n_hidden_layers": 0, "hidden_dim": 0, "activation": "relu", "norm": "none",
               "skip": False, "dropout": 0.0, "sigma": 0.0, "lr": 1e-3}  # fmt: skip
 
-    def study(student, name, searched, edge, idea, expects, machine, builds_on=None):
+    def study(
+        student: str,
+        name: str,
+        searched: list[str],
+        edge: float,
+        idea: dict[str, str],
+        expects: str,
+        machine: float,
+        builds_on: str | None = None,
+    ) -> str:
         """A student's study: the baseline, a search over `searched` that pays `edge`,
         and its winner rerun, as `hpo.exercise.study.Exercise` logs them."""
         experiment = f"lesson{lesson}-study-{name}"

@@ -83,6 +83,7 @@ from itertools import pairwise
 
 import matplotlib.pyplot as plt
 import torch
+from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 UNIT_COLORS = ["#c8724f", "#5fb8b0", "#3b4a59", "#8a6fb3", "#b39b2f", "#4f7fc8"]
@@ -230,14 +231,14 @@ def plot_activation_fits(
 
 
 def plot_stacking(
-    vectors: list,
+    vectors: Sequence[torch.Tensor | np.ndarray],
     labels: list[str],
     kind: str = "batch",
     source: str | None = None,
     max_dims: int = 48,
     title: str | None = None,
     wrap_width: int = 48,
-):
+) -> Figure:
     """Draw `torch.stack`: separate 1D vectors on the left, the 2D result on the right.
 
     The same drawing serves both meanings of a `(N, D)` tensor, and the left-hand side
@@ -366,8 +367,12 @@ def plot_stacking(
 
 
 def plot_optimizer_paths(
-    loss_fn, paths: dict, ax=None, title: str = "", lim: float = 4.5
-):
+    loss_fn: Callable[[torch.Tensor], torch.Tensor],
+    paths: dict[str, torch.Tensor],
+    ax: Axes | None = None,
+    title: str = "",
+    lim: float = 4.5,
+) -> Axes:
     """Contour plot of a 2-parameter loss, with one optimizer trajectory per entry.
 
     Args:
@@ -415,7 +420,17 @@ def plot_optimizer_paths(
 UNIT_AXIS = "#e07a10"  # the colour of an axis of length 1, in every panel
 
 
-def _stack(ax, planes, dx, dy, w, h, cmap=None, vmin=None, vmax=None):
+def _stack(
+    ax: Axes,
+    planes: Sequence[np.ndarray],
+    dx: float,
+    dy: float,
+    w: float,
+    h: float,
+    cmap: str | None = None,
+    vmin: float | None = None,
+    vmax: float | None = None,
+) -> None:
     """Draw 2D planes as a stack of cards, the first one in front, the rest up and to the right."""
     from matplotlib.patches import Rectangle
 
@@ -439,7 +454,14 @@ def _stack(ax, planes, dx, dy, w, h, cmap=None, vmin=None, vmax=None):
         )
 
 
-def _bracket(ax, start, end, text, color, side=(0.12, -0.12)):
+def _bracket(
+    ax: Axes,
+    start: tuple[float, float],
+    end: tuple[float, float],
+    text: str,
+    color: str,
+    side: tuple[float, float] = (0.12, -0.12),
+) -> None:
     """A line from `start` to `end` with end ticks, labelled `text` beside its middle."""
     import numpy as np
 
@@ -455,7 +477,8 @@ def _bracket(ax, start, end, text, color, side=(0.12, -0.12)):
         )
     mid = np.array([(x0 + x1) / 2, (y0 + y1) / 2]) + 1.6 * np.array(side)
     ax.text(
-        *mid,
+        mid[0],
+        mid[1],
         text,
         color=color,
         fontsize=11,
@@ -466,7 +489,9 @@ def _bracket(ax, start, end, text, color, side=(0.12, -0.12)):
     )
 
 
-def _panel(ax, title, xlim, ylim):
+def _panel(
+    ax: Axes, title: str, xlim: tuple[float, float], ylim: tuple[float, float]
+) -> None:
     ax.set_xlim(*xlim)
     ax.set_ylim(*ylim)
     ax.set_aspect("equal")
@@ -474,7 +499,13 @@ def _panel(ax, title, xlim, ylim):
     ax.set_title(title, fontsize=11, loc="left")
 
 
-def plot_unit_axis(gray, rgb, chunked, batch, max_dims: int = 12):
+def plot_unit_axis(
+    gray: torch.Tensor | np.ndarray,
+    rgb: torch.Tensor | np.ndarray,
+    chunked: torch.Tensor | np.ndarray,
+    batch: torch.Tensor | np.ndarray,
+    max_dims: int = 12,
+) -> Figure:
     """Draw an axis of length 1 as a stack of one card.
 
     A stack axis is drawn as cards behind each other, with a bracket along the depth
@@ -603,7 +634,7 @@ def result_bars(
     title: str = "",
     xlabel: str = "test accuracy",
     highlight: str | None = None,
-    ax=None,
+    ax: Axes | None = None,
     fmt: str = "{:.3f}",
     zoom: bool = False,
 ) -> Figure:

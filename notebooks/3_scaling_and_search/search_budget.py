@@ -21,7 +21,8 @@ import numpy as np
 import optuna
 import torch
 import torch.nn.functional as F
-from torch import nn
+from jaxtyping import Float, Int
+from torch import Tensor, nn
 from vectormesh import VectorCache
 
 HERE = Path(__file__).parent
@@ -31,8 +32,15 @@ CLASSES = 101
 WIDTHS = [0, 64, 128, 256, 512, 1024]
 BATCHES = [64, 128, 256, 512]
 
+Data = tuple[
+    Float[Tensor, "train dim"],
+    Int[Tensor, " train"],
+    Float[Tensor, "valid dim"],
+    Int[Tensor, " valid"],
+]
 
-def load() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+
+def load() -> Data:
     """Standardised training and validation vectors with their labels."""
     data = VectorCache.from_hub("pttrn-io/food101-dinov2-large", split="train")
     data = data.dataset.with_format("numpy")
@@ -77,7 +85,7 @@ def suggest(trial: optuna.Trial) -> dict:
     }
 
 
-def train(data, p: dict, epochs: int) -> tuple[list[float], int]:
+def train(data: Data, p: dict, epochs: int) -> tuple[list[float], int]:
     """Validation accuracy after every epoch, and the head's parameter count."""
     Xtr, ytr, Xva, yva = data
     torch.manual_seed(0)
@@ -104,7 +112,7 @@ def train(data, p: dict, epochs: int) -> tuple[list[float], int]:
 
 
 def search(
-    data, sampler: optuna.samplers.BaseSampler, trials: int, epochs: int
+    data: Data, sampler: optuna.samplers.BaseSampler, trials: int, epochs: int
 ) -> list[dict]:
     """One study; the objective is the validation accuracy after the last epoch."""
     rows: list[dict] = []

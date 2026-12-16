@@ -30,15 +30,21 @@ import json
 import logging
 import sys
 from pathlib import Path
+from typing import Literal
 
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+import numpy.typing as npt
+import pandas as pd
 import torch
 from matplotlib import font_manager
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 from matplotlib.patches import FancyBboxPatch, Rectangle
+from matplotlib.text import Text
 from scipy.stats import norm
 from torch import nn
 
@@ -102,21 +108,37 @@ def fonts() -> None:
     )
 
 
-def canvas(w: int, h: int, **kwargs):
+def canvas(w: int, h: int, facecolor: str | None = None) -> Figure:
     """A figure of w by h slide pixels."""
-    return plt.figure(figsize=(w * PX, h * PX), **kwargs)
+    return plt.figure(figsize=(w * PX, h * PX), facecolor=facecolor)
 
 
-def save(fig, name: str) -> None:
+def save(fig: Figure, name: str) -> None:
     fig.savefig(HERE / name, dpi=200)
     plt.close(fig)
     print("wrote", name)
 
 
-def mono(ax, x, y, s, **kwargs):
-    kwargs.setdefault("fontsize", 22 * PT)
-    kwargs.setdefault("color", MUTED)
-    return ax.text(x, y, s, family=["JetBrains Mono", "DejaVu Sans Mono"], **kwargs)
+def mono(
+    ax: Axes,
+    x: float,
+    y: float,
+    s: str,
+    fontsize: float = 22 * PT,
+    color: str = MUTED,
+    ha: Literal["left", "center", "right"] = "left",
+    va: Literal["baseline", "bottom", "center", "center_baseline", "top"] = "baseline",
+) -> Text:
+    return ax.text(
+        x,
+        y,
+        s,
+        family=["JetBrains Mono", "DejaVu Sans Mono"],
+        fontsize=fontsize,
+        color=color,
+        ha=ha,
+        va=va,
+    )
 
 
 # ---------------------------------------------------------------------------------
@@ -163,16 +185,16 @@ def train_forecasts() -> None:
     logger.remove()
     demand = load_demand()
     mean, std = train_scale(demand)
-    x_train, y_train = windows(demand, "train")
-    x_val, y_val = windows(demand, "val")
-    x_cal, y_cal = windows(demand, "cal")
-    x_test, y_test = windows(demand, "test")
+    x_train, y_train = windows(demand, "train", stride=DAY // 2)
+    x_val, y_val = windows(demand, "val", stride=DAY)
+    x_cal, y_cal = windows(demand, "cal", stride=DAY)
+    x_test, y_test = windows(demand, "test", stride=DAY)
     stored = json.loads(
         (LESSON / "results" / "search_crps.json").read_text(encoding="utf-8")
     )
     hidden, epochs, patience = 16, 80, 5
 
-    def mw(z) -> list[float]:
+    def mw(z: torch.Tensor | npt.NDArray[np.float64]) -> list[float]:
         return [round(float(v), 1) for v in (z * std + mean).flatten()]
 
     found = {}
@@ -319,8 +341,8 @@ class Electricity:
     def __init__(self) -> None:
         self.demand = load_demand()
         self.mean, self.std = train_scale(self.demand)
-        self.x_train, self.y_train = windows(self.demand, "train")
-        self.x_val, self.y_val = windows(self.demand, "val")
+        self.x_train, self.y_train = windows(self.demand, "train", stride=DAY // 2)
+        self.x_val, self.y_val = windows(self.demand, "val", stride=DAY)
         self.hours = np.arange(HORIZON_STEPS) / 2
         # 6.2.1: the capacity, and the three validation days near it
         peaks = self.mw(self.y_val).max(1)
@@ -331,10 +353,10 @@ class Electricity:
         if self.data["gaussian"]["days"] != self.days:
             raise SystemExit("data.json belongs to other days; rebuild it with --train")
 
-    def mw(self, z) -> np.ndarray:
+    def mw(self, z: torch.Tensor | npt.NDArray[np.float64]) -> np.ndarray:
         return np.asarray(z) * self.std + self.mean
 
-    def date(self, i: int):
+    def date(self, i: int) -> pd.Timestamp:
         start = self.demand.parts["val"].start
         return self.demand.timestamps[start + i * DAY + 4 * DAY]
 
@@ -690,7 +712,7 @@ def crps_pair() -> None:
     # 6.2.5's example: middle 0.3, truth 0; a narrow (σ 0.2) and a wide (σ 1.0) bell
     centre, truth = 0.3, 0.0
 
-    def crps(s):
+    def crps(s: float) -> float:
         w = (truth - centre) / s
         return s * (w * (2 * norm.cdf(w) - 1) + 2 * norm.pdf(w) - 1 / np.sqrt(np.pi))
 
@@ -1008,7 +1030,7 @@ def conformal_part() -> None:
     torch.manual_seed(0)
     head, _, best_epoch = train_head(Xtr, ytr, Xva, yva, epochs=20)
 
-    def probabilities(Z):
+    def probabilities(Z: torch.Tensor) -> npt.NDArray[np.float32]:
         with torch.no_grad():
             return torch.softmax(head(Z), dim=-1).numpy()
 
@@ -1020,7 +1042,7 @@ def conformal_part() -> None:
         [valid_correct[y_valid == k].mean() for k in range(n_classes)]
     )
 
-    def cut(scores, alpha):
+    def cut(scores: npt.NDArray[np.float64], alpha: float) -> float:
         n = len(scores)
         level = min(1.0, np.ceil((n + 1) * (1 - alpha)) / n)
         return float(np.quantile(scores, level, method="higher"))

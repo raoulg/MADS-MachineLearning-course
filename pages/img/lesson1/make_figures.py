@@ -37,15 +37,22 @@ import csv
 import glob
 import json
 import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
+from matplotlib.axes import Axes
 from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.figure import Figure
 from matplotlib.patches import FancyArrowPatch, Rectangle
 from matplotlib.ticker import NullFormatter
 from torch import nn
+
+if TYPE_CHECKING:
+    from vectormesh import VectorCache
 
 OUT = Path(__file__).resolve().parent
 ROOT = OUT.parents[2]  # the course repository
@@ -106,7 +113,7 @@ plt.rcParams.update(
 )
 
 
-def save(fig, name, facecolor=BG):
+def save(fig: Figure, name: str, facecolor: str = BG) -> None:
     fig.savefig(
         OUT / f"{name}.png",
         dpi=200,
@@ -118,13 +125,13 @@ def save(fig, name, facecolor=BG):
     print(f"wrote {name}.png")
 
 
-def cache(name: str, split: str):
+def cache(name: str, split: str) -> "VectorCache":
     from vectormesh import VectorCache
 
     return VectorCache.from_hub(f"pttrn-io/{name}", split=split)
 
 
-def xy(c):
+def xy(c: "VectorCache") -> tuple[torch.Tensor, torch.Tensor]:
     return c["embed"][:], c["label"][:]
 
 
@@ -146,7 +153,15 @@ def channel_rgb(img: np.ndarray, k: int) -> np.ndarray:
     return out
 
 
-def cards(ax, images, dx, dy, w, h, edge=GREY_FAINT):
+def cards(
+    ax: Axes,
+    images: Sequence[np.ndarray],
+    dx: float,
+    dy: float,
+    w: float,
+    h: float,
+    edge: str = GREY_FAINT,
+) -> None:
     """Draw images as a stack of cards, the first one in front."""
     n = len(images)
     for i in reversed(range(n)):
@@ -162,7 +177,7 @@ def cards(ax, images, dx, dy, w, h, edge=GREY_FAINT):
         )
 
 
-def fig_cover():
+def fig_cover() -> None:
     img = cat_image()
     planes = [img] + [channel_rgb(img, k) for k in range(3)]
     fig, ax = plt.subplots(figsize=(7.5, 6.2), facecolor=INK_BG)
@@ -176,7 +191,7 @@ def fig_cover():
     save(fig, "cover_cat", facecolor=INK_BG)
 
 
-def fig_cat_channels():
+def fig_cat_channels() -> None:
     img = cat_image()
     H, W, _ = img.shape
     fig = plt.figure(figsize=(16, 5.2))
@@ -202,7 +217,7 @@ def fig_cat_channels():
     print(f"cat: pixel at row 150, column 225 = {img[150, 225].tolist()}")
 
 
-def eurosat_tiles():
+def eurosat_tiles() -> list[tuple[str, np.ndarray]]:
     from datasets import load_dataset
 
     want = [
@@ -226,14 +241,14 @@ def eurosat_tiles():
     return [(n.split(" or ")[0].replace(" buildings", ""), found[n]) for n in want]
 
 
-def fig_samples():
+def fig_samples() -> None:
     """Two photos of each dataset of the comparison table, as one strip per dataset."""
     from datasets import load_dataset
     from PIL import Image
 
     side, gap = 300, 16
 
-    def first_two(repo: str, want: list[str] | None):
+    def first_two(repo: str, want: list[str] | None) -> list[tuple[str, Image.Image]]:
         ds = load_dataset(repo, split="test", streaming=True)
         assert ds.features is not None
         names = ds.features["label"].names
@@ -269,7 +284,7 @@ def fig_samples():
         print(f"wrote {stem}.png: {[n for n, _ in pair]}")
 
 
-def fig_batch_images():
+def fig_batch_images() -> None:
     tiles = eurosat_tiles()
     fig = plt.figure(figsize=(16, 4.6))
     for i, (name, im) in enumerate(tiles):
@@ -321,7 +336,7 @@ ONE_DOCUMENT = [
 ]
 
 
-def fig_sentences():
+def fig_sentences() -> None:
     from sentence_transformers import SentenceTransformer
 
     model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
@@ -402,7 +417,17 @@ def fig_sentences():
 # ---------------------------------------------------------------- the ladder
 
 
-def grid(ax, x, y, rows, cols, colors, cell=0.32, alpha=1.0, z=1):
+def grid(
+    ax: Axes,
+    x: float,
+    y: float,
+    rows: int,
+    cols: int,
+    colors: Sequence[str],
+    cell: float = 0.32,
+    alpha: float = 1.0,
+    z: float = 1,
+) -> None:
     for r in range(rows):
         for c in range(cols):
             ax.add_patch(
@@ -419,7 +444,15 @@ def grid(ax, x, y, rows, cols, colors, cell=0.32, alpha=1.0, z=1):
             )
 
 
-def arrow(ax, a, b, text, color=GREY_DIM, offset=(0, 0.25), ha="center"):
+def arrow(
+    ax: Axes,
+    a: tuple[float, float],
+    b: tuple[float, float],
+    text: str,
+    color: str = GREY_DIM,
+    offset: tuple[float, float] = (0, 0.25),
+    ha: Literal["left", "center", "right"] = "center",
+) -> None:
     ax.add_patch(
         FancyArrowPatch(a, b, arrowstyle="-|>", mutation_scale=22, lw=2, color=color)
     )
@@ -427,7 +460,7 @@ def arrow(ax, a, b, text, color=GREY_DIM, offset=(0, 0.25), ha="center"):
     ax.text(mx, my, text, ha=ha, va="center", fontsize=15, color=color)
 
 
-def fig_ladder():
+def fig_ladder() -> None:
     fig, ax = plt.subplots(figsize=(16, 9.4))
     cols = 8
     chunk_shades = ["#1d5a73", "#2f6f88", "#4a86a0", "#6a9db3"]
@@ -522,7 +555,14 @@ def fig_ladder():
     save(fig, "ladder")
 
 
-def depth(ax, start, n, step, text, color):
+def depth(
+    ax: Axes,
+    start: tuple[float, float],
+    n: int,
+    step: tuple[float, float],
+    text: str,
+    color: str,
+) -> None:
     """A bracket along a stack's depth axis: n card slots from `start`, labelled `text`."""
     (x0, y0), (dx, dy) = start, step
     x1, y1 = x0 + n * dx, y0 + n * dy
@@ -544,7 +584,7 @@ def depth(ax, start, n, step, text, color):
     )
 
 
-def fig_unit_axis():
+def fig_unit_axis() -> None:
     img = cat_image()
     gray = img.astype(float).mean(axis=-1)
     H, W = gray.shape
@@ -645,7 +685,7 @@ def fig_unit_axis():
 # ---------------------------------------------------------------- the cache
 
 
-def fig_flowers_pca():
+def fig_flowers_pca() -> None:
     te = cache("oxford-flowers-dinov2-small", "test")
     tr = cache("oxford-flowers-dinov2-small", "train")
     Xte, yte = xy(te)
@@ -676,7 +716,7 @@ def fig_flowers_pca():
     )
 
 
-def fig_ml_types():
+def fig_ml_types() -> None:
     """The same flower vectors twice: with their labels, and without."""
     te = cache("oxford-flowers-dinov2-small", "test")
     Xte, yte = xy(te)
@@ -726,7 +766,7 @@ def head_seconds_eurosat(epochs: int = 10) -> tuple[float, float]:
     return secs, float(acc)
 
 
-def fig_economics():
+def fig_economics() -> None:
     head, acc = head_seconds_eurosat()
     rows = 8000
     rate = 81.0  # img/s, dinov2-small on an Apple-silicon CPU: planning/evidence.md section 4
@@ -752,7 +792,7 @@ def fig_economics():
     save(fig, "economics")
 
 
-def fig_encoders():
+def fig_encoders() -> None:
     # full published caches, two-line head: planning/evidence.md section 2
     table = {
         "dinov2-small": {"eurosat": 0.9502, "dtd": 0.8033, "flowers": 0.9932},
@@ -810,7 +850,7 @@ def fig_encoders():
 # ---------------------------------------------------------------- nonlinearity
 
 
-def fig_collapse():
+def fig_collapse() -> None:
     torch.manual_seed(0)
     width = 12
     layers = [nn.Linear(width, width, bias=False) for _ in range(5)]
@@ -845,13 +885,13 @@ def fig_collapse():
     save(fig, "collapse")
 
 
-def fig_sine():
+def fig_sine() -> None:
     xs = torch.linspace(-3, 3, 200).unsqueeze(1)
     true = torch.sin(3 * xs)
     torch.manual_seed(1)
     ys = true + 0.15 * torch.randn_like(true)
 
-    def fit(model, steps=2000):
+    def fit(model: nn.Sequential, steps: int = 2000) -> tuple[nn.Sequential, float]:
         opt = torch.optim.Adam(model.parameters(), lr=1e-2)
         for _ in range(steps):
             opt.zero_grad()
@@ -896,7 +936,7 @@ def fig_sine():
     save(fig, "sine_fit")
 
 
-def fig_activations():
+def fig_activations() -> None:
     z = torch.linspace(-4, 4, 400, requires_grad=True)
     acts = {
         "ReLU": torch.relu,
@@ -927,7 +967,7 @@ def fig_activations():
 # ---------------------------------------------------------------- training
 
 
-def fig_batching():
+def fig_batching() -> None:
     tr = cache("eurosat-dinov2-small", "train")
     names = tr.features["label"].names
     rows = [tr[i] for i in range(4)]
@@ -977,7 +1017,7 @@ def fig_batching():
     save(fig, "batching")
 
 
-def fig_loss_metric():
+def fig_loss_metric() -> None:
     p = np.linspace(0.01, 0.99, 400)
     ce = -np.log(p)
     acc = (p > 0.5).astype(float)
@@ -1001,25 +1041,31 @@ def fig_loss_metric():
     save(fig, "loss_metric")
 
 
-def fig_optimizer():
+def fig_optimizer() -> None:
     a, b = 1.0, 12.0  # a long, narrow valley with two weights
 
-    def loss(w):
+    def loss(w: np.ndarray) -> np.ndarray:
         return 0.5 * (a * w[0] ** 2 + b * w[1] ** 2)
 
-    def grad(w):
+    def grad(w: np.ndarray) -> np.ndarray:
         return np.array([a * w[0], b * w[1]])
 
     start = np.array([-4.5, 1.6])
 
-    def sgd(lr, steps=40):
+    def sgd(lr: float, steps: int = 40) -> np.ndarray:
         w, path = start.copy(), [start.copy()]
         for _ in range(steps):
             w = w - lr * grad(w)
             path.append(w.copy())
         return np.array(path)
 
-    def adam(lr=0.15, steps=40, b1=0.9, b2=0.999, eps=1e-8):
+    def adam(
+        lr: float = 0.15,
+        steps: int = 40,
+        b1: float = 0.9,
+        b2: float = 0.999,
+        eps: float = 1e-8,
+    ) -> np.ndarray:
         w, m, v, path = start.copy(), np.zeros(2), np.zeros(2), [start.copy()]
         for t in range(1, steps + 1):
             g = grad(w)
@@ -1052,7 +1098,7 @@ def fig_optimizer():
     save(fig, "optimizer")
 
 
-def fig_training_curve():
+def fig_training_curve() -> None:
     Xtr, ytr = xy(cache("eurosat-dinov2-small", "train"))
     Xte, yte = xy(cache("eurosat-dinov2-small", "test"))
     torch.manual_seed(42)
@@ -1162,7 +1208,7 @@ DTD_KNN = 0.770
 DTD_LINEAR = (0.789, 0.003)  # nn.Linear(384, 47), notebook 04's baseline
 
 
-def fig_search():
+def fig_search() -> None:
     path = export_trials()
     with path.open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -1220,7 +1266,7 @@ def fig_search():
     save(fig, "search_axes")
 
 
-def fig_fusion():
+def fig_fusion() -> None:
     # DTD, dinov2-small (+ resnet-18 for fusion), 5 seeds, 15 epochs: planning/evidence.md section 3
     rows = [
         ("1-NN\nno training", DTD_KNN, None, GREY_DIM),
@@ -1253,7 +1299,7 @@ def fig_fusion():
 # ---------------------------------------------------------------- context
 
 
-def fig_doublings():
+def fig_doublings() -> None:
     """How many doublings are left before each candidate limit bends the curve.
 
     The colours are the pond's: petrol is logistic growth that stops at the limit, the dashed
@@ -1323,7 +1369,7 @@ FLOWER_NAMES = {  # Oxford 102 category numbers (the cache's label names) to spe
 }
 
 
-def flower_photo(label_name: str, side: int = 200):
+def flower_photo(label_name: str, side: int = 200) -> np.ndarray:
     from datasets import load_dataset
     from PIL import Image
 
@@ -1338,7 +1384,7 @@ def flower_photo(label_name: str, side: int = 200):
     return np.asarray(im.resize((side, side), Image.Resampling.BICUBIC))
 
 
-def fig_flowers_pca_thumbs():
+def fig_flowers_pca_thumbs() -> None:
     """The eight species on two PCA axes, with one photo of each next to its group."""
     from matplotlib.offsetbox import AnnotationBbox, OffsetImage
 
@@ -1411,7 +1457,7 @@ def fig_flowers_pca_thumbs():
     save(fig, "flowers_pca")
 
 
-def fig_encoders_thumbs():
+def fig_encoders_thumbs() -> None:
     """The encoder comparison with one sample image of each dataset under its column."""
     from matplotlib.offsetbox import AnnotationBbox, OffsetImage
     from PIL import Image
@@ -1499,7 +1545,7 @@ def fig_encoders_thumbs():
 # ---------------------------------------------------------------- tensors
 
 
-def fig_audio_image():
+def fig_audio_image() -> None:
     """A sound as a spectrogram (F, T), and the same numbers as a one-channel image (1, F, T)."""
     sr = 8000
     t = np.arange(int(1.2 * sr)) / sr
@@ -1541,13 +1587,15 @@ def fig_audio_image():
 SINE_X = torch.linspace(-3, 3, 200).unsqueeze(1)
 
 
-def sine_data():
+def sine_data() -> tuple[torch.Tensor, torch.Tensor]:
     true = torch.sin(3 * SINE_X)
     torch.manual_seed(1)
     return true, true + 0.15 * torch.randn_like(true)
 
 
-def fit_sine(model, steps=2000, lr=1e-2):
+def fit_sine(
+    model: nn.Sequential, steps: int = 2000, lr: float = 1e-2
+) -> tuple[nn.Sequential, float]:
     _, ys = sine_data()
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     for _ in range(steps):
@@ -1558,7 +1606,7 @@ def fit_sine(model, steps=2000, lr=1e-2):
     return model, float(loss.detach())
 
 
-def fig_line():
+def fig_line() -> None:
     x = np.linspace(-1, 4, 50)
     w, b = 0.8, 1.0
     fig, ax = plt.subplots(figsize=(8.4, 6))
@@ -1593,7 +1641,7 @@ def fig_line():
     save(fig, "line")
 
 
-def fig_compose():
+def fig_compose() -> None:
     x = np.linspace(-2, 3, 50)
     f1 = 2 * x + 1
     f2 = -0.5 * f1 + 3
@@ -1609,7 +1657,7 @@ def fig_compose():
     save(fig, "compose")
 
 
-def fig_sine_two():
+def fig_sine_two() -> None:
     """The sine test of notebook 02 §2.4: the linear stack draws one line, GELU draws the curve."""
     true, ys = sine_data()
     torch.manual_seed(0)
@@ -1622,7 +1670,7 @@ def fig_sine_two():
             nn.Linear(1, 64), nn.GELU(), nn.Linear(64, 64), nn.GELU(), nn.Linear(64, 1)
         )
     )
-    l1, l2, l3 = lin
+    l1, l2, l3 = (cast(nn.Linear, layer) for layer in lin)
     with torch.no_grad():
         w = (l3.weight @ l2.weight @ l1.weight).item()
         b = (l3.weight @ (l2.weight @ l1.bias + l2.bias) + l3.bias).item()
@@ -1651,12 +1699,12 @@ def fig_sine_two():
     save(fig, "sine_fit")
 
 
-def fig_relu_units():
+def fig_relu_units() -> None:
     """Notebook 02 §2.5: 5, 10 and 20 ReLU units, each a hinge; their sum follows the sine."""
     true, _ = sine_data()
     xs = SINE_X
 
-    def relu_through(kx, ky):
+    def relu_through(kx: torch.Tensor, ky: torch.Tensor) -> nn.Sequential:
         slopes = (ky[1:] - ky[:-1]) / (kx[1:] - kx[:-1])
         n = len(slopes)
         hinges, mix = nn.Linear(1, n), nn.Linear(n, 1)
@@ -1674,7 +1722,7 @@ def fig_relu_units():
         k = torch.linspace(-3, 3, n + 1)
         net = relu_through(k, torch.sin(3 * k))
         with torch.no_grad():
-            parts = torch.relu(net[0](xs)) * net[2].weight
+            parts = torch.relu(net[0](xs)) * cast(nn.Linear, net[2]).weight
             total = net(xs)
         for u in range(n):
             axes[0, j].plot(
@@ -1697,7 +1745,7 @@ def fig_relu_units():
     save(fig, "relu_units")
 
 
-def fig_activations_grid():
+def fig_activations_grid() -> None:
     """Notebook 02 §2.6 per activation: the function and its slope, and the sine fit with it."""
     _, ys = sine_data()
     acts = {
@@ -1757,11 +1805,11 @@ LOSS_Y = np.array([2.1, 2.9, 4.2, 4.8, 6.1, 6.8])
 GUESSES = [((0.3, 4.0), GREY_DIM, "guess 1"), ((0.9, 1.4), SECOND, "guess 2")]
 
 
-def mse(w, b):
+def mse(w: float, b: float) -> float:
     return np.mean((w * LOSS_X + b - LOSS_Y) ** 2)
 
 
-def fig_loss_guess():
+def fig_loss_guess() -> None:
     fig, axes = plt.subplots(1, 2, figsize=(15, 5.6), sharey=True)
     for ax, ((w, b), c, name) in zip(axes, GUESSES):
         pred = w * LOSS_X + b
@@ -1791,7 +1839,7 @@ def fig_loss_guess():
     save(fig, "loss_guess")
 
 
-def fig_loss_landscape():
+def fig_loss_landscape() -> None:
     gw, gb = np.meshgrid(np.linspace(-0.4, 2.0, 300), np.linspace(-1.5, 5.5, 300))
     Z = np.mean((gw[..., None] * LOSS_X + gb[..., None] - LOSS_Y) ** 2, axis=-1)
     A = np.stack([LOSS_X, np.ones_like(LOSS_X)], 1)
@@ -1830,13 +1878,15 @@ def fig_loss_landscape():
     save(fig, "loss_landscape")
 
 
-def fig_optimizer_valley():
+def fig_optimizer_valley() -> None:
     """Notebook 03 §3.3, left panel: one valley, three optimizers, 40 steps each."""
 
-    def valley(w):
+    def valley(w: torch.Tensor) -> torch.Tensor:
         return 0.1 * w[0] ** 2 + 2 * w[1] ** 2
 
-    def descend(make, steps=40):
+    def descend(
+        make: Callable[[list[torch.Tensor]], torch.optim.Optimizer], steps: int = 40
+    ) -> np.ndarray:
         w = torch.tensor([-4.0, 2.0], requires_grad=True)
         opt = make([w])
         path = [w.detach().clone()]
@@ -1895,7 +1945,7 @@ class ResBlock(nn.Module):
         super().__init__()
         self.f = nn.Sequential(nn.LayerNorm(h), nn.Linear(h, h), act(), nn.Linear(h, h))
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         return x + self.f(x)
 
 
@@ -1914,7 +1964,17 @@ def dtd_head(n: int, h: int, act: str, res: bool = False) -> nn.Module:
     return nn.Sequential(*layers, nn.Linear(w, 47))
 
 
-def dtd_curves(configs, epochs=100):
+Config = tuple[int, int, str, float] | tuple[int, int, str, float, str]
+
+
+class Curve(TypedDict):
+    train: list[float]
+    valid: list[float]
+    acc: list[float]
+    sec: float
+
+
+def dtd_curves(configs: Sequence[Config], epochs: int = 100) -> dict[str, Curve]:
     """Train small heads on the DTD dinov2-small cache and keep every epoch's losses."""
     import time as _t
 
@@ -1926,7 +1986,7 @@ def dtd_curves(configs, epochs=100):
         model = dtd_head(n, h, act, bool(res))
         opt = torch.optim.Adam(model.parameters(), lr=lr)
         lf = nn.CrossEntropyLoss()
-        rec = {"train": [], "valid": [], "acc": [], "sec": 0.0}
+        rec = Curve(train=[], valid=[], acc=[], sec=0.0)
         t0 = _t.time()
         for _ in range(epochs):
             model.train()
@@ -1963,7 +2023,7 @@ CURVE_CONFIGS = [
 ]
 
 
-def load_curves():
+def load_curves() -> dict[str, Curve]:
     if not CURVES.exists():
         CURVES.write_text(json.dumps(dtd_curves(CURVE_CONFIGS)), encoding="utf-8")
     return json.loads(CURVES.read_text(encoding="utf-8"))
@@ -1978,7 +2038,7 @@ def describe(key: str) -> str:
     return f"{body}, lr {float(lr):.0e}"
 
 
-def fig_curve_kinds():
+def fig_curve_kinds() -> None:
     """Three learning curves that end differently: still learning, finished, overfitting."""
     res = load_curves()
     picks = [
@@ -2019,7 +2079,7 @@ def fig_curve_kinds():
     save(fig, "curve_kinds")
 
 
-def fig_search_curves():
+def fig_search_curves() -> None:
     """Eight heads of the kind the handed-out search draws, 15 epochs each: the curves of E3."""
     res = load_curves()
     keys = sorted(res, key=lambda k: -res[k]["acc"][14])
@@ -2043,7 +2103,7 @@ def fig_search_curves():
     save(fig, "search_curves")
 
 
-def fig_longer():
+def fig_longer() -> None:
     """The same heads trained for 100 epochs: the ranking at epoch 15 is not the ranking at 100."""
     res = load_curves()
     shown = {
@@ -2085,14 +2145,14 @@ def fig_longer():
     save(fig, "longer")
 
 
-def fig_noise():
+def fig_noise() -> None:
     """Why noise on the input helps: the same head on a few points, without and with jitter."""
     torch.manual_seed(3)
     n = 14
     X = torch.randn(2 * n, 2) * 0.9
     y = (X[:, 0] + 0.4 * torch.randn(2 * n) > 0).long()
 
-    def train(sigma):
+    def train(sigma: float) -> nn.Sequential:
         torch.manual_seed(0)
         m = nn.Sequential(
             nn.Linear(2, 128),

@@ -12,7 +12,6 @@ import statistics
 import time
 from collections.abc import Callable, Iterator
 from itertools import pairwise
-from typing import Any
 
 import jaxtyping
 import torch
@@ -365,7 +364,7 @@ def _attrs(block: nn.Module) -> dict[str, Attr]:
     return attrs
 
 
-def _join_kind(func: Callable[..., Any]) -> str:
+def _join_kind(func: Callable[..., object]) -> str:
     """`add` for `torch.add`, `Tensor.__add__`, `__radd__` and `__iadd__`."""
     name = getattr(func, "__name__", str(func)).strip("_")
     for prefix in ("r", "i"):
@@ -432,9 +431,9 @@ class _Tracer(TorchFunctionMode):
 
     def entering(
         self, name: str
-    ) -> Callable[[nn.Module, tuple[Any, ...], dict[str, Any]], None]:
+    ) -> Callable[[nn.Module, tuple[object, ...], dict[str, object]], None]:
         def hook(
-            block: nn.Module, args: tuple[Any, ...], kwargs: dict[str, Any]
+            block: nn.Module, args: tuple[object, ...], kwargs: dict[str, object]
         ) -> None:
             if self.depth == 0:
                 self.current = self.node(
@@ -450,8 +449,12 @@ class _Tracer(TorchFunctionMode):
         return hook
 
     def leaving(
-        self, block: nn.Module, args: tuple[Any, ...], kwargs: dict[str, Any], out: Any
-    ) -> Any:
+        self,
+        block: nn.Module,
+        args: tuple[object, ...],
+        kwargs: dict[str, object],
+        out: object,
+    ) -> object:
         """Marks what the block gives as its node's output. A block that gives back
         the tensor it took (`Identity`, `Dropout` in eval mode) gives a view of it
         instead, so the tensor it took keeps its own node for any other reader."""
@@ -473,11 +476,11 @@ class _Tracer(TorchFunctionMode):
 
     def __torch_function__(
         self,
-        func: Callable[..., Any],
+        func: Callable[..., object],
         types: object,
-        args: tuple[Any, ...] = (),
-        kwargs: dict[str, Any] | None = None,
-    ) -> Any:
+        args: tuple[object, ...] = (),
+        kwargs: dict[str, object] | None = None,
+    ) -> object:
         kwargs = kwargs or {}
         out = func(*args, **kwargs)
         if self.depth:

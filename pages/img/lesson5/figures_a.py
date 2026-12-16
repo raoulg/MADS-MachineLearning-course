@@ -44,7 +44,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
-from datasets import load_dataset
+from datasets import Dataset, DatasetDict, load_dataset
 from PIL import Image
 from torch import Tensor, nn
 from torchvision.transforms import v2
@@ -130,7 +130,7 @@ def train(
     return history
 
 
-def reconstructions(ds) -> None:
+def reconstructions(ds: DatasetDict) -> None:
     to_tensor = v2.Compose(
         [
             v2.ToImage(),
@@ -139,7 +139,7 @@ def reconstructions(ds) -> None:
         ]
     )
 
-    def pack(split, n, seed=0):
+    def pack(split: Dataset, n: int, seed: int = 0) -> Tensor:
         d = split.shuffle(seed=seed)
         X = torch.stack([to_tensor(d[i]["image"].convert("RGB")) for i in range(n)])
         return X
@@ -230,7 +230,7 @@ def mnist_reconstructions(_ds) -> None:
 # --- tiles for the other slides ----------------------------------------------------------
 
 
-def views(ds) -> None:
+def views(ds: DatasetDict) -> None:
     """A tile with a road in it, so that a crop, a flip and a rotation can be seen."""
     tile = ds["test"].shuffle(seed=0)[39]
     names = ds["test"].features["label"].names
@@ -247,14 +247,14 @@ def views(ds) -> None:
     save_tile(v2_, "a_view_2.png")
 
 
-def pretext_tile(ds) -> None:
+def pretext_tile(ds: DatasetDict) -> None:
     tile = ds["test"].shuffle(seed=0)[
         7
     ]  # a River tile: the hidden square holds the bend
     save_tile(tile["image"].convert("RGB"), "a_pretext_tile.png", px=256)
 
 
-def phi_tiles(ds) -> None:
+def phi_tiles(ds: DatasetDict) -> None:
     """A Pasture and a SeaLake tile: far apart in colour, close in brightness."""
     d = ds["test"].shuffle(seed=0)
     names = ds["test"].features["label"].names

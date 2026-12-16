@@ -10,6 +10,7 @@ with the best validation accuracy are kept, and the test split is scored once, w
 import logging
 import sys
 import time
+from collections.abc import Callable
 
 import datasets
 import huggingface_hub.utils
@@ -17,8 +18,9 @@ import jaxtyping
 import numpy as np
 import torch
 import torch.nn.functional as F
+from jaxtyping import Float, Int
 from loguru import logger
-from torch import nn
+from torch import Tensor, nn
 
 # Quiet output: no download bars, no cache-loaded lines, no note about macOS redirects.
 logging.getLogger("torch.distributed.elastic.multiprocessing.redirects").setLevel(
@@ -44,7 +46,9 @@ DOMAINS = [
 BATCH, LR, WEIGHT_DECAY, SMOOTHING = 128, 1e-3, 0.05, 0.1
 
 
-def load_mix(split: str) -> tuple[torch.Tensor, torch.Tensor, np.ndarray]:
+def load_mix(
+    split: str,
+) -> tuple[Float[Tensor, "rows dim"], Int[Tensor, " rows"], np.ndarray]:
     """The CLS vector, the label and the domain of every row of one split of the mix.
 
     The labels run over the 321 classes of the whole mix, so no two domains share a class
@@ -61,7 +65,9 @@ def load_mix(split: str) -> tuple[torch.Tensor, torch.Tensor, np.ndarray]:
     )
 
 
-def split_valid(y: torch.Tensor, seed: int, share: float = 0.1):
+def split_valid(
+    y: Int[Tensor, " rows"], seed: int, share: float = 0.1
+) -> tuple[np.ndarray, np.ndarray]:
     """Indices of train and validation rows: `share` of every class goes to validation."""
     g = np.random.default_rng(seed)
     train, valid = [], []
@@ -74,7 +80,13 @@ def split_valid(y: torch.Tensor, seed: int, share: float = 0.1):
     return np.array(train), np.array(valid)
 
 
-def train(make, train_rows, X_test: torch.Tensor, seed: int, epochs: int):
+def train(
+    make: Callable[[], nn.Module],
+    train_rows: tuple[Float[Tensor, "rows dim"], Int[Tensor, " rows"], np.ndarray],
+    X_test: Float[Tensor, "test dim"],
+    seed: int,
+    epochs: int,
+) -> tuple[nn.Module, Float[Tensor, "test dim"], Int[Tensor, " test"], list[float]]:
     """Train make() on the train rows of `load_mix` and predict the test vectors once.
 
     Returns the trained model (in eval mode, on standardised inputs), the standardised test
@@ -90,7 +102,8 @@ def train(make, train_rows, X_test: torch.Tensor, seed: int, epochs: int):
     torch.manual_seed(seed)
     model = make()
     opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
-    valid_curve, best, kept = [], -1.0, None
+    valid_curve: list[float] = []
+    best, kept = -1.0, {}
     for _ in range(epochs):
         model.train()
         perm = torch.randperm(len(X))

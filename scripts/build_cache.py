@@ -26,14 +26,14 @@ import sys
 import time
 from pathlib import Path
 
-from datasets import load_dataset
+from datasets import Dataset, load_dataset
 from vectormesh import ImageVectorizer, VectorCache
 from vectormesh.data import DatasetSchema
 
 ARTEFACTS = Path(__file__).resolve().parents[1] / "artefacts"
 
 
-def prepare(source: str, split: str, n: int | None, seed: int):
+def prepare(source: str, split: str, n: int | None, seed: int) -> Dataset:
     """Load one split, attach source_idx, then shuffle+select."""
     ds = load_dataset(source)
     if split not in ds:

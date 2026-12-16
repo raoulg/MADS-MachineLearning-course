@@ -16,6 +16,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+from run_submission import Submission
+
 FAKE_GH = f"""#!{sys.executable}
 import json, os, re, sys
 args = sys.argv[1:]
@@ -145,7 +148,7 @@ class World:
                   "--name-only", "main")  # fmt: skip
         return sorted(p for p in out.split() if p.startswith("lesson"))
 
-    def teacher_push(self, sub) -> None:
+    def teacher_push(self, sub: Submission) -> None:
         """The teacher writes a file straight into the class repository's main."""
         work = self.tmp / "teacher"
         shutil.rmtree(work, ignore_errors=True)
@@ -190,7 +193,9 @@ def gitconfig(tmp: Path, user: bool = True) -> str:
     return text
 
 
-def make_world(tmp_path: Path, monkeypatch, upstream: str = "class/runs") -> World:
+def make_world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, upstream: str = "class/runs"
+) -> World:
     """The world in `tmp_path`, with git and `gh` pointed at it through `monkeypatch`;
     `upstream` names the class repository."""
     config = tmp_path / "gitconfig"

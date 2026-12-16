@@ -227,14 +227,27 @@ def spread(
     valid: Split,
     epochs: int,
     repeats: int,
-    **kwargs,
+    lr: float = 1e-3,
+    loss_fn: nn.Module | None = None,
+    batch_size: int = 128,
 ) -> Spread:
     """`repeats` runs of the model `make` builds; run `i` draws its weights and its
     batches with seed `i`."""
     runs = []
     for i in range(repeats):
         torch.manual_seed(i)
-        runs.append(_train(make(), train, valid, epochs, seed=i, **kwargs))
+        runs.append(
+            _train(
+                make(),
+                train,
+                valid,
+                epochs,
+                lr=lr,
+                loss_fn=loss_fn,
+                batch_size=batch_size,
+                seed=i,
+            )
+        )
     return Spread(runs)
 
 
@@ -253,7 +266,7 @@ def line(name: str, result: Spread, versus: Spread | None = None) -> str:
     return text
 
 
-def curves(results: dict[str, Spread], title: str, floor: float | None = None):
+def curves(results: dict[str, Spread], title: str, floor: float | None = None) -> None:
     """Train loss and validation macro recall per epoch: the mean over the runs, with
     the range of the runs shaded. `floor` draws a dashed line on the recall panel."""
     import matplotlib.pyplot as plt

@@ -29,7 +29,7 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import NamedTuple, Self
+from typing import NamedTuple, Self, cast
 
 import numpy as np
 import pyarrow as pa
@@ -44,6 +44,7 @@ from mix_cards import write_card
 from PIL import Image
 from pydantic import model_validator
 from torch import Tensor
+from transformers.modeling_outputs import BaseModelOutputWithPooling
 from vectormesh import VectorCache
 from vectormesh.data.vectorizers import ChunkedVectorizer, PatchImageVectorizer
 
@@ -133,8 +134,10 @@ class ClsMeanVectorizer(PatchImageVectorizer):
     col_name: str = "embed"
 
     @jaxtyped(typechecker=beartype)
-    def _vectors(self, outputs) -> Float[Tensor, "batch 2 dim"]:
-        hidden = outputs.last_hidden_state
+    def _vectors(
+        self, outputs: BaseModelOutputWithPooling
+    ) -> Float[Tensor, "batch 2 dim"]:
+        hidden = cast(Tensor, outputs.last_hidden_state)
         patches = hidden[:, self._prefix(hidden.shape[1]) :, :]
         return torch.stack([hidden[:, 0], patches.mean(1)], dim=1)
 

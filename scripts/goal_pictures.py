@@ -17,6 +17,7 @@ import argparse
 import html
 import itertools
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1084,7 +1085,7 @@ def l4_weights(y: float, ws: list[float]) -> str:
     return out
 
 
-def l4_mask(x: float, y: float, kept) -> str:
+def l4_mask(x: float, y: float, kept: Callable[[int, int], bool]) -> str:
     """A 5 x 5 matrix of attention weights: row i looks at column j where kept(i, j)."""
     out = ""
     for r in range(5):

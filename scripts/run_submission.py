@@ -49,9 +49,10 @@ import json
 import math
 import re
 import sys
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeGuard
 
 from pydantic import (
     BaseModel,
@@ -187,7 +188,7 @@ def idea_words(text: str) -> str:
     return " ".join(text.lower().split())
 
 
-def idea_parents(value: Any) -> list[str]:
+def idea_parents(value: object) -> list[str]:
     """The names in the study attr `idea_parents`, comma-separated; [] when empty."""
     return [] if not isinstance(value, str) or not value else value.split(",")
 
@@ -254,7 +255,7 @@ def check_idea(attrs: dict[str, Any]) -> None:
         raise ValueError("study attr 'idea_parents' names this idea itself")
 
 
-def check_metrics(key: str, metrics: Any, spread: bool = False) -> None:
+def check_metrics(key: str, metrics: object, spread: bool = False) -> None:
     """The user attr `metrics` (or, with `spread`, `metrics_std`): the scalar metrics as
     numbers, the metrics per class as a mapping of class name to number; a metric is
     between 0 and 1, a spread at least 0."""
@@ -265,7 +266,7 @@ def check_metrics(key: str, metrics: Any, spread: bool = False) -> None:
     if unknown:
         raise ValueError(f"attr {key!r}: unknown metrics {unknown}; known are {known}")
 
-    def number(name: str, value: Any) -> None:
+    def number(name: str, value: object) -> None:
         if not is_number(value) or value < 0 or (not spread and value > 1):
             bound = "at least 0" if spread else "between 0 and 1"
             raise ValueError(f"attr {key!r}: {name} is a number {bound}")
@@ -288,7 +289,7 @@ def check_metrics(key: str, metrics: Any, spread: bool = False) -> None:
             number(f"{name}/{cls}", value)
 
 
-def check_measures(key: str, measures: Any, spread: bool = False) -> None:
+def check_measures(key: str, measures: object, spread: bool = False) -> None:
     """The user attr `measures`: per measure, named by `MEASURE_NAME` and none of the
     metrics of the confusion, a finite number (with `spread`, at least 0)."""
     if not isinstance(measures, dict):
@@ -309,7 +310,7 @@ def check_measures(key: str, measures: Any, spread: bool = False) -> None:
             raise ValueError(f"attr {key!r}: {name} is {bound}")
 
 
-def check_confusion(confusion: Any) -> None:
+def check_confusion(confusion: object) -> None:
     """The user attr `confusion`: the names of the classes, and per true class the count
     of test rows predicted as each class, over every repeat of the run."""
     if not isinstance(confusion, dict) or set(confusion) != {"classes", "counts"}:
@@ -345,7 +346,7 @@ def lookup(metrics: dict[str, Any], name: str) -> float | None:
     return float(found) if isinstance(found, int | float) and is_number(found) else None
 
 
-def is_number(value: Any, integer: bool = False) -> bool:
+def is_number(value: object, integer: bool = False) -> TypeGuard[int | float]:
     """A finite number that sqlite and a plot can hold; with `integer`, a whole one."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return False
@@ -354,7 +355,7 @@ def is_number(value: Any, integer: bool = False) -> bool:
     return is_finite(value)
 
 
-def is_finite(value: Any) -> bool:
+def is_finite(value: object) -> bool:
     """False for NaN, an infinity, and a number beyond what sqlite stores."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return True
@@ -375,7 +376,7 @@ def shown(path: str) -> str:
     return path if path.isprintable() else repr(path)
 
 
-def check_keys(kind: str, keys: Any) -> None:
+def check_keys(kind: str, keys: Iterable[str]) -> None:
     for key in keys:
         if not KEY.fullmatch(key):
             raise ValueError(
@@ -445,7 +446,7 @@ class Distribution(BaseModel):
             raise ValueError("a log range starts above 0 and has no step")
         return self
 
-    def holds(self, value: Any) -> bool:
+    def holds(self, value: object) -> bool:
         """Whether `value` is one this distribution can give, as Optuna decides it."""
         a = self.attributes
         if self.name == "CategoricalDistribution":

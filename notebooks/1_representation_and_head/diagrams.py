@@ -16,7 +16,6 @@ hyperparameter, filled with samples drawn from that axis's own distribution.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -30,7 +29,7 @@ from optuna.distributions import (
     FloatDistribution,
     IntDistribution,
 )
-from torch import nn
+from torch import Tensor, nn
 
 # fill colour per kind of block; the legend in `draw_architectures` explains them
 COLOURS = {
@@ -256,12 +255,12 @@ def draw_architectures(
     return fig
 
 
-def _shape(t: Any) -> str:
+def _shape(t: Tensor) -> str:
     dims = ["B", *map(str, t.shape[1:])]
     return f"({', '.join(dims)})"
 
 
-def trace(model: nn.Module, x: Any) -> list[Block]:
+def trace(model: nn.Module, x: Tensor) -> list[Block]:
     """The blocks `model` actually passes `x` through, in order, with their output shapes.
 
     Every leaf module (one without children) that runs becomes a block; a GELU straight
@@ -320,7 +319,7 @@ def trace(model: nn.Module, x: Any) -> list[Block]:
 # ---------------------------------------------------------------------------------------
 
 
-def _is_domain(value: Any) -> bool:
+def _is_domain(value: object) -> bool:
     """An axis that is searched: an Optuna distribution with more than one value."""
     return isinstance(value, BaseDistribution) and not value.single()
 
@@ -344,12 +343,13 @@ def _draw(dist: BaseDistribution, n: int, rng: np.random.Generator) -> np.ndarra
     raise TypeError(f"cannot draw from {dist!r}")
 
 
-def _value(axis: Any) -> Any:
+def _value(axis: object) -> object:
     """What a fixed axis is: its one value, or the entry itself when it is a constant."""
     if isinstance(axis, BaseDistribution) and axis.single():
-        return axis.to_external_repr(
-            axis.to_internal_repr(axis.low if hasattr(axis, "low") else axis.choices[0])
-        )
+        if isinstance(axis, CategoricalDistribution):
+            return axis.choices[0]
+        if isinstance(axis, FloatDistribution | IntDistribution):
+            return axis.low
     return axis
 
 
@@ -358,9 +358,8 @@ def sample_config(param_space: dict, seed: int = 0) -> dict:
     rng = np.random.default_rng(seed)
     out = {}
     for key, value in param_space.items():
-        out[key] = _draw(value, 1, rng)[0] if _is_domain(value) else _value(value)
-        if isinstance(out[key], np.generic):
-            out[key] = out[key].item()
+        drawn = _draw(value, 1, rng)[0] if _is_domain(value) else _value(value)
+        out[key] = drawn.item() if isinstance(drawn, np.generic) else drawn
     return out
 
 

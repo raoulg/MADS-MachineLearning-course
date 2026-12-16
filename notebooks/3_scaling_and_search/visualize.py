@@ -1,17 +1,16 @@
 from pathlib import Path
-from typing import Dict, Tuple, Optional
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import plotly.express as px
 import seaborn as sns
 from loguru import logger
+from plotly.graph_objects import Figure
 from tqdm import tqdm
 
-import plotly.express as px
 
-
-def plot_timers(timer: Dict[str, float]) -> None:
+def plot_timers(timer: dict[str, float]) -> None:
     x = list(timer.keys())
     y = list(timer.values())
     sns.barplot(x=x, y=y)
@@ -21,7 +20,7 @@ def plot_grid(
     img: np.ndarray,
     filepath: Path,
     k: int = 3,
-    figsize: Tuple = (10, 10),
+    figsize: tuple[int, int] = (10, 10),
     title: str = "",
 ) -> None:
     fig, axs = plt.subplots(k, k, figsize=figsize)
@@ -36,8 +35,11 @@ def plot_grid(
 
 # Function to plot images
 def plot_categories(
-    images, class_names, figsize: Tuple = (16, 15), filepath: Optional[Path] = None
-):
+    images: dict[int, np.ndarray],
+    class_names: list[str],
+    figsize: tuple[int, int] = (16, 15),
+    filepath: Path | None = None,
+) -> None:
     fig, axes = plt.subplots(1, 11, figsize=figsize)
     axes = axes.flatten()
 
@@ -63,6 +65,6 @@ def plot_categories(
         plt.show()
 
 
-def parallel_plot(df: pd.DataFrame, columns: list[str]):
+def parallel_plot(df: pd.DataFrame, columns: list[str]) -> Figure:
     p = df[columns].reset_index()
     return px.parallel_coordinates(p, color="accuracy")
