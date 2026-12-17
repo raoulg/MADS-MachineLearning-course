@@ -26,7 +26,8 @@ sign in with a Google account the first time you pick a Colab kernel.
    asked.
 3. Run the notebook. Leave `GITHUB_LOGIN` in the first code cell empty. Colab asks once
    to allow access to your Drive; the last line of that cell says where the runs go, and
-   the setup cell prints `cuda`.
+   the setup cell prints `cuda`. On a server without a GPU (a CPU server, or a TPU) the
+   first code cell stops with an error: remove that server and pick one with a GPU.
 
 When a server is removed (by you, or by Colab after it stood idle), VS Code shows a
 popup that asks you to re-open the notebooks that were connected to it. Do that before
@@ -53,6 +54,25 @@ The server does not see your laptop, so your code goes to it by upload.
 
 After a change on your laptop: upload the folder again and run the first code cell again.
 Edit the code on your laptop, not on the server: what is on the server is gone with it.
+
+## How long the free GPU lasts
+
+A free account gets an amount of compute that Google does not publish and does not
+guarantee: it differs per account and per day. VS Code shows what you have left:
+
+- In the status bar, bottom right, the Colab logo stands beside your usage per hour
+  (as `1.20/hr`). Hover over it: the tooltip says how long your server may still last at
+  that usage.
+- When less than half an hour is left, the extension warns you with a popup.
+
+Compare what the tooltip says with the `MINUTES` of your study before you start it. A
+server with a GPU uses compute for as long as it exists, also when no cell runs. So keep
+one server, and remove it when your study is done: `Colab: Remove Server` in the command
+palette.
+
+When the compute runs out in the middle of a study, little is lost. The runs are on your
+Drive, the trials that finished are kept, and the next run of `study.py`, on a new server
+another day, runs the ones left.
 
 ## From Colab back to your laptop
 

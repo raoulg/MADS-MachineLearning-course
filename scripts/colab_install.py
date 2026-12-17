@@ -76,6 +76,7 @@ def install_packages() -> None:
             capture_output=True,
             check=False,
             text=True,
+            encoding="utf-8",
         )
         # a package the server's system (apt) installed has no file list, so pip cannot
         # replace it: install the newer one over it, then try again
@@ -120,10 +121,26 @@ def store_on_drive(github_login: str) -> None:
         )
 
 
+def require_gpu() -> None:
+    """Stop when the server has no NVIDIA GPU: a CPU server, or one with a TPU, on which
+    torch trains on cpu. `nvidia-smi` answers without loading torch into the kernel."""
+    try:
+        found = subprocess.run(["nvidia-smi"], capture_output=True, check=False)
+    except FileNotFoundError:
+        found = None
+    if found is None or found.returncode != 0:
+        raise RuntimeError(
+            "this Colab server has no GPU, so the runs would train on cpu, as on your "
+            "laptop. Remove the server and pick one with a GPU: Select Kernel > Colab > "
+            "New Colab Server > GPU > T4. A TPU is no GPU: torch does not train on it."
+        )
+
+
 def install(lesson_folder: str, github_login: str = "") -> None:
     """Make the kernel ready for the notebook of `lesson_folder` (as
     "5_unsupervised"): after this call it imports `hpo` and `exercises`, works from the
-    lesson folder and writes its runs to Drive."""
+    lesson folder and writes its runs to Drive. A server without a GPU is refused."""
+    require_gpu()
     store_on_drive(github_login)
     fetch_course(lesson_folder)
     uploaded = place_uploaded_exercises(lesson_folder)
