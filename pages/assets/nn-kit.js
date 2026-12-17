@@ -8,10 +8,11 @@
    <nn-join op="+|×|‖" [out=".."] [label=".."]>[<nn-side out=".." [kind] [sub]>label</nn-side>]
    <nn-opt name="..">..parts..              a dashed frame: the search may leave it out
    <nn-loop times="3" [note=".."] [out=".."]>..parts..   a solid frame drawn once
-   <nn-experts n="8" [top="2"] [show="8"] [out=".."]>     a mixture of experts: every expert on a lane of its own
-     ..parts..                              what one expert runs, drawn on each lane; or
-     <nn-expert>..parts..</nn-expert>       one per expert, where the experts differ
-     <nn-side out="B × 8">router</nn-side>  what makes the weights, into the Σ that sums the experts
+   <nn-parallel [n="8"] [op="+|×|‖"] [top="2"] [show="8"] [out=".."] [label=".."]>
+                                            parts side by side on the same input, each on a lane
+     <nn-lane>..parts..</nn-lane>           one per lane, where the lanes differ; or
+     ..parts..                              written once, what each of the n lanes runs
+     <nn-side out="B × 8">router</nn-side>  a weight per lane, into a Σ that sums the lanes
    gained="+4.3" by="idea-name"             a measured number on a block, bar or side stream
 
    An arrow carries the shape after the part before it. A block or ‖ join without `out`
@@ -20,17 +21,21 @@
    chain drawn open at both ends, with bare arrows in and out. A block without a valid
    `kind`, and anything that is not a part, is drawn as an orange "?" part.
 
-   Experts run side by side on the same input, so they are lanes, never a loop. Up to
-   `show` of them (8 unless given) are all drawn; with more, the first two and the last
-   stand for the rest, with ⋯ and the number between them.
+   Parts that run side by side on the same input are lanes, never a loop: parallel
+   kernels, the heads of attention, the experts of a mixture. `op` says how the lanes
+   become one (+ unless given); with a router as side stream they meet in a Σ that weighs
+   them. Up to `show` lanes (8 unless given) are all drawn; with more, the first two and
+   the last stand for the rest, with ⋯ and the number between them.
 
    A chain wider than its column continues on a new row, marked ↵ and ↳. A frame wider
    than its column lays its parts out in rows of its own inside the frame. */
 (() => {
   'use strict';
 
-  const TAGS = ['in', 'block', 'bar', 'skip', 'join', 'opt', 'loop', 'side', 'experts', 'expert'];
-  const EXPERTS_SHOWN = 8;
+  const TAGS = ['in', 'block', 'bar', 'skip', 'join', 'opt', 'loop', 'side', 'parallel', 'lane'];
+  // Pages written with the first names of the parallel parts still draw.
+  const ALIASES = { experts: 'parallel', expert: 'lane' };
+  const LANES_SHOWN = 8;
   const KINDS = ['mix', 'state', 'plain'];
   const BREAK_RESERVE = 44;
   const CONTINUE_WIDTH = 64;
@@ -49,7 +54,7 @@
   /* ---- reading the written parts into plain objects ---- */
 
   function isPart(el) {
-    return TAGS.some((t) => el.localName === 'nn-' + t);
+    return [...TAGS, ...Object.keys(ALIASES)].some((t) => el.localName === 'nn-' + t);
   }
 
   // Parts, plus an "unknown" node for any other element or loose text.
@@ -70,7 +75,8 @@
   }
 
   function read(el) {
-    const tag = el.localName.replace(/^nn-/, '');
+    const bare = el.localName.replace(/^nn-/, '');
+    const tag = ALIASES[bare] || bare;
     const attr = (name) => (el.hasAttribute(name) ? el.getAttribute(name) : undefined);
     const rawKind = attr('kind');
     const node = {
@@ -81,7 +87,7 @@
       out: attr('out'),
       shape: attr('shape'),
       sub: attr('sub'),
-      op: attr('op') || '+',
+      op: attr('op') || (tag === 'parallel' ? undefined : '+'),
       label: attr('label'),
       name: attr('name'),
       times: attr('times'),
@@ -92,7 +98,7 @@
       gained: attr('gained'),
       by: attr('by'),
     };
-    if (['skip', 'opt', 'loop', 'join', 'experts', 'expert'].includes(tag)) {
+    if (['skip', 'opt', 'loop', 'join', 'parallel', 'lane'].includes(tag)) {
       node.kids = readKids(el, el.localName);
     } else {
       node.text = squash(el.textContent);
@@ -187,8 +193,8 @@
       case 'loop':
       case 'opt':
         return frame(node, state);
-      case 'experts':
-        return experts(node, state);
+      case 'parallel':
+        return parallel(node, state);
       default:
         return unit(`<span class="nn-b nokind">?<small class="nn-q">${esc(node.text)}</small></span>`);
     }
@@ -241,21 +247,26 @@
     return unit(frameHtml(f, opens + kids.map(total).join('') + arrow(undefined)), { frame: f });
   }
 
-  // What each expert runs: the parts written once stand for every expert, an <nn-expert> for one.
-  function expertChains(node) {
-    const own = node.kids.filter((k) => k.tag === 'expert');
+  // What each lane runs: the parts written once stand for every lane, an <nn-lane> for one.
+  function laneChains(node) {
+    const own = node.kids.filter((k) => k.tag === 'lane');
     if (own.length) return own.map((k) => k.kids);
     const shared = node.kids.filter((k) => k.tag !== 'side');
     const n = Number(node.n);
     return Array.from({ length: Number.isInteger(n) && n > 0 ? n : 1 }, () => shared);
   }
 
-  // A mixture of experts: the input reaches every lane, each lane runs one expert, and a
-  // Σ sums what they give, weighted by the router that comes in from the side.
-  function experts(node, state) {
-    const chains = expertChains(node);
+  const routerOf = (node) => node.kids.find((k) => k.tag === 'side');
+
+  // How the lanes become one: the op given, else a Σ when a router weighs them, else +.
+  const meetOf = (node) => node.op || (routerOf(node) ? 'Σ' : '+');
+
+  // Parts side by side: the input reaches every lane, each lane runs its parts, and the
+  // lanes meet in one join; a router coming in from the side weighs them.
+  function parallel(node, state) {
+    const chains = laneChains(node);
     const count = node.n || String(chains.length);
-    const show = Math.max(3, Number(node.show) || EXPERTS_SHOWN);
+    const show = Math.max(3, Number(node.show) || LANES_SHOWN);
     const input = state.cur;
     let last = { cur: input, bare: false };
     const lane = (kids, i) => {
@@ -266,16 +277,18 @@
     const drawn = chains.length <= show
       ? chains.map(lane)
       : [lane(chains[0], 0), lane(chains[1], 1),
-        `<span class="nn-lane more"><span class="nn-more">⋯</span><small>${esc(count)} × experts</small></span>`,
+        `<span class="nn-lane more"><span class="nn-more">⋯</span><small>${esc(count)} lanes</small></span>`,
         lane(chains[chains.length - 1], chains.length - 1)];
     const given = last.cur === null || last.cur === undefined || last.bare ? undefined : last.cur;
-    state.cur = node.out !== undefined ? node.out : last.cur;
+    const meet = meetOf(node);
+    state.cur = node.out !== undefined ? node.out : meet === '‖' ? null : last.cur;
     state.bare = false;
-    const router = node.kids.find((k) => k.tag === 'side')
-      || { text: 'router', kind: 'nokind', sub: `a weight per expert`, kids: [] };
-    const cap = node.label || (node.top ? `top ${node.top} of ${count}` : `${count} experts`);
-    const sum = `<span class="nn-b join">Σ<span class="nn-cap">${esc(cap)}</span>${side(router, drawn.length < 3 ? 'nn-side' : 'nn-side nn-router')}</span>`;
-    return unit(`<span class="nn-experts"><span class="nn-lanes">${drawn.join('')}</span>${arrow(given, { minw: 104 })}${sum}</span>`);
+    const router = routerOf(node);
+    const text = node.label || (node.top ? `top ${node.top} of ${count}` : '');
+    const cap = text ? `<span class="nn-cap">${esc(text)}</span>` : '';
+    const weights = router ? side(router, drawn.length < 3 ? 'nn-side' : 'nn-side nn-router') : '';
+    const join = `<span class="nn-b join">${esc(meet)}${cap}${weights}</span>`;
+    return unit(`<span class="nn-parallel"><span class="nn-lanes">${drawn.join('')}</span>${arrow(given, { minw: 104 })}${join}</span>`);
   }
 
   const gainText = (n) => (n.gained !== undefined ? `${n.gained}${n.by ? ' ' + n.by : ''}` : '');
@@ -303,10 +316,16 @@
       } else if (n.tag === 'skip') {
         head = 'skip';
         inner = ` (${describe(n.kids)})`;
-      } else if (n.tag === 'experts') {
-        const router = n.kids.find((k) => k.tag === 'side');
-        head = `mixture of ${n.n || expertChains(n).length} experts side by side${n.top ? ', the top ' + n.top + ' kept' : ''}`;
-        inner = ` (each: ${describe(expertChains(n)[0])})${router ? ', summed with the weights of ' + router.text : ''}`;
+      } else if (n.tag === 'parallel') {
+        const chains = laneChains(n);
+        const router = routerOf(n);
+        const own = n.kids.some((k) => k.tag === 'lane');
+        head = `${n.n || chains.length} lanes side by side${n.top ? ', the top ' + n.top + ' kept' : ''}`;
+        const lanes = own
+          ? chains.map((c, i) => `lane ${i + 1}: ${describe(c)}`).join('; ')
+          : `each: ${describe(chains[0])}`;
+        const meet = router ? `summed with the weights of ${router.text}` : `joined by ${meetOf(n)}`;
+        inner = ` (${lanes}), ${meet}`;
       } else {
         head = n.text;
       }
@@ -463,7 +482,7 @@
     return lines.map((l) => l.slice(indent)).join('\n');
   }
 
-  TAGS.forEach((t) => {
+  [...TAGS, ...Object.keys(ALIASES)].forEach((t) => {
     if (!customElements.get('nn-' + t)) customElements.define('nn-' + t, class extends HTMLElement {});
   });
   if (!customElements.get('nn-flow')) customElements.define('nn-flow', NnFlow);
