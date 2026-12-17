@@ -33,7 +33,7 @@ jobs:
   validate-push:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -70,7 +70,7 @@ jobs:
   validate-pr:
     if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     outputs:
@@ -111,7 +111,7 @@ jobs:
           # than the validator accepts is not laid out: the validator refuses it by count.
           entries=$(( $(tr -cd '\0' < ../status.z | wc -c) / 2 ))
           lay_out=true
-          [ "$entries" -le 1000 ] || lay_out=false
+          [ "$entries" -le 5000 ] || lay_out=false
 
           # base/ becomes main as it would be after the merge, so the validator also
           # sees the runs other students submitted. Only paths of the submission shape
