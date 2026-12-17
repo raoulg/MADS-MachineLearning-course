@@ -192,8 +192,8 @@ measures how well a model recognises the patient.
 ## How it was built
 
 `scripts/build_ecg_window_cache.py`, with `scripts/mitbih_beats.py`, in
-<https://github.com/raoulg/MADS-MachineLearning-course> (`make build-ecg-windows`, which
-downloads the records from PhysioNet). The build checks every cached window and its beat
+<https://github.com/raoulg/MADS-MachineLearning-course> (from the records on
+PhysioNet). The build checks every cached window and its beat
 lists against the record, and cuts the beats of `heartbeats-mitbih-raw` again from the
 cached windows to check they come out the same.
 

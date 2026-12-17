@@ -200,17 +200,17 @@ already dates it. Keep the timestamped folder locally as your own record.
 
 `scripts/publish_cache.py` does everything below — derives the repo id from the cache's own
 `metadata.json`, creates the repo, uploads both splits, and generates the dataset card in §5
-with the revisions filled in. There is a `Makefile` target per course cache:
+with the revisions filled in. A build script prints the command for the caches it built:
 
 ```bash
-make publish-flowers ARGS=--dry-run
+uv run python scripts/publish_cache.py --dataset oxford-flowers --source nkirschi/oxford-flowers \
+    --train artefacts/<flowers_train folder> --test artefacts/<flowers_test folder> --dry-run
 ```
 
-Drop `ARGS` to actually upload, or `make publish-all` for every cache. `make list-caches`
-shows which artefact folders the targets picked — they take the newest match, so you never
-paste a timestamp.
+Drop `--dry-run` to upload. A cache with a hand-written card takes `--card
+scripts/cards/<name>.md` in place of `--source`.
 
-The rest of this section is what those targets do, for when you are publishing something
+The rest of this section is what the script does, for when you are publishing something
 that is not a course cache.
 
 ### With the CLI

@@ -108,8 +108,7 @@ def main() -> None:
         f"  uv run python scripts/publish_cache.py --dataset {args.tag} "
         f"--source {args.source} \\\n"
         f"      --train artefacts/<newest {args.tag}_{args.train_split}_{slug}_*> \\\n"
-        f"      --test  artefacts/<newest {args.tag}_{args.test_split}_{slug}_*>\n"
-        "  (or: make publish-<name> ENCODER=" + slug + ")"
+        f"      --test  artefacts/<newest {args.tag}_{args.test_split}_{slug}_*>"
     )
 
 

@@ -3,13 +3,16 @@
     uv run --with wfdb python scripts/build_heartbeat_cache.py
 
 PTB Diagnostic, 2 classes, comes from two parquet files of raoulg/mads-exam-24, cloned
-into artefacts/sources/mads-exam-24 (`make build-heartbeats` clones it when it is
-missing): `heart_train.parq` and `heart_test.parq`, one beat per row and a `target`
+into artefacts/sources/mads-exam-24 once with
+`gh repo clone raoulg/mads-exam-24 artefacts/sources/mads-exam-24`: `heart_train.parq` and `heart_test.parq`, one beat per row and a `target`
 column.
 
 MIT-BIH Arrhythmia, 3 AAMI classes (N, S, V), is cut from the PhysioNet records in
-artefacts/sources/mitdb (`make build-heartbeats` downloads them when they are missing),
-split by patient: `mitbih_beats.py` says how.
+artefacts/sources/mitdb, downloaded once with
+
+    uv run --with wfdb python -c "import wfdb; wfdb.dl_database('mitdb', 'artefacts/sources/mitdb')"
+
+and split by patient: `mitbih_beats.py` says how.
 
 Every beat is 187 steps at 125 Hz, zero-padded at the end. There is no encoder: the
 vectorizer below hands the 187 steps over unchanged as a float32 `(187, 1)` tensor
@@ -52,6 +55,10 @@ ROOT = Path(__file__).resolve().parents[1]
 ARTEFACTS = ROOT / "artefacts"
 SOURCE = ARTEFACTS / "sources" / "mads-exam-24" / "data"
 MITDB = ARTEFACTS / "sources" / "mitdb"
+DOWNLOAD_MITDB = (
+    "uv run --with wfdb python -c "
+    "\"import wfdb; wfdb.dl_database('mitdb', 'artefacts/sources/mitdb')\""
+)
 
 STEPS = 187
 INPUT_COL = "steps"
@@ -127,7 +134,7 @@ def read_mitbih(split: str) -> tuple[Dataset, np.ndarray, np.ndarray]:
     if not all((MITDB / f"{r}.atr").exists() for r in mitbih_beats.SPLITS[split]):
         sys.exit(
             f"{MITDB} holds no PhysioNet records; download them first:\n"
-            "  make build-heartbeats"
+            f"  {DOWNLOAD_MITDB}"
         )
     beats = mitbih_beats.split_beats(MITDB, split)
     steps, labels = beats["steps"], beats["label"]
@@ -186,6 +193,7 @@ def main() -> None:
     args = p.parse_args()
 
     vectorizer = RawSequenceVectorizer()
+    built: dict[str, dict[str, str]] = {}
     for tag in args.dataset or DATASETS:
         for split, source in DATASETS[tag].items():
             if isinstance(source, str):
@@ -211,8 +219,15 @@ def main() -> None:
                 f"  columns: {cache.column_names}"
             )
             check_cache(ARTEFACTS / cache.name, steps, labels)
+            built.setdefault(tag, {})[split] = ARTEFACTS.name + "/" + cache.name
 
-    print("\nnow check the cards:\n  make publish-heartbeats ARGS=--dry-run")
+    print("\nnow check the cards:")
+    for tag, paths in built.items():
+        print(
+            f"  uv run python scripts/publish_cache.py --dataset {tag} "
+            f"--card scripts/cards/{tag}.md \\\n"
+            f"      --train {paths['train']} --test {paths['test']} --dry-run"
+        )
 
 
 if __name__ == "__main__":

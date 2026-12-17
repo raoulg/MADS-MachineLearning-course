@@ -2,8 +2,11 @@
 
     uv run --with wfdb python scripts/build_ecg_window_cache.py
 
-Reads the PhysioNet records in artefacts/sources/mitdb (`make build-ecg-windows`
-downloads them when they are missing) and cuts every record of a split into consecutive
+Reads the PhysioNet records in artefacts/sources/mitdb, downloaded once with
+
+    uv run --with wfdb python -c "import wfdb; wfdb.dl_database('mitdb', 'artefacts/sources/mitdb')"
+
+and cuts every record of a split into consecutive
 windows of 10 seconds: the MLII lead, resampled from 360 Hz to 125 Hz, in millivolt,
 unscaled. A row is one window, a float32 `(1250, 1)` tensor (sequence, channel), with the
 annotated beats inside it. The split is the patient split of `mitbih_beats.py`: DS1
@@ -45,7 +48,7 @@ from vectormesh import VectorCache
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mitbih_beats
-from build_heartbeat_cache import RawSequenceVectorizer
+from build_heartbeat_cache import DOWNLOAD_MITDB, RawSequenceVectorizer
 from mitbih_beats import AAMI, FS, FS_SOURCE, SPLITS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -222,10 +225,11 @@ def main() -> None:
 
     if not all((MITDB / f"{r}.atr").exists() for s in SPLITS.values() for r in s):
         sys.exit(
-            f"{MITDB} holds no PhysioNet records; download them first:\n  make build-ecg-windows"
+            f"{MITDB} holds no PhysioNet records; download them first:\n  {DOWNLOAD_MITDB}"
         )
 
     vectorizer = WindowVectorizer()
+    built = {}
     for split in SPLITS:
         windows = split_windows(MITDB, split)
         dataset = Dataset.from_dict(
@@ -252,8 +256,14 @@ def main() -> None:
             f"  {cache.name}  ({time.time() - start:.0f}s)\n  columns: {cache.column_names}"
         )
         check_cache(ARTEFACTS / cache.name, windows, split)
+        built[split] = ARTEFACTS.name + "/" + cache.name
 
-    print("\nnow check the card:\n  make publish-ecg-windows ARGS=--dry-run")
+    print(
+        "\nnow check the card:\n"
+        f"  uv run python scripts/publish_cache.py --dataset {TAG} "
+        f"--card scripts/cards/{TAG}.md \\\n"
+        f"      --train {built['train']} --test {built['test']} --dry-run"
+    )
 
 
 if __name__ == "__main__":

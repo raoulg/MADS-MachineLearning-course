@@ -150,8 +150,8 @@ patients. Its average beat per class correlates 0.95 to 0.98 with theirs.
 ## How it was built
 
 `scripts/build_heartbeat_cache.py` and `scripts/mitbih_beats.py` in
-<https://github.com/raoulg/MADS-MachineLearning-course> (`make build-heartbeats`, which
-downloads the records from PhysioNet). The build checks every cached beat and label
+<https://github.com/raoulg/MADS-MachineLearning-course> (from the records on
+PhysioNet). The build checks every cached beat and label
 against the beat it cut.
 
 ## Licence and attribution
