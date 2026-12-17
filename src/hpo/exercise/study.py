@@ -3,7 +3,12 @@ of the student's own, the winner rerun, and the difference with the baseline in 
 
 A lesson says what is its own in a `Harness` (`hpo.exercise.harness`). Every lesson's
 `exercises/study.py` is then the student's answers (`Questions`), a space, a design, and
-one call:
+one call. The design is a function `build(config, **sizes)` (`hpo.exercise.design`):
+
+    Exercise(HARNESS, QUESTIONS, SPACE, build).run()
+
+or a `vectormesh.design.Design`, with the function that builds its model on the data of
+a config and the script it is written in:
 
     Exercise(HARNESS, QUESTIONS, SPACE, DESIGN, make_model, Path(designs.__file__)).run()
 
@@ -19,6 +24,7 @@ from __future__ import annotations
 
 import re
 import time
+import tomllib
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -29,7 +35,9 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from torch import nn
 from vectormesh.design import Design
 
+from hpo.exercise.design import Build, FunctionDesign
 from hpo.exercise.harness import Baseline, Data, Harness
+from hpo.exercise.notebook import NotebookRuns
 from hpo.measure.architecture import Architecture
 from hpo.measure.compare import Comparison
 from hpo.measure.metrics import (
@@ -41,7 +49,7 @@ from hpo.measure.metrics import (
     lower_is_better,
 )
 from hpo.measure.training import Fit, repeat
-from hpo.record.ideas import Idea, study_name
+from hpo.record.ideas import IDEA_PLACEHOLDER, STUDY_PLACEHOLDER, Idea, study_name
 from hpo.record.runs import DesignScript, RunRecord, StudyLog
 from hpo.record.store import Store, under_tester
 from hpo.search.budget import Budget
@@ -53,8 +61,34 @@ EXPECTS_PLACEHOLDER = "say what you expect, and why"
 MakeModel = Callable[[Config, Data], nn.Module]
 
 
+class StudyFile(BaseModel):
+    """The answers of a student as `exercises/study.toml` holds them, before a study
+    runs. A key the student has not answered yet is empty."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    study: str = ""
+    idea: str = ""
+    builds_on: str | list[str] = ""  # the name of an idea, or several
+    expects: str = ""
+    objective: MetricName
+    minutes: float
+
+    @classmethod
+    def read(cls, path: Path) -> StudyFile:
+        """The study file at `path`; a `ValueError` names a key it does not know."""
+        with path.open("rb") as file:
+            return cls.model_validate(tomllib.load(file))
+
+    def unanswered(self) -> list[str]:
+        """The questions that are still empty."""
+        asked = {"study": self.study, "idea": self.idea, "expects": self.expects}
+        return [key for key, answer in asked.items() if not answer.strip()]
+
+
 class Questions(BaseModel):
-    """What the student answers at the top of `study.py`, before anything runs."""
+    """What the student answers before anything runs: in `exercises/study.toml`, read
+    with `Questions.read`."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -86,6 +120,39 @@ class Questions(BaseModel):
             )
         return said
 
+    @classmethod
+    def read(cls, path: Path, lesson: int) -> Questions:
+        """The answers in the study file `path` of `lesson`, for the entry point of a
+        study. An idea that names no `builds_on` builds on the lesson as handed out. A
+        file a study cannot start from ends the program with what is wrong in it: a
+        question still empty, a key it does not know, a name that is not a study name.
+        Under notebooktester the placeholders stand in for empty questions."""
+        try:
+            return cls._read(path, lesson)
+        except ValueError as error:
+            raise SystemExit(f"{path}: {error}") from None
+
+    @classmethod
+    def _read(cls, path: Path, lesson: int) -> Questions:
+        said = StudyFile.read(path)
+        missing = said.unanswered()
+        if missing and not under_tester():
+            raise ValueError(
+                f"no answer yet for {', '.join(missing)}, and a study starts from "
+                "them: fill them in and run the study again"
+            )
+        idea = Idea.of(
+            said.idea or IDEA_PLACEHOLDER,
+            builds_on=said.builds_on or Idea.handed_out(lesson).name,
+        )
+        return cls(
+            study=said.study or STUDY_PLACEHOLDER,
+            idea=idea,
+            expects=said.expects or EXPECTS_PLACEHOLDER,
+            objective=said.objective,
+            minutes=said.minutes,
+        )
+
 
 class Outcome(BaseModel):
     """What a study found, as data."""
@@ -103,32 +170,46 @@ class Exercise:
     """One study of a student, over `design` with `space`, in a lesson's harness.
 
     The cost of a trial is measured on the search study `like`, `lesson<N>-notebook` by
-    default: the handed-out search of the lesson's exercise notebook."""
+    default: the handed-out search of the lesson's exercise notebook. A lesson without
+    such a notebook gives `timed`, the config of one trial that measures the cost on
+    this machine before the first study."""
 
     def __init__(
         self,
         harness: Harness,
         questions: Questions,
         space: Space,
-        design: Design,
-        make_model: MakeModel,
-        design_file: Path,
+        design: Design | Build,
+        make_model: MakeModel | None = None,
+        design_file: Path | None = None,
         *,
         pruner: optuna.pruners.BasePruner | None = None,
         sampler: optuna.samplers.BaseSampler | None = None,
         like: str | None = None,
+        timed: Config | None = None,
         store: Store | None = None,
     ) -> None:
         self.harness = harness
         self.questions = questions
         self.space = space
-        self.design = design
+        if isinstance(design, Design):
+            if make_model is None or design_file is None:
+                raise TypeError(
+                    "Exercise: a vectormesh Design comes with make_model, which builds "
+                    "its model on the data of a config, and design_file, its script"
+                )
+            self.design: Design | FunctionDesign = design
+        else:
+            self.design = FunctionDesign(design)
+            make_model = make_model or self.design.model
+            design_file = design_file or self.design.file()
         self.make_model = make_model
         self.script = DesignScript.read(design_file)
         self.pruner = pruner
         self.sampler = sampler
         self.store = store or Store.default()
         self.like = like or f"lesson{harness.lesson}-notebook"
+        self.timed = timed
         # The tester's run of a script keeps a study of its own: under notebooktester
         # the placeholder names the notebook's own study as well, which holds another
         # space.
@@ -169,6 +250,9 @@ class Exercise:
         )
 
     def budget(self) -> Budget:
+        if self.timed is not None:
+            notebook = NotebookRuns(self.harness, self.objective, 0, self.store)
+            notebook.timed(self.timed, self.make_model)
         try:
             like = StudyLog.load(self.like, self.store)
             return Budget.at(

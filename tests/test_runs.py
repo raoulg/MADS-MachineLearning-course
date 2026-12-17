@@ -368,6 +368,39 @@ def test_under_the_tester_a_study_of_another_idea_starts_again(tmp_path: Path) -
     assert store.db.name == "test.db"
 
 
+SKIPS = {"skip": ["none", "add", "highway"]}
+
+
+def test_a_run_whose_param_is_another_kind_of_value_is_refused_by_name(
+    store: Store,
+) -> None:
+    name = "lesson1-notebook-runs"
+    StudyLog.runs(name, store=store).log(
+        "plain", "baseline", Scalars(accuracy=[0.7]), params={"skip": False}
+    )
+    log = StudyLog.runs(name, choices=SKIPS, store=store)
+    with pytest.raises(ValueError, match=r"'skip' as one of \[False, True\]"):
+        log.log("added", "control", Scalars(accuracy=[0.8]), params={"skip": "add"})
+    assert len(log.trials()) == 1
+
+
+def test_under_the_tester_a_study_of_another_kind_of_value_starts_again(
+    tmp_path: Path,
+) -> None:
+    store = Store(tmp_path, testing=True)
+    name = "lesson1-notebook-runs"
+    idea = Idea.handed_out(1)
+    StudyLog.runs(name, idea, store=store).log(
+        "plain", "baseline", Scalars(accuracy=[0.7]), params={"skip": False}
+    )
+    log = StudyLog.runs(name, idea, choices=SKIPS, store=store)
+    log.log("added", "control", Scalars(accuracy=[0.8]), params={"skip": "add"})
+    (kept,) = StudyLog.load(name, store).trials()
+    assert kept.params == {"skip": "add"}
+    assert log.study.user_attrs["idea_name"] == idea.name
+    assert log.objective == "accuracy"
+
+
 def test_a_run_logs_every_metric_and_its_value_is_the_studys_objective(
     store: Store,
 ) -> None:

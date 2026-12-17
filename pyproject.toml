@@ -131,6 +131,24 @@ suppress-dummy-args = true
 [tool.ty.src]
 exclude = ["planning/research", "legacy"]
 
+# Every lesson has a package named `exercises`, and ty resolves `exercises` (and `.data`
+# inside it) to the first lesson on its paths that has one, so what it says about a name
+# imported from it, inside the package or from a file beside it, does not count.
+[[tool.ty.overrides]]
+include = [
+    "notebooks/1_representation_and_head/exercises/**",
+    "notebooks/2_kernels_state_and_gates/exercises/**",
+    "notebooks/2_kernels_state_and_gates/part1_stored.py",
+    "notebooks/3_scaling_and_search/exercises/**",
+    "notebooks/3_scaling_and_search/part1_stored.py",
+    "notebooks/4_language/exercises/**",
+    "notebooks/6_uncertainty/exercises/**",
+]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"
+missing-module-member = "ignore"
+
 [tool.ty.environment]
 extra-paths = ["notebooks/2_kernels_state_and_gates", "notebooks/3_scaling_and_search", "notebooks/4_language", "notebooks/5_unsupervised", "notebooks/6_uncertainty", "notebooks/7_generalists_and_memory"]
 

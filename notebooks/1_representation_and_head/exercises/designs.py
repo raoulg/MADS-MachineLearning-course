@@ -1,55 +1,31 @@
-"""The design of your study: the head as a supergraph, one typed stage per operation.
+"""The design of your study: a head over a cached image vector. README.md says what every
+choice is and how to add a block or a model of your own."""
 
-A design is every block the search may build, written once. Each block the search may
-leave out is a choice in `forward` (`if self.config.skip:`), and the config a trial draws
-picks the subgraph that is built. `@option("skip")` on a stage names the axis of the
-search space that decides it; `study.py` refuses a space that does not search every
-option of the design. `option` and `Design`, which reads them, are in `vectormesh.design`,
-the same for every lesson.
-
-Read it in atlas before you train anything: the shape on every arrow, and where a choice
-leaves a stage out.
-
-    atlas-code-nightly view notebooks/1_representation_and_head/exercises
-
-Run it from the root of the course repository to build every combination of the options
-and see the shape after every stage:
-
-    uv run notebooks/1_representation_and_head/exercises/designs.py
-
-To design your own:
-
-1. Add a stage: a method of `Head` whose signature says the shape it takes and the shape
-   it gives, in the widths the model was built with, under `@jaxtyped(typechecker=beartype)`.
-   Build its layers in `__init__`, only when the config chooses it.
-2. If the search may leave it out, mark it `@option("<axis>")`, give `Config` a field
-   `<axis>: bool = False`, and call it in `forward` under `if self.config.<axis>:`.
-3. Add the axis to `SPACE` in `study.py`: `"<axis>": Choice([False, True])`.
-"""
-
-from dataclasses import dataclass
 from itertools import pairwise
+from typing import Literal
 
 import torch
 from beartype import beartype
 from jaxtyping import Float, jaxtyped
+from pydantic import BaseModel, ConfigDict, model_validator
 from torch import Tensor, nn
 from vectormesh.components import (
     ActivationKind,
     Dense,
-    Gate,
     GaussianNoise,
     NormKind,
     Projection,
     Serial,
 )
-from vectormesh.design import Design, option
+
+from hpo.exercise import FunctionDesign
 
 
-@dataclass(frozen=True)
-class Config:
+class Config(BaseModel):
     """The choices of the design. The search space draws them (`SPACE` in `study.py`);
     a field the space leaves out keeps its default here."""
+
+    model_config = ConfigDict(frozen=True)
 
     n_hidden_layers: int = 1
     hidden_dim: int = 256
@@ -57,103 +33,110 @@ class Config:
     norm: NormKind = "none"
     dropout: float = 0.0
     sigma: float = 0.0  # Gaussian noise on the input vectors, relative to their spread
-    skip: bool = False  # a skip connection around the hidden block
-    gate: bool = False  # a gate on the hidden block's output
+    # the route around the hidden block: none, the input added to the block's output,
+    # or a gate that chooses between the two
+    skip: Literal["none", "add", "highway"] = "none"
 
-
-class Head(nn.Module):
-    """The head handed out in lesson 1, as a supergraph: input noise, a hidden block, a
-    skip around it and a gate on it, then the classifier. Each stage is a method whose
-    signature states the shape it takes and the shape it gives, in terms of the widths
-    this model was built with, and `@jaxtyped` checks that statement on every call."""
-
-    skip_projection: Projection
-    gating: Gate
-
-    def __init__(self, config: Config, dim: int, n_classes: int) -> None:
-        super().__init__()
-        if config.n_hidden_layers < 1:
+    @model_validator(mode="after")
+    def has_a_hidden_block(self) -> "Config":
+        if self.n_hidden_layers < 1:
             raise ValueError(
                 "Head: n_hidden_layers must be at least 1; without a hidden block the "
                 "head is the linear baseline, which study.py measures by itself"
             )
-        self.config = config
-        self.dim = dim
-        self.hidden_dim = config.hidden_dim
-        self.n_classes = n_classes
-        self.noise = GaussianNoise(sigma=config.sigma, relative=True)
-        # a Dense is Linear, Norm, activation, Dropout; `norm="none"` and `dropout=0.0`
-        # leave their part in as the identity
-        widths = [dim] + [config.hidden_dim] * config.n_hidden_layers
-        self.block = Serial(
-            [
-                Dense(
-                    width_in,
-                    width_out,
-                    norm=config.norm,
-                    activation=config.activation,
-                    dropout=config.dropout,
-                )
-                for width_in, width_out in pairwise(widths)
-            ]
-        )
-        # an optional stage's layers exist only in the subgraph that uses them, so
-        # n_params counts what the trial trained
-        if config.skip:
-            self.skip_projection = Projection(dim, config.hidden_dim)
-        if config.gate:
-            self.gating = Gate(config.hidden_dim)
-        self.classifier = nn.Linear(config.hidden_dim, n_classes)
+        return self
 
-    @jaxtyped(typechecker=beartype)
-    def perturb(
-        self, embed: Float[Tensor, "batch {self.dim}"]
-    ) -> Float[Tensor, "batch {self.dim}"]:
-        return self.noise(embed)
 
-    @jaxtyped(typechecker=beartype)
-    def hidden(
-        self, noisy: Float[Tensor, "batch {self.dim}"]
-    ) -> Float[Tensor, "batch {self.hidden_dim}"]:
-        return self.block(noisy)
+class Residual(nn.Module):
+    """`block(x) + projection(x)`: the input, projected to the block's width, added to
+    what the block makes of it."""
 
-    @option("skip")
-    @jaxtyped(typechecker=beartype)
-    def skip(
-        self, noisy: Float[Tensor, "batch {self.dim}"]
-    ) -> Float[Tensor, "batch {self.hidden_dim}"]:
-        return self.skip_projection(noisy)
-
-    @option("gate")
-    @jaxtyped(typechecker=beartype)
-    def gate(
-        self, hidden: Float[Tensor, "batch {self.hidden_dim}"]
-    ) -> Float[Tensor, "batch {self.hidden_dim}"]:
-        return self.gating(hidden)
-
-    @jaxtyped(typechecker=beartype)
-    def classify(
-        self, hidden: Float[Tensor, "batch {self.hidden_dim}"]
-    ) -> Float[Tensor, "batch {self.n_classes}"]:
-        return self.classifier(hidden)
+    def __init__(self, block: nn.Module, projection: nn.Module) -> None:
+        super().__init__()
+        self.block = block
+        self.projection = projection
 
     @jaxtyped(typechecker=beartype)
     def forward(
-        self, embed: Float[Tensor, "batch {self.dim}"]
-    ) -> Float[Tensor, "batch {self.n_classes}"]:
-        noisy = self.perturb(embed)
-        hidden = self.hidden(noisy)
-        if self.config.skip:
-            hidden = hidden + self.skip(noisy)
-        if self.config.gate:
-            hidden = self.gate(hidden)
-        return self.classify(hidden)
+        self, vectors: Float[Tensor, "batch dim"]
+    ) -> Float[Tensor, "batch hidden"]:
+        return self.block(vectors) + self.projection(vectors)
 
 
-# The head and the config that switches its options, as the study reads them.
-DESIGN = Design(Head, Config)
+class Highway(nn.Module):
+    """`gate * block(x) + (1 - gate) * projection(x)`: a gate between two routes. For
+    every hidden unit a multiplier between 0 and 1, computed from the input, says how
+    much comes from the block and how much from the projected input."""
+
+    def __init__(
+        self, block: nn.Module, projection: nn.Module, in_dim: int, hidden: int
+    ) -> None:
+        super().__init__()
+        self.block = block
+        self.projection = projection
+        self.gate = nn.Linear(in_dim, hidden)
+
+    @jaxtyped(typechecker=beartype)
+    def forward(
+        self, vectors: Float[Tensor, "batch dim"]
+    ) -> Float[Tensor, "batch hidden"]:
+        gate = torch.sigmoid(self.gate(vectors))  # (batch, hidden), between 0 and 1
+        return gate * self.block(vectors) + (1 - gate) * self.projection(vectors)
+
+
+def hidden_block(config: Config, embed_dim: int) -> Serial:
+    """`n_hidden_layers` Dense layers of `hidden_dim` units, each a Linear, a norm, an
+    activation and dropout: (batch, embed_dim) -> (batch, hidden_dim)."""
+    widths = [embed_dim] + [config.hidden_dim] * config.n_hidden_layers
+    return Serial(
+        [
+            Dense(
+                width_in,
+                width_out,
+                norm=config.norm,
+                activation=config.activation,
+                dropout=config.dropout,
+            )
+            for width_in, width_out in pairwise(widths)
+        ]
+    )
+
+
+def routed(config: Config, embed_dim: int) -> nn.Module:
+    """The hidden block with the route around it that `skip` chooses:
+    (batch, embed_dim) -> (batch, hidden_dim)."""
+    hidden = config.hidden_dim
+    block = hidden_block(config, embed_dim)
+    match config.skip:
+        case "none":
+            return block
+        case "add":
+            return Residual(block, Projection(embed_dim, hidden))
+        case "highway":
+            return Highway(block, Projection(embed_dim, hidden), embed_dim, hidden)
+
+
+def head(config: Config, embed_dim: int, n_classes: int) -> Serial:
+    """Noise on the vector, the hidden block with the route around it, and the
+    classifier."""
+    return Serial(
+        [
+            GaussianNoise(sigma=config.sigma, relative=True),  # (batch, embed_dim)
+            routed(config, embed_dim),  # (batch, hidden_dim)
+            nn.Linear(config.hidden_dim, n_classes),  # (batch, n_classes)
+        ]
+    )
+
+
+def main() -> None:
+    """Build the head for every route around the hidden block, on two vectors of
+    dinov2-small (384 wide) for the 47 textures of DTD, and print the shape after every
+    block."""
+    for skip in ("none", "add", "highway"):
+        FunctionDesign(head).show(
+            torch.randn(2, 384), {"skip": skip}, embed_dim=384, n_classes=47
+        )
 
 
 if __name__ == "__main__":
-    # dinov2-small is 384 wide and DTD has 47 textures; two rows trace every shape
-    DESIGN.show(torch.randn(2, 384), dim=384, n_classes=47)
+    main()

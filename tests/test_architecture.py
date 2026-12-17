@@ -3,12 +3,12 @@ forward pass and the time that pass takes, and the graph of its blocks."""
 
 import importlib.util
 from pathlib import Path
+from types import ModuleType
 
 import torch
 from loguru import logger
 from torch import nn
 from vectormesh.components import MoE, SparseMoE
-from vectormesh.design import Design
 from vectormesh.types import Padded
 
 from hpo.measure import Architecture
@@ -78,7 +78,7 @@ NOTEBOOKS = Path(__file__).resolve().parents[1] / "notebooks"
 SMALL = {"dim": 384, "height": 16, "breadth": 24, "n_classes": 321}
 
 
-def design_of(lesson: str) -> Design[nn.Module, object]:
+def designs_of(lesson: str) -> ModuleType:
     # under a name of its own: every lesson's folder has a module designs
     spec = importlib.util.spec_from_file_location(
         f"architecture_{lesson}_designs", NOTEBOOKS / lesson / "exercises/designs.py"
@@ -86,14 +86,19 @@ def design_of(lesson: str) -> Design[nn.Module, object]:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.DESIGN
+    return module
 
 
-DESIGN = design_of("3_scaling_and_search")
+LESSON3 = designs_of("3_scaling_and_search")
+
+
+def mix_of(config: dict) -> nn.Module:
+    """Lesson 3's model of `config`, at the sizes of dinov2-small."""
+    return LESSON3.mix(LESSON3.Config(**config), **SMALL)
 
 
 def graph_of(config: dict, grid: bool = False) -> Graph:
-    model = DESIGN.build(config, **SMALL)
+    model = mix_of(config)
     example = torch.randn(2, 2, 16, 24) if grid else torch.randn(2, 2, 384)
     return Graph.of(model, example)
 
@@ -124,10 +129,17 @@ def the_input(graph: Graph) -> Node:
 
 def test_the_plain_head_is_one_chain_from_input_to_output() -> None:
     graph = graph_of({})
-    assert chain(graph) == ["input", "Dense", "Projection", "output"]
-    dense = graph.nodes[1]
+    assert chain(graph) == [
+        "input",
+        "Choose",
+        "Flatten",
+        "Dense",
+        "Projection",
+        "output",
+    ]
+    dense = graph.nodes[3]
     assert (dense.name, dense.input_shapes, dense.output_shape) == (
-        "dense.block.components.0",
+        "components.2.components.0.components.0",
         [[2, 384]],
         [2, 64],
     )
@@ -142,31 +154,42 @@ def test_the_plain_head_is_one_chain_from_input_to_output() -> None:
 
 
 def test_an_operation_on_one_tensor_is_no_node_but_part_of_the_edge() -> None:
-    # `image[:, rows]` and `.flatten(1)` lie between the input and the first Dense: the
-    # Dense reads the input, and neither operation is a node
-    graph = graph_of({})
+    class Pick(nn.Module):
+        """A linear layer on row 0 of an image's two vectors."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.dense = nn.Linear(384, 8)
+
+        def forward(self, image: torch.Tensor) -> torch.Tensor:
+            return self.dense(image[:, [0]].flatten(1))
+
+    # `image[:, rows]` and `.flatten(1)` lie between the input and the Linear: the
+    # Linear reads the input, and neither operation is a node
+    graph = Graph.of(Pick(), torch.randn(2, 2, 384))
     assert not {node.kind for node in graph.nodes} & {"getitem", "flatten", "view"}
-    assert [node.kind for node in readers(graph, the_input(graph))] == ["Dense"]
+    assert [node.kind for node in readers(graph, the_input(graph))] == ["Linear"]
 
 
 def test_the_skip_reads_what_the_hidden_block_reads_and_an_add_joins_them() -> None:
     graph = graph_of({"skip": True})
-    branches = readers(graph, the_input(graph))
+    (flatten,) = [node for node in graph.nodes if node.kind == "Flatten"]
+    branches = readers(graph, flatten)
     assert sorted(node.name for node in branches) == [
-        "dense.block.components.0",
-        "dense.skip_projection",
+        "components.2.components.0.module.hidden.components.0",
+        "components.2.components.0.module.projection",
     ]
     (add,) = [node for node in graph.nodes if node.kind == "add"]
     assert all(readers(graph, node) == [add] for node in branches)
     assert add.params is None and add.input_shapes == [[2, 64], [2, 64]]
-    assert [node.name for node in readers(graph, add)] == ["dense.classifier"]
+    assert [node.kind for node in readers(graph, add)] == ["Projection"]
 
 
 def test_a_sparse_mixture_is_one_node_that_counts_all_its_experts() -> None:
-    model = DESIGN.build({"moe": True}, **SMALL)
+    model = mix_of({"moe": True})
     graph = Graph.of(model, torch.randn(2, 2, 384))
-    assert chain(graph) == ["input", "SparseMoE", "output"]
-    moe = graph.nodes[1]
+    assert chain(graph) == ["input", "Choose", "Flatten", "SparseMoE", "output"]
+    moe = graph.nodes[3]
     assert moe.attrs["n_experts"] == 8 and moe.attrs["k"] == 1
     assert moe.params == sum(p.numel() for p in model.parameters())
 
@@ -175,14 +198,17 @@ def test_the_kernel_reads_the_grid_before_the_head() -> None:
     graph = graph_of({"kernel": True}, grid=True)
     assert chain(graph) == [
         "input",
+        "Choose",
+        "Grid",
         "Conv2D",
         "Activation",
         "Pool2D",
+        "Flatten",
         "Dense",
         "Projection",
         "output",
     ]
-    conv = graph.nodes[1]
+    conv = graph.nodes[3]
     assert conv.input_shapes == [[2, 1, 16, 24]] and conv.attrs["kernel_size"] == 3
 
 
@@ -229,19 +255,22 @@ def test_an_operation_on_the_tensors_of_one_node_is_no_join() -> None:
 def test_a_shared_mask_draws_no_edge_between_the_streams() -> None:
     # lesson 4: two padded streams with one mask; the regex stream reaches only its own
     # aggregator, not the attention or the aggregator of the chunk stream
-    design = design_of("4_language")
+    designs = designs_of("4_language")
     mask = torch.tensor([[True] * 5, [True] * 3 + [False] * 2])
     streams = (
         Padded(torch.randn(2, 5, 1024), mask),
         Padded(torch.randn(2, 5, 58), mask),
     )
-    model = design.build(
-        {"attention": True, "regex": True}, dim=1024, n_patterns=58, n_classes=13
+    model = designs.opinion(
+        designs.Config(attention=True, regex=True),
+        dim=1024,
+        n_patterns=58,
+        n_classes=13,
     )
     graph = Graph.of(model, streams)
     chunks, patterns = [node for node in graph.nodes if node.kind == "input"]
     assert (chunks.attrs["stream"], patterns.attrs["stream"]) == (0, 1)
-    assert [node.name for node in readers(graph, patterns)] == ["mean"]
+    assert [node.kind for node in readers(graph, patterns)] == ["MaskedMeanAggregator"]
     assert [node.kind for node in readers(graph, chunks)] == ["Projection"]
     (attention,) = [node for node in graph.nodes if node.kind == "Attention"]
     by_id = {node.id: node for node in graph.nodes}
@@ -289,7 +318,7 @@ def test_two_streams_are_two_inputs_and_a_cat_joins_them() -> None:
 
 
 def test_the_graph_goes_into_architecture_json_and_back() -> None:
-    model = DESIGN.build({"skip": True}, **SMALL)
+    model = mix_of({"skip": True})
     arch = Architecture.of(model, torch.randn(2, 2, 384))
     assert arch.graph is not None
     again = Architecture.model_validate_json(arch.model_dump_json())

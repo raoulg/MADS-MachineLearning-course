@@ -1,86 +1,33 @@
-"""The design of your study: a head over the two DINOv2 vectors of an image, as a
-supergraph, one typed stage per operation.
+"""The design of your study: a head over the two DINOv2 vectors of an image. README.md
+says what every choice is and how to add a block or a model of your own."""
 
-An image of the mix is two vectors, `(batch, 2, dim)`: its CLS token and the mean of its
-patch tokens (`dim` is 384 for `dinov2-small`, 768 for `dinov2-base`). With the trainer
-axis `form="grid"` the loader gives every vector folded into a grid instead,
-`(batch, 2, 16, 24)` for small; the kernel reads that grid, and the plain head flattens
-either form. The design picks the vectors it reads, turns them into features
-(flattened, or read by a kernel on the grid), and gives a score per class from a dense
-head, or from a mixture of such heads behind a router.
-
-Every block the search may leave out is a choice in `forward` (`if self.config.moe:`),
-and `@option("moe")` on its stage names the axis of the search space that decides it.
-The config a trial draws picks the subgraph that is built. `option` and `Design` are in
-`vectormesh.design`, the same for every lesson.
-
-The choices of this design, each a bet about the data:
-
-- `input`: the CLS vector, the patch mean, or both side by side;
-- `kernel`: the grid of the chosen vectors (`form="grid"`) read by a 2D kernel and a
-  pool; folded 16 x 24, numbers 24 apart in the vector are neighbours, and the kernel
-  bets that neighbours belong together, as lesson 2 bet on a folded beat;
-- `width`, `depth`: the hidden layers of the head;
-- `skip`: a projected skip around the hidden layers, `hidden + Projection(features)`
-  (lesson 1's variant: the input and the hidden layer differ in width);
-- `gate`: a gate on the output of the hidden layers (lesson 2);
-- `norm`, `dropout`: a norm and dropout in every hidden layer; dropout sets a share of
-  the hidden numbers to zero at random while training;
-- `moe`: `n_experts` heads behind a router that runs one of them per image (3.2).
-
-In a shape, `*form` stands for any number of axes: `"batch 2 *form"` is `(batch, 2, 384)`
-from the flat loader and `(batch, 2, 16, 24)` from the grid.
-
-Read it in atlas before you train anything: the shape on every arrow, and where a choice
-leaves a stage out.
-
-    atlas-code-nightly view notebooks/3_scaling_and_search/exercises
-
-Run it from the root of the course repository to build every combination of the options
-and see the shape after every stage:
-
-    uv run notebooks/3_scaling_and_search/exercises/designs.py
-
-To design your own:
-
-1. Add a stage: a method of `Mix` (or of `Head`, for a block inside the head) whose
-   signature says the shape it takes and the shape it gives, under
-   `@jaxtyped(typechecker=beartype)`. Build its layers in `__init__`, only when the
-   config chooses it.
-2. If the search may leave it out, mark it `@option("<axis>")`, give `Config` a field
-   `<axis>: bool = False`, and call it in `forward` under `if self.config.<axis>:`.
-3. Add the axis to `SPACE` in `study.py`: `"<axis>": Choice([False, True])`.
-"""
-
-from dataclasses import dataclass
 from itertools import pairwise
 from typing import Literal
 
 import torch
 from beartype import beartype
 from jaxtyping import Float, jaxtyped
+from pydantic import BaseModel, ConfigDict, model_validator
 from torch import Tensor, nn
 from vectormesh.components import (
     Activation,
     Conv2D,
     Dense,
-    Gate,
     NormKind,
     Pool2D,
     Projection,
     Serial,
     SparseMoE,
 )
-from vectormesh.design import Design, option
 
-# the rows of the two vectors each input reads: 0 is the CLS token, 1 the patch mean
-ROWS = {"cls": [0], "mean": [1], "both": [0, 1]}
+from hpo.exercise import FunctionDesign
 
 
-@dataclass(frozen=True)
-class Config:
+class Config(BaseModel):
     """The choices of the design. The search space draws them (`SPACE` in `study.py`);
     a field the space leaves out keeps its default here."""
+
+    model_config = ConfigDict(frozen=True)
 
     input: Literal["cls", "mean", "both"] = "cls"
     width: int = 64  # of every hidden layer
@@ -91,183 +38,145 @@ class Config:
     kernel_size: int = 3
     pool: Literal["max", "mean"] = "max"
     n_experts: int = 8
-    kernel: bool = False
-    skip: bool = False
-    gate: bool = False
-    moe: bool = False
+    kernel: bool = False  # a 2D kernel and a pool over the grid of the vectors
+    skip: bool = False  # a projected skip around the hidden layers
+    moe: bool = False  # n_experts heads behind a router that runs one per image
 
-
-class Head(nn.Module):
-    """Features in, a score per class out: lesson 1's head. `depth` hidden layers of
-    `width`, a skip around them and a gate on them, then the classifier."""
-
-    skip_projection: Projection
-    gating: Gate
-
-    def __init__(self, config: Config, d_in: int, n_classes: int) -> None:
-        super().__init__()
-        if config.depth < 1:
+    @model_validator(mode="after")
+    def has_a_hidden_layer(self) -> "Config":
+        if self.depth < 1:
             raise ValueError(
-                "Head: depth must be at least 1; without a hidden layer the head is the "
+                "depth must be at least 1; without a hidden layer the head is the "
                 "linear baseline, which study.py measures by itself"
             )
-        self.config = config
-        self.d_in = d_in
-        self.width = config.width
-        self.n_classes = n_classes
-        # a Dense is Linear, Norm, GELU, Dropout; norm "none" and dropout 0 leave their
-        # part in as the identity
-        widths = [d_in] + [config.width] * config.depth
-        self.block = Serial(
-            [
-                Dense(a, b, norm=config.norm, dropout=config.dropout, activation="gelu")
-                for a, b in pairwise(widths)
-            ]
-        )
-        # an optional stage's layers exist only in the subgraph that uses them, so
-        # n_params counts what the trial trained
-        if config.skip:
-            self.skip_projection = Projection(d_in, config.width)
-        if config.gate:
-            self.gating = Gate(config.width)
-        self.classifier = Projection(config.width, n_classes)
+        return self
 
-    @jaxtyped(typechecker=beartype)
-    def hidden(
-        self, features: Float[Tensor, "batch {self.d_in}"]
-    ) -> Float[Tensor, "batch {self.width}"]:
-        return self.block(features)
-
-    @option("skip")
-    @jaxtyped(typechecker=beartype)
-    def skip(
-        self, features: Float[Tensor, "batch {self.d_in}"]
-    ) -> Float[Tensor, "batch {self.width}"]:
-        return self.skip_projection(features)
-
-    @option("gate")
-    @jaxtyped(typechecker=beartype)
-    def gate(
-        self, hidden: Float[Tensor, "batch {self.width}"]
-    ) -> Float[Tensor, "batch {self.width}"]:
-        return self.gating(hidden)
-
-    @jaxtyped(typechecker=beartype)
-    def classify(
-        self, hidden: Float[Tensor, "batch {self.width}"]
-    ) -> Float[Tensor, "batch {self.n_classes}"]:
-        return self.classifier(hidden)
-
-    @jaxtyped(typechecker=beartype)
-    def forward(
-        self, features: Float[Tensor, "batch {self.d_in}"]
-    ) -> Float[Tensor, "batch {self.n_classes}"]:
-        hidden = self.hidden(features)
-        if self.config.skip:
-            hidden = hidden + self.skip(features)
-        if self.config.gate:
-            hidden = self.gate(hidden)
-        return self.classify(hidden)
+    @property
+    def rows(self) -> list[int]:
+        """The rows of an image's two vectors that `input` reads: 0 is the CLS token,
+        1 the patch mean."""
+        return {"cls": [0], "mean": [1], "both": [0, 1]}[self.input]
 
 
-class Mix(nn.Module):
-    """An image's two vectors in, a score per class out. Each stage is a method whose
-    signature states the shape it takes and the shape it gives, in the widths this model
-    was built with, and `@jaxtyped` checks that statement on every call."""
+class Choose(nn.Module):
+    """The rows of an image's two vectors that `rows` names, each a vector or a grid."""
 
-    kernels: Serial
-    dense: Head
-    experts: SparseMoE
-
-    def __init__(
-        self, config: Config, dim: int, height: int, breadth: int, n_classes: int
-    ) -> None:
+    def __init__(self, rows: list[int]) -> None:
         super().__init__()
-        if height * breadth != dim:
-            raise ValueError(f"Mix: a grid of {height} x {breadth} does not hold {dim}")
-        self.config = config
-        self.dim, self.height, self.breadth = dim, height, breadth
-        self.n_classes = n_classes
-        self.rows = ROWS[config.input]
-        self.n_in = len(self.rows)
-        if config.kernel:
-            # each chosen vector is one channel of the grid; the pool halves both sides
-            k = config.kernel_size
-            self.kernels = Serial(
-                [
-                    Conv2D(
-                        self.n_in,
-                        config.channels,
-                        k,
-                        padding=k // 2,
-                        stride=1,
-                        dilation=1,
-                    ),
-                    Activation("gelu"),
-                    Pool2D(2, kind=config.pool),
-                ]
-            )
-            self.d_in = config.channels * (height // 2) * (breadth // 2)
-        else:
-            self.d_in = self.n_in * dim
-        if config.moe:
-            # n_experts heads; the router reads the features and runs one head per image
-            heads = [
-                Head(config, self.d_in, n_classes) for _ in range(config.n_experts)
-            ]
-            self.experts = SparseMoE(heads, self.d_in, n_classes, k=1, normalize=False)
-        else:
-            self.dense = Head(config, self.d_in, n_classes)
-
-    @jaxtyped(typechecker=beartype)
-    def choose(
-        self, image: Float[Tensor, "batch 2 *form"]
-    ) -> Float[Tensor, "batch {self.n_in} *form"]:
-        return image[:, self.rows]  # a vector or a grid per chosen row
-
-    @jaxtyped(typechecker=beartype)
-    def flatten(
-        self, chosen: Float[Tensor, "batch {self.n_in} *form"]
-    ) -> Float[Tensor, "batch {self.d_in}"]:
-        return chosen.flatten(1)
-
-    @option("kernel")
-    @jaxtyped(typechecker=beartype)
-    def kernel(
-        self, grid: Float[Tensor, "batch {self.n_in} {self.height} {self.breadth}"]
-    ) -> Float[Tensor, "batch {self.d_in}"]:
-        return self.kernels(grid).flatten(1)  # (batch, channels, h/2, w/2), flattened
-
-    @jaxtyped(typechecker=beartype)
-    def head(
-        self, features: Float[Tensor, "batch {self.d_in}"]
-    ) -> Float[Tensor, "batch {self.n_classes}"]:
-        return self.dense(features)
-
-    @option("moe")
-    @jaxtyped(typechecker=beartype)
-    def moe(
-        self, features: Float[Tensor, "batch {self.d_in}"]
-    ) -> Float[Tensor, "batch {self.n_classes}"]:
-        return self.experts(features)
+        self.rows = rows
 
     @jaxtyped(typechecker=beartype)
     def forward(
         self, image: Float[Tensor, "batch 2 *form"]
-    ) -> Float[Tensor, "batch {self.n_classes}"]:
-        chosen = self.choose(image)
-        if self.config.kernel:
-            if chosen.ndim != 4:
-                raise ValueError(
-                    "Mix: the kernel reads the grid the loader gives with form='grid'; "
-                    f"this batch is {tuple(image.shape)}, put form='grid' in SPACE"
-                )
-            features = self.kernel(chosen)
-        else:
-            features = self.flatten(chosen)
-        if self.config.moe:
-            return self.moe(features)
-        return self.head(features)
+    ) -> Float[Tensor, "batch chosen *form"]:
+        return image[:, self.rows]
+
+
+class Grid(nn.Module):
+    """Lets a grid through, and refuses the flat vectors by name: the kernel reads the
+    grid the loader gives with form="grid"."""
+
+    @jaxtyped(typechecker=beartype)
+    def forward(
+        self, chosen: Float[Tensor, "batch chosen *form"]
+    ) -> Float[Tensor, "batch chosen height breadth"]:
+        if chosen.ndim != 4:
+            raise ValueError(
+                "the kernel reads the grid the loader gives with form='grid'; this "
+                f"batch is {tuple(chosen.shape)}, put form='grid' in SPACE"
+            )
+        return chosen
+
+
+class ProjectedSkip(nn.Module):
+    """`hidden(features) + projection(features)`: a skip around the hidden layers,
+    projected to their width (lesson 1)."""
+
+    def __init__(self, hidden: nn.Module, projection: nn.Module) -> None:
+        super().__init__()
+        self.hidden = hidden
+        self.projection = projection
+
+    @jaxtyped(typechecker=beartype)
+    def forward(
+        self, features: Float[Tensor, "batch d_in"]
+    ) -> Float[Tensor, "batch width"]:
+        return self.hidden(features) + self.projection(features)
+
+
+def hidden_layers(config: Config, d_in: int) -> Serial:
+    """`depth` hidden layers of `width`, each a Linear, a norm, a GELU and dropout:
+    (batch, d_in) -> (batch, width)."""
+    widths = [d_in] + [config.width] * config.depth
+    return Serial(
+        [
+            Dense(a, b, norm=config.norm, dropout=config.dropout, activation="gelu")
+            for a, b in pairwise(widths)
+        ]
+    )
+
+
+def head(config: Config, d_in: int, n_classes: int) -> Serial:
+    """Features in, a score per class out (lesson 1's head):
+    (batch, d_in) -> (batch, n_classes)."""
+    width = config.width
+    hidden = hidden_layers(config, d_in)
+    return Serial(
+        [
+            # (batch, width)
+            ProjectedSkip(hidden, Projection(d_in, width)) if config.skip else hidden,
+            Projection(width, n_classes),  # (batch, n_classes)
+        ]
+    )
+
+
+def experts(config: Config, d_in: int, n_classes: int) -> SparseMoE:
+    """`n_experts` heads; a router reads the features and runs one head per image
+    (3.2): (batch, d_in) -> (batch, n_classes)."""
+    heads = [head(config, d_in, n_classes) for _ in range(config.n_experts)]
+    return SparseMoE(heads, d_in, n_classes, k=1, normalize=False)
+
+
+def kernel(config: Config, n_in: int) -> Serial:
+    """Each chosen vector as one channel of a grid, read by a 2D kernel and a pool that
+    halves both sides: (batch, n_in, height, breadth) -> (batch, channels * h/2 * b/2)."""
+    size = config.kernel_size
+    return Serial(
+        [
+            Grid(),
+            Conv2D(
+                n_in, config.channels, size, padding=size // 2, stride=1, dilation=1
+            ),
+            Activation("gelu"),
+            Pool2D(2, kind=config.pool),  # (batch, channels, height/2, breadth/2)
+            nn.Flatten(start_dim=1),
+        ]
+    )
+
+
+def n_features(config: Config, dim: int, height: int, breadth: int) -> int:
+    """The numbers per image the head reads: the chosen vectors flattened, or what the
+    kernel and its pool leave of their grid."""
+    if config.kernel:
+        return config.channels * (height // 2) * (breadth // 2)
+    return len(config.rows) * dim
+
+
+def mix(config: Config, dim: int, height: int, breadth: int, n_classes: int) -> Serial:
+    """The model a config chooses: an image's two vectors in, a score per class out."""
+    if height * breadth != dim:
+        raise ValueError(f"mix: a grid of {height} x {breadth} does not hold {dim}")
+    rows = config.rows
+    d_in = n_features(config, dim, height, breadth)
+    read = kernel(config, len(rows)) if config.kernel else nn.Flatten(start_dim=1)
+    classify = experts if config.moe else head
+    return Serial(
+        [
+            Choose(rows),  # (batch, n_in, *form)
+            read,  # (batch, d_in)
+            classify(config, d_in, n_classes),  # (batch, n_classes)
+        ]
+    )
 
 
 def control_width(flops: int, d_in: int, n_classes: int) -> int:
@@ -277,18 +186,14 @@ def control_width(flops: int, d_in: int, n_classes: int) -> int:
     return max(1, round(flops / (2 * (d_in + n_classes))))
 
 
-# The model and the config that switches its options, as the study reads them; the head
-# inside it, with its own options.
-DESIGN = Design(Mix, Config)
-HEAD = Design(Head, Config)
+def main() -> None:
+    """Build every combination of the options on two images of dinov2-small as the
+    loader gives them with form="grid" (two vectors of 384 numbers, each folded 16 x 24),
+    and print the shape after every block. The plain head flattens the grid."""
+    FunctionDesign(mix).show(
+        torch.randn(2, 2, 16, 24), dim=384, height=16, breadth=24, n_classes=321
+    )
 
 
 if __name__ == "__main__":
-    # dinov2-small as the loader gives it with form="grid": two vectors of 384 numbers,
-    # each folded 16 x 24; 321 classes. Every combination reads the grid (the plain head
-    # flattens it); with form="flat", (2, 2, 384), the kernel is refused. Two images are
-    # enough to trace every shape.
-    DESIGN.show(
-        torch.randn(2, 2, 16, 24), dim=384, height=16, breadth=24, n_classes=321
-    )
-    HEAD.show(torch.randn(2, 384), d_in=384, n_classes=321)
+    main()

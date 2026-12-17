@@ -1,0 +1,23 @@
+# Your study of lesson 6: what you answer before it runs. `make study LESSON=6` reads
+# this file; a study does not start while study, idea or expects is empty.
+
+# What is your study called? Your first name, a dash, and what it studies, in lowercase
+# letters, digits and dashes: "sam-kernels-on-crps".
+study = ""
+
+# What does your study investigate, in a few words of your own?
+idea = ""
+
+# The idea yours builds on: an idea of the class, by its name as `make dashboard LESSON=6`
+# shows it ("blissful-bee-18"), or a list of such names. Empty: the exercise as handed out.
+builds_on = ""
+
+# What do you expect to happen, and why? One line, written before you run.
+expects = ""
+
+# The metric the search chooses on: "crps", the CRPS on the validation year, or "mae",
+# the error of the middle only.
+objective = "crps"
+
+# The minutes you give this study, on this machine.
+minutes = 10

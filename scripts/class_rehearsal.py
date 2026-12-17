@@ -7,7 +7,7 @@ teacher's class page of what was merged.
     make rehearsal ARGS="--minutes 2"
 
 `PLAN` below is the whole rehearsal: who runs which study in which round, which earlier
-studies it builds on, and what the student answers in `exercises/study.py`. Round 0 is
+studies it builds on, and what the student answers in `exercises/study.toml`. Round 0 is
 the teacher's: before the lesson, the teacher publishes the part of the exercise that is
 handed out (`lesson1-notebook*`), whose idea every student's first study builds on.
 Everything happens in a sandbox, `artefacts/rehearsal/<timestamp>/`:
@@ -31,7 +31,8 @@ Everything happens in a sandbox, `artefacts/rehearsal/<timestamp>/`:
 
 A student's steps are the commands a student types, in their own clone: the class read
 as `make dashboard LESSON=1` reads it (without a browser or optuna-dashboard), the
-answers written into `exercises/study.py`, `make study LESSON=1`, and
+answers written into `exercises/study.toml` and the space into `exercises/study.py`,
+`make study LESSON=1`, and
 `make share LESSON=1`. After each round, every pull request the fake `gh` recorded is
 checked with the steps of the class repository's workflow
 (`docs/runs-repo-template/.github/workflows/validate.yml`), run against the class
@@ -85,11 +86,12 @@ COURSE_REPO = "https://github.com/raoulg/MADS-MachineLearning-course.git"
 # the branch the workflow takes the validator from: the course repository's default
 COURSE_DEFAULT = "origin/master"
 VALIDATOR = "scripts/run_submission.py"
-HARNESS = "notebooks/1_representation_and_head/exercises/harness.py"
+LESSON_FOLDER = "notebooks/1_representation_and_head"
 TEACHER = "raoulg"
 LESSON = 1
 EXERCISE = "notebooks/1_representation_and_head/05_exercises.ipynb"
-STUDY_FILE = "notebooks/1_representation_and_head/exercises/study.py"
+STUDY_FILE = f"{LESSON_FOLDER}/exercises/study.py"
+ANSWERS_FILE = f"{LESSON_FOLDER}/exercises/study.toml"
 WORKFLOW = "docs/runs-repo-template/.github/workflows/validate.yml"
 HANDED_OUT_STUDY = f"lesson{LESSON}-notebook"
 HANDED_OUT_STUDIES = (HANDED_OUT_STUDY, f"{HANDED_OUT_STUDY}-runs")
@@ -136,15 +138,18 @@ PLAN: tuple[Planned, ...] = (
         idea="does a skip connection let a deeper head help on dtd",
         expects="the skip keeps the linear path of the baseline open, so two or three "
         "layers should no longer lose to one",
-        changes={"n_hidden_layers": "Int(1, 3)", "gate": "False"},
+        changes={"n_hidden_layers": "Int(1, 3)", "skip": "Choice(['none', 'add'])"},
     ),
     Planned(
         key="b2", student="b", round=1, builds_on=("h0",),
-        study="b-gate-on-dtd",
-        idea="does a gate on the hidden block help on dtd",
-        expects="a gate can shut hidden units that only fit noise, so it should help "
-        "most on the wider heads",
-        changes={"skip": "False", "hidden_dim": "Int(128, 1024, log=True)"},
+        study="b-highway-on-dtd",
+        idea="does a highway around the hidden block help on dtd",
+        expects="the gate can fall back on the projected input where a hidden unit "
+        "only fits noise, so it should help most on the wider heads",
+        changes={
+            "skip": "Choice(['none', 'highway'])",
+            "hidden_dim": "Int(128, 1024, log=True)",
+        },
     ),
     Planned(
         key="b1", student="b", round=2, builds_on=("a1",),
@@ -152,32 +157,34 @@ PLAN: tuple[Planned, ...] = (
         idea="with the skip on does a wider hidden layer help",
         expects="with the skip fixed on, the trials go to the width, and a wider layer "
         "should add a point or two",
-        changes={"skip": "True", "hidden_dim": "Int(256, 2048, log=True)"},
+        changes={"skip": "'add'", "hidden_dim": "Int(256, 2048, log=True)"},
     ),
     Planned(
         key="c1", student="c", round=2, builds_on=("b2",),
-        study="c-gated-dropout",
-        idea="with the gate on how much dropout does the head take",
-        expects="the gate already shuts units, so dropout above 0.3 should start to "
-        "hurt",
-        changes={"gate": "True", "dropout": "Float(0.0, 0.7)"},
+        study="c-highway-dropout",
+        idea="with the highway on how much dropout does the head take",
+        expects="the gate already lets a unit fall back on the input, so dropout "
+        "above 0.3 should start to hurt",
+        changes={"skip": "'highway'", "dropout": "Float(0.0, 0.7)"},
     ),
     Planned(
         key="c2", student="c", round=3, builds_on=("b1", "c1"),
-        study="c-skip-and-gate",
-        idea="skip and gate together on a wide head",
-        expects="the skip helped depth and the gate took dropout, so both together "
-        "should beat either alone, by less than the sum of the two",
+        study="c-skip-or-highway",
+        idea="skip or highway on a wide head",
+        expects="the skip helped depth and the highway took dropout; on a wide head "
+        "the highway should match the skip, at more weights",
         changes={
-            "skip": "True", "gate": "True", "hidden_dim": "Int(256, 2048, log=True)",
+            "skip": "Choice(['add', 'highway'])",
+            "hidden_dim": "Int(256, 2048, log=True)",
         },
     ),
     Planned(
         key="d1", student="d", round=3, builds_on=("c1",),
-        study="d-norm-under-gate",
-        idea="does a norm layer help the gated head",
-        expects="a layer norm keeps what the gate sees in range, so it should help; "
-        "a batch norm less, with batches of 64",
+        study="d-norm-under-highway",
+        idea="does a norm layer help the head with a highway",
+        expects="a layer norm keeps the block's output in the range of the projected "
+        "input it is mixed with, so it should help; a batch norm less, with batches "
+        "of 64",
         changes={"norm": "Choice(['none', 'layer', 'batch'])"},
     ),
 )  # fmt: skip
@@ -238,16 +245,17 @@ def space_of(
     return {**handed_out, **changes_of(key, plan)}
 
 
-# ---- what the student writes into study.py ---------------------------------------------
+# ---- what the student writes into study.toml and study.py ------------------------------
 
 
-ANSWERED = ("STUDY", "IDEA", "EXPECTS", "SPACE", "MINUTES")
+ANSWERED = ("study", "idea", "builds_on", "expects", "minutes")
 
 
 @dataclass(frozen=True)
 class Answers:
-    """The answers at the top of `study.py`. `builds_on` holds the names of the ideas
-    the study builds on; empty, it builds on the idea handed out with the lesson."""
+    """The answers of a student: the keys of `study.toml`, and the `SPACE` of
+    `study.py`. `builds_on` holds the names of the ideas the study builds on; empty, it
+    builds on the idea handed out with the lesson."""
 
     study: str
     idea: str
@@ -256,50 +264,42 @@ class Answers:
     space: dict[str, str]
     minutes: float
 
-    def source(self, name: str) -> str:
-        """The assignment of `name` as the student types it."""
-        if name == "STUDY":
-            return f"STUDY = {json.dumps(self.study)}\n"
-        if name == "IDEA":
-            if not self.builds_on:
-                parents = f"Idea.handed_out({LESSON}).name"
-            elif len(self.builds_on) == 1:
-                parents = json.dumps(self.builds_on[0])
-            else:
-                parents = "[" + ", ".join(map(json.dumps, self.builds_on)) + "]"
-            return f"IDEA = Idea.of({json.dumps(self.idea)}, builds_on={parents})\n"
-        if name == "EXPECTS":
-            return f"EXPECTS = {json.dumps(self.expects)}\n"
-        if name == "SPACE":
-            entries = "".join(
-                f"        {json.dumps(k)}: {v},\n" for k, v in self.space.items()
-            )
-            return f"SPACE = Space(\n    {{\n{entries}    }}\n)\n"
-        if name == "MINUTES":
-            return f"MINUTES = {self.minutes:g}\n"
-        raise KeyError(name)
+    def line(self, key: str) -> str:
+        """The line of `key` in `study.toml`, as the student types it."""
+        if key == "builds_on":
+            if len(self.builds_on) > 1:
+                return f"builds_on = {json.dumps(list(self.builds_on))}\n"
+            return f"builds_on = {json.dumps(''.join(self.builds_on))}\n"
+        if key == "minutes":
+            return f"minutes = {self.minutes:g}\n"
+        if key in ("study", "idea", "expects"):
+            return f"{key} = {json.dumps(getattr(self, key))}\n"
+        raise KeyError(key)
+
+    def space_source(self) -> str:
+        """The assignment of `SPACE` in `study.py`, as the student types it."""
+        entries = "".join(
+            f"        {json.dumps(k)}: {v},\n" for k, v in self.space.items()
+        )
+        return f"SPACE = Space(\n    {{\n{entries}    }}\n)\n"
 
 
-def assignments(text: str) -> dict[str, ast.Assign]:
-    """The top-level assignments of `study.py` that hold an answer, by name."""
-    out = {}
+def space_assignment(text: str) -> ast.Assign:
+    """The top-level assignment of `SPACE` in `study.py`."""
     for node in ast.parse(text).body:
         if (
             isinstance(node, ast.Assign)
             and len(node.targets) == 1
             and isinstance(node.targets[0], ast.Name)
-            and node.targets[0].id in ANSWERED
+            and node.targets[0].id == "SPACE"
         ):
-            out[node.targets[0].id] = node
-    missing = [name for name in ANSWERED if name not in out]
-    if missing:
-        raise Stop(f"study.py: no assignment of {missing} at the top level")
-    return out
+            return node
+    raise Stop("study.py: no assignment of SPACE at the top level")
 
 
 def handed_out_space(text: str) -> dict[str, str]:
     """The entries of `SPACE` in `study.py` as handed out, each value as typed."""
-    value = assignments(text)["SPACE"].value
+    value = space_assignment(text).value
     if not (
         isinstance(value, ast.Call)
         and value.args
@@ -315,12 +315,22 @@ def handed_out_space(text: str) -> dict[str, str]:
 
 
 def edit_study(text: str, answers: Answers) -> str:
-    """`study.py` with the student's answers in place of the assignments of `ANSWERED`;
-    the questions above them stay as they are."""
+    """`study.py` with the student's space in place of the `SPACE` handed out."""
     lines = text.splitlines(keepends=True)
-    found = assignments(text)
-    for name, node in sorted(found.items(), key=lambda kv: -kv[1].lineno):
-        lines[node.lineno - 1 : node.end_lineno] = [answers.source(name)]
+    node = space_assignment(text)
+    lines[node.lineno - 1 : node.end_lineno] = [answers.space_source()]
+    return "".join(lines)
+
+
+def edit_answers(text: str, answers: Answers) -> str:
+    """`study.toml` with the student's answers in place of the keys of `ANSWERED`; the
+    questions above them, and the keys the student leaves alone, stay as they are."""
+    lines = text.splitlines(keepends=True)
+    for key in ANSWERED:
+        at = [i for i, line in enumerate(lines) if re.match(rf"{key}\s*=", line)]
+        if len(at) != 1:
+            raise Stop(f"study.toml: {len(at)} lines that set {key}, expected one")
+        lines[at[0]] = answers.line(key)
     return "".join(lines)
 
 
@@ -827,21 +837,23 @@ class Rehearsal:
         answers = Answers(
             study=planned.study,
             idea=planned.idea,
-            # a first study keeps the handed-out idea as study.py names it
+            # a first study leaves builds_on empty: the idea handed out
             builds_on=() if on_root else parents,
             expects=planned.expects,
             space=space_of(planned.key, PLAN, handed_out),
             minutes=self.minutes,
         )
-        path = course / STUDY_FILE
-        path.write_text(
-            edit_study(path.read_text(encoding="utf-8"), answers), encoding="utf-8"
-        )
+        for file, edit in ((ANSWERS_FILE, edit_answers), (STUDY_FILE, edit_study)):
+            path = course / file
+            path.write_text(
+                edit(path.read_text(encoding="utf-8"), answers), encoding="utf-8"
+            )
+        typed = [*map(answers.line, ANSWERED), answers.space_source()]
         self.step(
-            f"{who} answers the questions of exercises/study.py for {planned.key}:\n"
-            + "".join("    " + answers.source(name).replace("\n", "\n    ").rstrip() + "\n"
-                      for name in ANSWERED)
-        )  # fmt: skip
+            f"{who} answers the questions of exercises/study.toml for {planned.key}, "
+            "and sets SPACE in exercises/study.py:\n"
+            + "".join("    " + t.replace("\n", "\n    ").rstrip() + "\n" for t in typed)
+        )
         out = self.run(["make", "study", f"LESSON={LESSON}"], course, who)
         outcome = Outcome(planned, parents)
         for line in out.splitlines():
@@ -1061,28 +1073,24 @@ def planned_warnings(store: Path, minutes: float) -> dict[str, str]:
     """`file_warnings` for this machine: a study's trials from the cost of a trial on
     the handed-out search and the epochs and repeats of the lesson's harness, the
     teacher's runs from the handed-out studies of `store`."""
-    import importlib.util
+    import importlib
 
     import optuna
 
     from hpo.record.runs import StudyLog
     from hpo.record.store import Store
 
-    folder = str((COURSE_ROOT / HARNESS).parent)
+    # the lesson's exercises are a package of its folder
+    folder = str(COURSE_ROOT / LESSON_FOLDER)
     sys.path.insert(0, folder)
     try:
-        spec = importlib.util.spec_from_file_location(
-            "rehearsed_harness", COURSE_ROOT / HARNESS
-        )
-        assert spec is not None and spec.loader is not None
-        harness = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(harness)
+        harness = importlib.import_module("exercises.harness").HARNESS
     finally:
         sys.path.remove(folder)
     if store.name != "studies.db":
         raise Stop(f"--store names {store}; a store is a studies.db")
     like = StudyLog.load(HANDED_OUT_STUDY, Store(store.parent))
-    seconds = like.seconds_per_trial(harness.EPOCHS)
+    seconds = like.seconds_per_trial(harness.epochs)
     url = f"sqlite:///{store}"
     held = optuna.get_all_study_names(url)
     states = (optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.PRUNED)
@@ -1091,7 +1099,7 @@ def planned_warnings(store: Path, minutes: float) -> dict[str, str]:
         for n in HANDED_OUT_STUDIES
         if n in held
     )
-    return file_warnings(PLAN, run_files(minutes, seconds, harness.REPEATS), handed_out)
+    return file_warnings(PLAN, run_files(minutes, seconds, harness.repeats), handed_out)
 
 
 def main() -> None:

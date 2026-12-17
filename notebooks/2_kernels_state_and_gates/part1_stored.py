@@ -1,10 +1,8 @@
 """The stored results of Part 1 of `04_exercise.ipynb`, for a student who runs it with
-`QUICK = True`: three pictures in `img/`, drawn from one full run of Part 1 in the store.
+`QUICK = True`: three pictures in `img/`, drawn from the rows one full run of Part 1
+kept (`RUNS.results()`). Nothing is trained here; from the lesson folder:
 
-    uv run notebooks/2_kernels_state_and_gates/part1_stored.py
-
-It reads the latest session of `lesson2-notebook-runs` and the trials of the same
-session of `lesson2-notebook`, so run Part 1 in full first. Nothing is trained here.
+    uv run python part1_stored.py
 """
 
 from pathlib import Path
@@ -12,29 +10,20 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from optuna.trial import FrozenTrial, TrialState
+from exercises.data import CLASSES
+from exercises.notebook_helper import RUNS, compare_on
 
+from hpo.exercise.notebook import Row
 from hpo.measure import Comparison
-from hpo.record import StudyLog
 
-OBJECTIVE = "macro_recall"
-CLASSES = ["N", "S", "V"]
-AXES = ["kernel_size", "width", "depth", "downsample", "skip", "gate", "lr"]
+AXES = ["kernel_size", "width", "depth", "downsample", "skip", "lr"]
 IMG = Path(__file__).parent / "img"
 
 
-def repeats(trial: FrozenTrial) -> np.ndarray:
-    """The objective of every repeat of a logged run (step = repeat)."""
-    return np.array(
-        [trial.intermediate_values[k] for k in sorted(trial.intermediate_values)]
-    )
-
-
-def compare_on(ax: plt.Axes, rows: list[Comparison]) -> None:
-    """The notebook's `compare`: mean ± std and every repeat, the first row on top."""
+def labelled(ax: plt.Axes, rows: list[Comparison]) -> None:
+    """`compare_on`, with the mean ± std and the difference in points over every row."""
+    compare_on(ax, rows)
     for y, row in enumerate(rows):
-        ax.errorbar(row.mean, y, xerr=row.std, fmt="o", color="tab:blue", capsize=4)
-        ax.scatter(row.values, [y] * len(row.values), color="tab:blue", alpha=0.3, s=14)
         label = f"{row.mean:.3f} ± {row.std:.3f}"
         if row.points is not None:
             label += f"   {row.points:+.2f} pt"
@@ -46,36 +35,37 @@ def compare_on(ax: plt.Axes, rows: list[Comparison]) -> None:
             ha="center",
             fontsize=9,
         )
-    ax.set_yticks(range(len(rows)), [r.name for r in rows])
-    ax.set_ylim(len(rows) - 0.4, -0.6)
-    ax.set_xlabel(OBJECTIVE)
-    ax.spines[["top", "right"]].set_visible(False)
+
+
+def values(row: Row) -> np.ndarray:
+    """The objective of every repeat of a kept run."""
+    return np.array(row["values"])
 
 
 def main() -> None:
+    objective = RUNS.objective
+    stored = RUNS.stored()
+    missing = {"E3 search", "handed-out design", "winner", "winner, balanced loss"}
+    missing -= set(stored)
+    if missing:
+        raise SystemExit(
+            f"{RUNS.results()} holds no {sorted(missing)}: run Part 1 of "
+            "04_exercise.ipynb in full first"
+        )
     IMG.mkdir(exist_ok=True)
-    runs = StudyLog.load("lesson2-notebook-runs").study.trials
-    session = max(t.user_attrs["session"] for t in runs)
-    named = {
-        t.user_attrs["name"]: t for t in runs if t.user_attrs["session"] == session
-    }
-    search = [
-        t
-        for t in StudyLog.load("lesson2-notebook").study.trials
-        if t.user_attrs.get("session") == session and t.state == TrialState.COMPLETE
-    ]
-    print(f"session {session}: {len(search)} trials, runs {sorted(named)}")
-    df = pd.DataFrame([{OBJECTIVE: t.value, **t.params} for t in search])
+    trials = [stored[name] for name in stored["E3 search"]["trials"]]
+    df = pd.DataFrame(trials)
+    print(f"{len(df)} trials, runs from {RUNS.results()}")
 
     # E3: every trial of the search, one panel per axis
     fig, panels = plt.subplots(1, len(AXES), figsize=(18, 3), sharey=True)
     for ax, axis in zip(panels, AXES, strict=True):
-        values = df[axis].astype(str) if df[axis].dtype == bool else df[axis]
-        ax.scatter(values, df[OBJECTIVE], alpha=0.6)
+        axis_values = df[axis].astype(str) if df[axis].dtype == bool else df[axis]
+        ax.scatter(axis_values, df[objective], alpha=0.6)
         ax.set_xlabel(axis)
         if axis in ("width", "lr"):
             ax.set_xscale("log")
-    panels[0].set_ylabel(OBJECTIVE)
+    panels[0].set_ylabel(objective)
     plt.suptitle(
         f"stored: the {len(df)} trials of one full run of the search",
         x=0.1,
@@ -86,15 +76,16 @@ def main() -> None:
     plt.close(fig)
 
     # E4: the winner rerun against the handed-out design
-    design = repeats(named["handed-out design"])
-    winner = repeats(named["winner"])
+    design = values(stored["handed-out design"])
+    winner_row = stored["winner"]
+    winner = values(winner_row)
     best = {
-        k: v
-        for k, v in named["winner"].params.items()
-        if k in AXES and not isinstance(v, float)
-    } | {"lr": f"{named['winner'].params['lr']:.1e}"}
+        k: winner_row[k]
+        for k in AXES
+        if k in winner_row and not isinstance(winner_row[k], float)
+    } | {"lr": f"{winner_row['lr']:.1e}"}
     fig, ax = plt.subplots(figsize=(8, 2.2))
-    compare_on(
+    labelled(
         ax,
         [
             Comparison.of(f"handed-out design, {len(design)} runs", design),
@@ -104,7 +95,7 @@ def main() -> None:
         ],
     )
     ax.set_title(
-        f"stored: the winner's one run in the search {df[OBJECTIVE].max():.3f}\n"
+        f"stored: the winner's one run in the search {df[objective].max():.3f}\n"
         + ", ".join(f"{k} {v}" for k, v in best.items()),
         loc="left",
         fontsize=9,
@@ -114,32 +105,30 @@ def main() -> None:
     plt.close(fig)
 
     # E5: the same winner on the plain and on the balanced loss
-    balanced = named["winner, balanced loss"]
+    balanced = stored["winner, balanced loss"]
     fig, (ax, table) = plt.subplots(
         2, 1, figsize=(8, 3.2), gridspec_kw={"height_ratios": [2.2, 1]}
     )
-    compare_on(
+    labelled(
         ax,
         [
             Comparison.of(f"winner, plain loss, {len(winner)} runs", winner),
             Comparison.of(
                 f"winner, balanced loss, {len(winner)} runs",
-                repeats(balanced),
+                values(balanced),
                 versus=winner,
             ),
         ],
     )
     ax.set_title("stored: the loss steers, the metric judges", loc="left", fontsize=9)
-    rows = []
-    for name, trial in [("plain loss", named["winner"]), ("balanced loss", balanced)]:
-        m = trial.user_attrs["metrics"]
-        rows.append(
-            [name, f"{m['accuracy']:.3f}", f"{m['macro_recall']:.3f}"]
-            + [f"{m['recall'][c]:.2f}" for c in CLASSES]
-        )
+    cells = [
+        [name, f"{row['accuracy']:.3f}", f"{row['macro_recall']:.3f}"]
+        + [f"{row['recall'][c]:.2f}" for c in CLASSES]
+        for name, row in [("plain loss", winner_row), ("balanced loss", balanced)]
+    ]
     table.axis("off")
     table.table(
-        cellText=rows,
+        cellText=cells,
         colLabels=["", "accuracy", "macro recall"] + [f"recall {c}" for c in CLASSES],
         loc="center",
         cellLoc="center",

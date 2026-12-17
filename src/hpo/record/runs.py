@@ -237,6 +237,13 @@ def _distribution(
     return None
 
 
+def _values(distribution: BaseDistribution) -> str:
+    """The kind of value a param is stored as: its choices, or a number."""
+    if isinstance(distribution, CategoricalDistribution):
+        return f"one of {list(distribution.choices)}"
+    return "a whole number" if isinstance(distribution, IntDistribution) else "a number"
+
+
 def same_axes(held: str, given: str) -> bool:
     """Two lines of `Space.line()` hold the same axes, in whatever order they are listed."""
     return sorted(held.split(" | ")) == sorted(given.split(" | "))
@@ -513,6 +520,11 @@ class StudyLog:
             else:
                 given[key] = value.item() if isinstance(value, np.generic) else value
                 distributions[key] = dist
+        problem = self._held_otherwise(distributions)
+        if problem is not None:
+            if not self.store.testing:
+                raise ValueError(problem)
+            self.study = self._started_again()
         # a record that cannot be written raises before a trial exists
         record = RunRecord.of_results(
             role,
@@ -531,6 +543,47 @@ class StudyLog:
         self.record(trial, record, architecture, design)
         self.study.tell(trial, float(values.mean()))
         return trial.number
+
+    def _held_otherwise(
+        self, distributions: Mapping[str, BaseDistribution]
+    ) -> str | None:
+        """Why this study cannot take a run with params under `distributions`, or None.
+        Optuna holds a param to one kind of value for the whole study, and a
+        categorical param to one list of choices."""
+        held: dict[str, BaseDistribution] = {}
+        for trial in self.study.get_trials(deepcopy=False):
+            for key, distribution in trial.distributions.items():
+                held.setdefault(key, distribution)
+        for key, given in distributions.items():
+            before = held.get(key)
+            if before is None or _values(before) == _values(given):
+                continue
+            return (
+                f"the study {self.name!r} holds runs with the param {key!r} as "
+                f"{_values(before)}, and this run gives it as {_values(given)}: two "
+                "kinds of value cannot be read on one axis, so give the study of this "
+                "run another name"
+            )
+        return None
+
+    def _started_again(self) -> optuna.Study:
+        """This study without its trials, with the attrs it carried: the tester's store
+        only says whether the code runs."""
+        held = self.study
+        attrs, metric_names = dict(held.user_attrs), held.metric_names
+        optuna.delete_study(study_name=held.study_name, storage=self.store.url)
+        study = optuna.create_study(
+            study_name=held.study_name,
+            storage=self.store.url,
+            direction=held.direction,
+            sampler=held.sampler,
+            pruner=held.pruner,
+        )
+        if metric_names:
+            study.set_metric_names(metric_names)
+        for key, value in attrs.items():
+            study.set_user_attr(key, value)
+        return study
 
     def optimize(
         self,

@@ -1,0 +1,22 @@
+# Your study of lesson 4: what you answer before it runs. `make study LESSON=4` reads
+# this file; a study does not start while study, idea or expects is empty.
+
+# What is your study called? Your first name, a dash, and what it studies, in lowercase
+# letters, digits and dashes: "sam-attention-on-few-opinions".
+study = ""
+
+# What does your study investigate, in a few words of your own?
+idea = ""
+
+# The idea yours builds on: an idea of the class, by its name as `make dashboard LESSON=4`
+# shows it ("blissful-bee-18"), or a list of such names. Empty: the exercise as handed out.
+builds_on = ""
+
+# What do you expect to happen, and why? One line, written before you run.
+expects = ""
+
+# The metric the search chooses on: the macro F1 on the validation opinions.
+objective = "macro_f1"
+
+# The minutes you give this study, on this machine.
+minutes = 10

@@ -133,10 +133,10 @@ class Space(Mapping[str, Axis | Param]):
         for axis in options:
             if axis not in self.axes:
                 raise ValueError(
-                    f"SPACE has no axis {axis!r}, which designs.py marks "
-                    f"@option({axis!r}): add it to SPACE, as {axis!r}: "
-                    f"Choice([False, True]) to search it or {axis!r}: False to leave "
-                    "the stage out of every trial"
+                    f"SPACE has no axis {axis!r}, an option of the design in "
+                    f"designs.py: add it to SPACE, as {axis!r}: Choice([False, True]) "
+                    f"to search it or {axis!r}: False to leave the block out of every "
+                    "trial"
                 )
         used = set(choices) | set(trainer)
         for key in self.axes:
@@ -144,5 +144,5 @@ class Space(Mapping[str, Axis | Param]):
                 raise ValueError(
                     f"SPACE has the axis {key!r}, which neither the design nor the "
                     f"trainer uses: give Config in designs.py a field {key!r} and a "
-                    "stage that reads it, or take it out of SPACE"
+                    "block that reads it, or take it out of SPACE"
                 )

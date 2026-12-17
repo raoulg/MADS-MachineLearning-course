@@ -1,11 +1,13 @@
-"""The plan, the edit of study.py and the guards of `scripts/class_rehearsal.py`; nothing
+"""The plan, the edit of a student's study and the guards of `scripts/class_rehearsal.py`; nothing
 here trains or downloads."""
 
 import dataclasses
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -21,10 +23,13 @@ from run_submission import (  # ty: ignore[import-not-found]
     idea_name,
 )
 
+from hpo.exercise import Questions
+from hpo.record import Idea
 from hpo.search import Choice, Float, Int
 
 ROOT = Path(__file__).resolve().parents[1]
 STUDY = ROOT / rehearsal.STUDY_FILE
+ANSWERS = ROOT / rehearsal.ANSWERS_FILE
 
 
 def test_the_plan_is_a_dag_whose_rounds_name_earlier_parents() -> None:
@@ -82,72 +87,92 @@ def test_a_child_searches_what_its_parents_changed_and_its_own() -> None:
     c2 = rehearsal.space_of("c2", rehearsal.PLAN, handed_out)
     assert c2["n_hidden_layers"] == "Int(1, 3)"  # from a1, through b1
     assert c2["dropout"] == "Float(0.0, 0.7)"  # from c1
-    assert (c2["skip"], c2["gate"]) == ("True", "True")
-    assert c2["epochs"] == "EPOCHS"  # as handed out
+    assert c2["skip"] == "Choice(['add', 'highway'])"  # its own, over both parents
+    assert c2["epochs"] == "HARNESS.epochs"  # as handed out
     for p in rehearsal.PLAN:
         assert rehearsal.space_of(p.key, rehearsal.PLAN, handed_out).keys() == (
             handed_out.keys()
         )
 
 
-def load_study(path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    # the placeholder login of notebooktester, so importing never asks gh
+def load_study(exercises: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """`study.py` of the exercises folder `exercises`, loaded as the package it is."""
+    # the placeholder login of notebooktester, so an idea never asks gh who you are
     monkeypatch.setenv("NOTEBOOKTESTER_RUNNING", "1")
-    monkeypatch.syspath_prepend(str(STUDY.parent))
-    spec = importlib.util.spec_from_file_location("rehearsal_study", path)
+    package = "rehearsal_exercises"
+    spec = importlib.util.spec_from_file_location(
+        package, exercises / "__init__.py", submodule_search_locations=[str(exercises)]
+    )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, package, module)
     spec.loader.exec_module(module)
-    return module
+    for name in ("designs", "data", "harness", "study"):
+        monkeypatch.delitem(sys.modules, f"{package}.{name}", raising=False)
+    return importlib.import_module(f"{package}.study")
 
 
 @pytest.mark.parametrize(
     "builds_on", [(), ("blissful-bee-18",), ("blissful-bee-18", "zany-heron-41")]
 )
-def test_the_edit_of_study_py_imports_and_carries_the_answers(
+def test_the_edited_study_runs_on_the_answers_and_the_space_of_the_student(
     builds_on: tuple[str, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    exercises = tmp_path / "exercises"
+    shutil.copytree(
+        STUDY.parent, exercises, ignore=shutil.ignore_patterns("__pycache__")
+    )
     text = STUDY.read_text(encoding="utf-8")
     space = rehearsal.handed_out_space(text) | {
         "hidden_dim": "Int(256, 2048, log=True)",
         "dropout": "Float(0.0, 0.7)",
         "norm": "Choice(['none', 'layer'])",
-        "gate": "True",
+        "skip": "'highway'",
     }
     answers = rehearsal.Answers(
-        study="c-skip-and-gate",
-        idea="skip and gate together on a wide head",
+        study="c-skip-or-highway",
+        idea="skip or highway on a wide head",
         builds_on=builds_on,
         expects="both together beat either alone",
         space=space,
         minutes=1.5,
     )
-    path = tmp_path / "study.py"
-    path.write_text(rehearsal.edit_study(text, answers), encoding="utf-8")
-    study = load_study(path, monkeypatch)
+    (exercises / "study.py").write_text(
+        rehearsal.edit_study(text, answers), encoding="utf-8"
+    )
+    handed_out = ANSWERS.read_text(encoding="utf-8")
+    (exercises / "study.toml").write_text(
+        rehearsal.edit_answers(handed_out, answers), encoding="utf-8"
+    )
+    study = load_study(exercises, monkeypatch)
+    questions = Questions.read(exercises / "study.toml", lesson=1)
 
-    assert study.STUDY == "c-skip-and-gate"
-    assert study.IDEA.words == "skip and gate together on a wide head"
-    handed_out = study.Idea.handed_out(1).name
-    assert study.IDEA.parents == (tuple(sorted(builds_on)) or (handed_out,))
-    assert study.EXPECTS == "both together beat either alone"
-    assert study.MINUTES == 1.5
+    assert questions.study == "c-skip-or-highway"
+    assert questions.idea.words == "skip or highway on a wide head"
+    root = Idea.handed_out(1).name
+    assert questions.idea.parents == (tuple(sorted(builds_on)) or (root,))
+    assert questions.expects == "both together beat either alone"
+    assert questions.minutes == 1.5
+    assert questions.objective == "accuracy"  # a key the student left alone
     assert study.SPACE["hidden_dim"] == Int(256, 2048, log=True)
     assert study.SPACE["dropout"] == Float(0.0, 0.7)
     assert study.SPACE["norm"] == Choice(["none", "layer"])
-    assert study.SPACE["gate"] is True
+    assert study.SPACE["skip"] == "highway"
     assert list(study.SPACE) == list(space)
     # the questions above the answers stay
-    assert "# What do you expect to happen, and why?" in path.read_text(
-        encoding="utf-8"
-    )
+    assert "# What do you expect to happen, and why?" in (
+        exercises / "study.toml"
+    ).read_text(encoding="utf-8")
 
 
-def test_an_edit_of_a_study_py_without_an_answer_is_refused() -> None:
-    text = STUDY.read_text(encoding="utf-8").replace("MINUTES = ", "BUDGET = ")
+def test_an_edit_of_a_study_file_without_a_question_is_refused() -> None:
     answers = rehearsal.Answers("a-x", "words of an idea", (), "expects", {}, 1)
-    with pytest.raises(rehearsal.Stop, match="MINUTES"):
-        rehearsal.edit_study(text, answers)
+    text = ANSWERS.read_text(encoding="utf-8").replace("minutes = ", "budget = ")
+    with pytest.raises(rehearsal.Stop, match="minutes"):
+        rehearsal.edit_answers(text, answers)
+    without_space = STUDY.read_text(encoding="utf-8").replace("SPACE = ", "AXES = ")
+    with pytest.raises(rehearsal.Stop, match="SPACE"):
+        rehearsal.edit_study(without_space, answers)
 
 
 def executable(path: Path, text: str) -> Path:

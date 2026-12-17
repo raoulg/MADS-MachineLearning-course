@@ -39,12 +39,12 @@ tells you which you have). The plain form is what the `Makefile` recipe runs.
 
 | Action | Lesson | With make | Without make |
 | --- | --- | --- | --- |
-| run the study | 1 | `make study` or `make study LESSON=1` | `uv run notebooks/1_representation_and_head/exercises/study.py` |
-| run the study | 2 | `make study LESSON=2` | `uv run notebooks/2_kernels_state_and_gates/exercises/study.py` |
-| run the study | 3 | `make study LESSON=3` | `uv run notebooks/3_scaling_and_search/exercises/study.py` |
-| run the study | 4 | `make study LESSON=4` | `uv run notebooks/4_language/exercises/study.py` |
+| run the study | 1 | `make study` or `make study LESSON=1` | `cd notebooks/1_representation_and_head && uv run python -m exercises.study` |
+| run the study | 2 | `make study LESSON=2` | `cd notebooks/2_kernels_state_and_gates && uv run python -m exercises.study` |
+| run the study | 3 | `make study LESSON=3` | `cd notebooks/3_scaling_and_search && uv run python -m exercises.study` |
+| run the study | 4 | `make study LESSON=4` | `cd notebooks/4_language && uv run python -m exercises.study` |
 | run the study | 5 | `make study LESSON=5` | `uv run notebooks/5_unsupervised/exercises/study.py` |
-| run the study | 6 | `make study LESSON=6` | `uv run notebooks/6_uncertainty/exercises/study.py` |
+| run the study | 6 | `make study LESSON=6` | `cd notebooks/6_uncertainty && uv run python -m exercises.study` |
 | read the student's own runs | any | `make optuna-dashboard` | `uv run optuna-dashboard sqlite:///artefacts/optuna/studies.db --artifact-dir artefacts/optuna/artifacts --port 8088` |
 | build and open the student's page | any | `make page LESSON=<N>` | `uv run scripts/study_page.py --lesson <N> --open` |
 | hand in | 1 | `make share LESSON=1` | `uv run scripts/submit_runs.py --lesson 1` |
@@ -91,7 +91,7 @@ In lesson 4 a batch is an opinion's two streams as `Padded` batches, the chunk v
 the legal patterns, and the objective is `macro_f1`: 13 issue areas of very unequal size.
 The harness's data knobs are `share` (the share of the training opinions) and
 `max_chunks` (the most chunks a run reads of an opinion); every run logs `n_train` and
-`chunks_read`, and its F1 per area (`f1_per_area` in `harness.py` sets runs side by side,
+`chunks_read`, and its F1 per area (`f1_per_area` in `notebook_helper.py` sets runs side by side,
 and `rows_of` gives the trials of a study as such runs).
 
 In lesson 5 the task is counting the objects in a CLEVR image (8 classes, 3 to 10
@@ -164,42 +164,38 @@ Ask whether it has run on this machine; if not, the student runs it first.
 
 **Ask:** what is the model, as blocks in order? What shape does each block take and give?
 Which block may the search leave out? Which idea does this first design build on (the
-exercise as handed out, `Idea.handed_out(<N>).name`)?
+exercise as handed out: `builds_on` stays empty)?
 
-The design is `designs.py`: a `Config` with the choices, one method per stage, and a
-`forward` that calls them in order. The vectormesh coach knows which components each
-lesson offers and holds questions for every stage of a design; take from it what this
-student can use now. A student who cannot answer the questions above yet gets a first
-design from you: the smallest model from the blocks of this lesson, with one stage the
-search may leave out. The student reads the shapes in atlas before anything trains:
+The design is `designs.py`: a `Config` with the choices, and a function that returns the
+model a config chooses, written as vectormesh blocks in a row. A choice that changes the
+wiring picks between models side by side; a block vectormesh does not have is a plain
+`nn.Module`. The `exercises/README.md` of the lesson says what every file and every
+choice is. The vectormesh coach knows which components each lesson offers and holds
+questions for every block of a design; take from it what this student can use now. A
+student who cannot answer the questions above yet gets a first design from you: the
+smallest model from the blocks of this lesson, with one block the search may leave out.
+The student reads the shapes before anything trains:
 
 ```bash
-atlas-code-nightly view notebooks/1_representation_and_head/exercises   # lesson 1
-atlas-code-nightly view notebooks/2_kernels_state_and_gates/exercises   # lesson 2
-atlas-code-nightly view notebooks/3_scaling_and_search/exercises        # lesson 3
-atlas-code-nightly view notebooks/4_language/exercises                  # lesson 4
-atlas-code-nightly view notebooks/5_unsupervised/exercises              # lesson 5
-atlas-code-nightly view notebooks/6_uncertainty/exercises               # lesson 6
+make design LESSON=<N>
 ```
+
+It builds every combination of the options and prints the shape after every block.
 
 ## 2. Build
 
-**Ask:** what is each optional stage's axis called? Are the shapes printed the ones the
+**Ask:** what is each optional block's axis called? Are the shapes printed the ones the
 sketch promised?
 
-An optional stage carries `@option("<axis>")`, has a field in `Config`, and runs under
-`if self.config.<axis>:` in `forward`. The file ends in `DESIGN = Design(...)` and
-`DESIGN.show(example, ...)`, which builds every combination of the options and prints the
-shape after every stage:
+An optional block is a `bool` field of `Config` and one line in the row:
+`Block(...) if config.<axis> else nn.Identity()`. A choice that changes the wiring is a
+second model function beside the first, and a small function that picks one of them.
+The last section of the lesson's `exercises/README.md` shows both. After a change,
+`make design LESSON=<N>` again.
 
-```bash
-uv run notebooks/1_representation_and_head/exercises/designs.py   # lesson 1
-uv run notebooks/2_kernels_state_and_gates/exercises/designs.py    # lesson 2
-uv run notebooks/3_scaling_and_search/exercises/designs.py         # lesson 3
-uv run notebooks/4_language/exercises/designs.py                   # lesson 4
-uv run notebooks/5_unsupervised/exercises/designs.py               # lesson 5
-uv run notebooks/6_uncertainty/exercises/designs.py                # lesson 6
-```
+Lesson 5's design is a class with one method per stage: an optional stage carries
+`@option("<axis>")`, has a field in `Config`, and runs under `if self.config.<axis>:` in
+`forward`.
 
 ## 3. Baseline
 
@@ -225,34 +221,38 @@ what do those minutes buy on their machine?
 
 A study fits its budget. One student has more hours, another a faster machine, and
 together those set how many trials, how much data and how long a run they can afford:
-`make study` turns `MINUTES` into trials at what a trial of Part 1 cost on their machine.
+`make study` turns their `minutes` into trials at what a trial of Part 1 cost on their machine.
 Ask what they trade to stay within it: fewer axes, a smaller share of the data, a narrower
 range, fewer experiments. Which axes do the trials they can afford cover well enough to
 read?
 
-The answers become the six settings at the top of `study.py`: `STUDY`, `IDEA`
-(`Idea.of(..., builds_on=...)`), `EXPECTS`, `OBJECTIVE`, `SPACE` and `MINUTES`. Every
-option of the design needs an axis in `SPACE`, searched or fixed. The class reads `IDEA`
-and `EXPECTS`, so they stay true to the student: a guess is enough for `EXPECTS`, and so
-is "I do not know yet, I want to see what it does". When you proposed the experiment,
-`IDEA` is what the two of you agreed on, in words the student recognises, and you may
-suggest an idea of the class to build on and say why.
+The answers go into `exercises/study.toml`, one key per question: `study`, `idea`,
+`builds_on`, `expects`, `objective` and `minutes`. You write them there as the student
+said them. The space is `SPACE` in `study.py`: every option of the design needs an axis
+in it, searched or fixed. The class reads `idea` and `expects`, so they stay true to the
+student: a guess is enough for `expects`, and so is "I do not know yet, I want to see
+what it does". When you proposed the experiment, `idea` is what the two of you agreed
+on, in words the student recognises, and you may suggest an idea of the class to build
+on and say why.
+
+In lesson 5 the answers are the settings at the top of `study.py` (`STUDY`, `IDEA`,
+`EXPECTS`, `OBJECTIVE`, `MINUTES`), and `make study` asks at the terminal for the ones
+still empty.
 
 ## 5. Search
 
-**Ask:** is `study.py` set as they said? If the script refuses, what do they change: the
-space, the design, or the name of the study?
+**Ask:** are `study.toml` and `SPACE` set as they said? If the study refuses, what do
+they change: the space, the design, or the name of the study?
 
 ```bash
 make study LESSON=<N>
 ```
 
-`make study` first asks at the terminal for whatever `STUDY`, `IDEA` or `EXPECTS` still
-lacks, writes the answers into `study.py`, shows what will run and asks whether to start.
-The search stops when `MINUTES` are up, even when trials run slower than Part 1
-measured, and Ctrl-C stops it by hand; either way the winner is rerun from the trials so
-far, and the next `make study` runs the trials still left. Raise `MINUTES` to give it
-more.
+`make study` reads the answers from `study.toml` and stops with one line when `study`,
+`idea` or `expects` is still empty. The search stops when the minutes are up, even when
+trials run slower than Part 1 measured, and Ctrl-C stops it by hand; either way the
+winner is rerun from the trials so far, and the next `make study` runs the trials still
+left. Raise `minutes` to give it more.
 
 The script runs an Optuna study over the space and the design, then reruns the winner,
 the trial with the highest objective, as often as the baseline. It refuses a space that
@@ -268,7 +268,7 @@ explained here, from their own curves and trials.
 **Ask:** what did each axis do to the objective and to `train_seconds`? How far is the
 winner from the baseline, in points, and how far do they trust that difference, after
 step 3? What does it cost against the runs below it? What does that say about what they
-wrote in `EXPECTS`?
+wrote in `expects`?
 
 The highest score is interesting, but accuracy is not the only axis a model is judged on.
 Set the runs against what they cost (`train_seconds`, the parameters, and in lesson 3 the
@@ -314,7 +314,7 @@ filters, so they are there again the next time the page opens; Design shows the 
 in `page.toml`. `make page LESSON=<N> ARGS=--no-serve` opens the written file instead,
 and then a star or a title is not saved. What is the student's own stands in `exercises/page.toml` of the lesson
 folder: `message`, `picture`, `surprised` and `next`, and under `[titles]` a title of
-their own per study, by the study's name in study.py. The script creates that file with
+their own per study, by the study's name. The script creates that file with
 empty keys once the lesson has runs, and never writes it afterwards; an empty key shows
 as an open slot on the page. With no runs of the lesson in the store, `make page` stops
 and says to run the study first: that is step 5.
@@ -402,6 +402,6 @@ see every idea that made it, a row to open it with its question and the line to 
 `builds_on = "blissful-bee-18"`). Beside the lessons, the chip
 **over the lessons** opens a page of its own: per student the ideas, trials and minutes of
 training of their own studies, a bar per lesson, the most at the top, with the handed-out search left out. The line the student copies
-goes in `study.py`, and a new idea is a new `STUDY`: back to step 1. Look
+goes in `builds_on` of `study.toml`, and a new idea is a new `study`: back to step 1. Look
 in `ToM.md` at what the student now does without help, and leave that to them in the
 next round.
