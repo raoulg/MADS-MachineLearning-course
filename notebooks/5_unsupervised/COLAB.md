@@ -28,6 +28,11 @@ sign in with a Google account the first time you pick a Colab kernel.
    to allow access to your Drive; the last line of that cell says where the runs go, and
    the setup cell prints `cuda`.
 
+When a server is removed (by you, or by Colab after it stood idle), VS Code shows a
+popup that asks you to re-open the notebooks that were connected to it. Do that before
+you pick a new server: close the tab of the notebook and open the file again. A notebook
+left open keeps its link to the removed server, and its cells do not run on a new one.
+
 ## Part 2: a study of your own
 
 The server does not see your laptop, so your code goes to it by upload.
