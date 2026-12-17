@@ -24,6 +24,7 @@
 \usepackage{graphicx}
 \usepackage{caption}
 \usepackage{float}
+\usepackage{tikz-cd}
 \usepackage{hyperref}
 
 % Figures: cut from the lesson decks and the class page by slide_figures.py (img/), or
@@ -1279,5 +1280,1134 @@ So, once more: if you ask me how to get 98\% accuracy, throw a lot of weights at
 At the end of the lesson we went through the goals. Testing at equal parameters, with a control (\goal{3}{1}). The scaling laws: compute, data and parameters interact; there is room between them, as Gopher and Chinchilla show, but also a lower bound below which you overfit, so they grow together (\goal{3}{2}, \goal{3}{3}). What a highway and a mixture of experts are, that a sparse mixture uses only part of its parameters, which is why it is smart, and that you have to watch for router collapse (\goal{3}{4}, \goal{3}{5}). The four ways to search; I often use a grid first for a very coarse scan with few epochs, and then zoom in on the interesting corner with TPE (\goal{3}{6}). Successive halving, to spend the budget better (\goal{3}{7}). Learning rate schedulers, which matter most when you train longer, and so far we have mostly trained briefly (\goal{3}{8}). And the Pareto front, which is also the assignment of this week: not only the highest score, but your compute budget, used with the scaling laws in the back of your mind, comparing architectures at the same number of FLOPs (\goal{3}{9} to \goal{3}{13}).
 
 The notebooks: 3.1 is the scaling curves on Food-101, where the curves of figure~\ref{fig:law-curves} come from; 3.2 is the mixture of experts on the image mix, with the router of figure~\ref{fig:moe-split}; 3.3 is search on a budget, with TPE and successive halving; and 3.5 is the exercise, your own Pareto front within your budget.
+\newpage
+
+% ─────────────────────────────────────────────
+\section{Lesson 3, looking back: what the class found}
+\label{sec:lesson3-review}
+Lesson 4 opened with the class page of lesson 3. In general I was very pleased with what I saw there: for a large part of the class, the work you put into this exercise means you will pass the practical exam. Seven of you handed in 56 ideas and ran 801 trials on the image mix (section~\ref{sec:mix7}). What follows is what we read on the page together, and what it says about the bets you made.
+
+% ─────────────────────────────────────────────
+\subsection{What the class found}
+\label{sec:l3-class}
+
+\subsubsection{Two prices, and a niche for everyone}
+The class page offers two measures of cost. \emph{FLOPs per image} counts only the model you train: how many calculations one image costs on its way through your head. \emph{FLOPs of training} also counts how you trained it: more data or more epochs ask for more FLOPs, even when the model stays the same.
+
+Birds divide a tree: one kind has its niche at the top, another on the ground. The Pareto front of the class is the tree, and you are the birds: many of you found a niche of your own. One of you specialised at the cheap end: a small, fast model that could in principle run on a mobile phone. That is exactly what this exercise is about; it was never about the highest accuracy. Along the front you can read the trade. One model has a few points less accuracy but uses almost ten times less compute; that is its advantage. Another does a little better than its neighbour at more compute; then you look for a model that uses as much compute and gains a few points more, and choose that one.
+
+\subsubsection{A kernel bets on neighbours that are not there}
+One of you started with kernels: very cheap, at the far left of the front, but the accuracy was not great. Why not? A kernel assumes that a number is related to the numbers above, below, left and right of it. In a photo that holds: this pixel and that one are both part of the letter W, so you look at them together. But our photo has already been turned into a vector by DINOv2, 384 or 768 numbers, and number 1 has nothing to do with number 2. You can test that: shuffle the numbers of every vector in the same way, and the model trains no better and no worse. Shuffle the pixels of a photo of a cat, and a model has a very hard time recognising the cat. So here a kernel is cheap, but it solves nothing. This is the second remark on the fold in section~\ref{sec:l3-study}, answered by the runs.
+
+The same student then tried a mixture of experts, and on seeing that others reached much better scores with more FLOPs, decided to stay at the cheap end. The best cheap architecture of that search was the sparse mixture of experts.
+
+\subsubsection{The encoder sets a ceiling}
+Read the front per encoder (table~\ref{tab:l3-front}). With \texttt{dinov2-small} the class does well at the cheap end, but it never gets high: the best small trial of the class scores $0.882$, and throwing more FLOPs at it does not change that. That is not overfitting. Pulling an image through the small encoder destroys part of the information: the encoder is a bottleneck, and what it lost, no head can get back. With \texttt{dinov2-base} the scores go much higher, up to $0.905$, so the information you need is still in its vector. Base even dominates the cheap end, partly because the FLOPs per image do not count the encoder itself, and the base encoder is the more expensive one. The best trial of the class, $0.913$, joins the two: the small and the base vector side by side, $384 + 768 = 1{,}152$ numbers, into a mixture of 8 experts, with dropout $0.5$ and all the data.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rrlll@{}}
+\toprule
+FLOPs per image & accuracy & encoder & head & depth \\
+\midrule
+11 thousand & 0.640 & small & plain linear head & 1 \\
+29 thousand & 0.828 & small & mixture of 8 experts & 1 \\
+41 thousand & 0.866 & base & mixture of 4 experts & 1 \\
+76 thousand & 0.891 & base & mixture of 4 experts & 1 \\
+291 thousand & 0.905 & base & mixture of 8 experts, dropout 0.5 & 1 \\
+396 thousand & 0.911 & small + base & mixture of 8 experts, dropout 0.5 & 1 \\
+773 thousand & 0.913 & small + base & mixture of 8 experts, dropout 0.5 & 1 \\
+\bottomrule
+\end{tabular}
+\caption{Seven points of the Pareto front of the class, from the class page of lesson 3: the cheapest way the class found to each accuracy. All of them trained on all the data.}
+\label{tab:l3-front}
+\end{table}
+
+\subsubsection{No deep model on the front}
+The class tried depths of 1 to 8 layers, and not one model deeper than one layer is on the front. What does depth add? Lesson 1: a deeper model can find more complicated relations. So what does it say that depth does not pay here? The vector is already well organised. DINOv2 has pumped every image through many attention layers, the subject of lesson 4, and what comes out is a neatly ordered space: there are no complicated patterns left to untangle, and whatever complexity it did not keep is lost. The vector has hundreds of dimensions, and still a simplicity that one layer can learn.
+
+\subsubsection{Mixture of experts along the edge}
+Almost every architecture on the edge is a mixture of experts: all points of table~\ref{tab:l3-front} but the cheapest one. The lesson was built that way. I made the dataset diverse on purpose, galaxies next to dishes next to blood cells, and when you know the data is that diverse, it pays to let the model specialise inside: a simple model, because the data is not complex, but with few units per expert, each in its own niche.
+
+One of you had checked that the router did not collapse, and still saw one expert that was hardly used while about six were very active; with only six experts the model got worse. That need not be a problem. Specialising, the router may find that most of the data, say 80\%, can be handled by a few experts, and that the remaining 20\% is odd: galaxies that are smeared out, traffic signs seen from a strange angle, a dish that looks like nothing else. It can pay to split that difficult part over two experts that specialise in it. One expert might take the blue flowers, which look very much alike, and learn to look at the shape of the petals.
+
+So a mixture of experts suits you when you suspect the data is diverse and internal specialisation pays, and above all when you have a lot of data: I turned the amount up on purpose, to 164 thousand images. Each expert sees only part of the data, so the more experts, the more data you need; in return the model computes with one expert at a time. That is the trade-off between complexity and speed, and that is why you find mixtures of experts in language models as well (section~\ref{sec:moe}).
+
+\subsubsection{Parameters per image}
+The learning curves of the class (figure~\ref{fig:l3-class-curves}) show overfitting, and not only in the large models. The test loss turns up while the train loss keeps falling: the model learns its training set by heart. On the class page you can also group these panels by parameters per image, and that is the better question. A model with 0.2 parameters per image does not overfit: there is a lot of data for its parameters. A model of the same order of size, trained on very little data, has 5 parameters per image, and those five parameters can devote their lives to classifying that one image: if the pixel at the top right is green and the one at the bottom right is yellow, it is this class. That is noise. So it is not the number of parameters that overfits, but the number of parameters for the data you have: you scaled the parameters and did not add the data (section~\ref{sec:scaling}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson3/class_curves.png}
+\caption{Train and test loss after every epoch of the handed-out search, a line per trial, by the number of parameters of the model.}
+\label{fig:l3-class-curves}
+\end{figure}
+
+\subsubsection{Dropout pays on a large model}
+The heatmap of dropout against parameters on the class page shows the same thing from the other side. In the columns with many parameters, the cells with more dropout score higher: there it pays to add dropout. In the columns with few parameters it is the other way round: let the dropout grow, and the score goes down a little. Dropout protects against a large number of parameters. With few parameters, it takes away capacity the model needs; with many, it keeps them from memorising. The differences between the cells are small, because every cell is a mean over trials that differ in much more than their dropout, and some cells hold only a few trials. Read it as a direction.
+
+% ─────────────────────────────────────────────
+\subsection{What this means for the exam}
+\label{sec:l3-exam}
+
+\subsubsection{Reaching the edge means you can iterate}
+If you managed to get to the edge of the front, that tells me you can iterate. I see the process in your runs: you started with a model, kept experimenting and improving, and pushed it up by changing the architecture. That only works if you understand what you are doing, and then you can do the practical exam too. One of you said that at first it was a search, and that it helped to write out how an image goes through the encoder into a vector. That is the point: you have become more comfortable with what the knobs are and what happens when you turn them. This exercise could have been a final assignment.
+
+Today brings a new tool, attention. It is just another layer, like a kernel or a state: sometimes it works, sometimes it does not, and the process does not change. When someone at work asks you in two months whether you can build a model, you have a map in your head of where to start, and when you overfit, you know which knob to turn. Every dataset is different, which is why the course on data analysis and visualisation belongs with this one: how diverse is my data, what happens in it? There is no guaranteed answer, only guidelines; and one of them is: if it is images, start with a model from Hugging Face.
+
+\subsubsection{From 91 to 95 percent}
+Suppose your client says: 91\% is nice, but I need 95\%. Another encoder, one of you said; but suppose you have tried twenty. More data does not really help here, as the encoder sets the ceiling. What you can do is train the encoder itself, if you have a machine that can. Step 1 is what you did this week: train your head on the frozen encoder. Step 2: unfreeze the last two layers of the encoder and train them along with your head, at a very low learning rate. DINOv2 was trained on 142 million images, and you do not want to ruin that with large steps; you want head and encoder to fit each other better, and that gets you the last few percent. If your boss then wants 98\%, step 3: unfreeze a few layers more, again in small steps. With enough data, a good computer and a month of work, you get there. On a laptop it would be very slow: making the cache of this dataset took an hour and a half on my machine, and training through the encoder costs that many times over.
+
+\subsubsection{What I look at in the final assignment}
+One of you asked what the final assignment is graded on. Two things. The first is creativity: whether you think out of the box, find a paper, and dare to step outside the range of settings I hand out. The second is whether you can go through this process on your own, wherever you are: you see something, try it, think ``this does not work, why not?'', try a new idea, ``that works even worse'', and then ``now it works, why?'' I do not look at one final model, but at that constant link between theory, what you see, and the next experiment. Why do the kernels not work? What is the assumption of a kernel? Then maybe I should give the kernels up. The final assignment is handed out after dinner in the last lesson, after some theory, and before you go home everyone has it running.
+\newpage
+
+% ─────────────────────────────────────────────
+\section{Lesson 4: Language and attention}
+\label{sec:lesson4}
+Today is about text. The data is new: opinions of the Supreme Court of the United States (SCOTUS), each to be classified into one of 13 areas of law, and the opinions are long. The tool is new as well: attention, the layer at the heart of every large language model of today. But the process is the one you know: a new layer is a new bet on the structure of your data, and you find out with experiments where it pays.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/map.png}
+\caption{Six parts: why attention, from text to tokens, attention, long documents, retrieve and rerank, two streams.}
+\label{fig:l4-map}
+\end{figure}
+
+The six parts (figure~\ref{fig:l4-map}). \emph{Why attention}: the assumption it makes about the data. \emph{From text to tokens}: how text becomes vectors at all, and how much text fits in a model at once. \emph{Attention}: the formula, and what it needs around it. \emph{Long documents}: what you do with a text that does not fit. \emph{Retrieve and rerank}: searching your own documents with vectors. And \emph{two streams}: a feature you design yourself beside the vectors of a language model, and the design of your own study.
+
+% ─────────────────────────────────────────────
+\subsection{Why attention}
+\label{sec:l4-why}
+Attention makes an assumption about the geometry of the data, and it comes down to this: you see your data as a hologram. Cut a hologram of a chicken in half, and you do not get half a chicken: you get two chickens, each at a lower resolution. Cut one half again, and you have four. Every point of a hologram holds information about the whole picture. That is what attention does: it puts information from the whole context into every single position.
+
+\subsubsection{Lesson 2: every block is a bet on geometry}
+\kicker{Goals \goal{2}{7}, \goal{4}{3} \textperiodcentered{} notebook 4.2}
+First a recap (figure~\ref{fig:l4-bets}). A kernel of size 3 slides over the data: to understand this position, you need its neighbours. The kernel bets that what lies close together belongs together. Go five layers deep, and the receptive field grows (figure~\ref{fig:field}): make it deep enough and it sees everything, but then you lose the locality that made it work. The second bet was order: data with a course through time, such as a heartbeat, music, or the sensors of an aircraft engine you want to maintain. State models suit that, and for a long time they were used for language as well. That seems logical: you read a sentence word by word, and you understand the next word from what you read before.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/bets.png}
+\caption{A kernel bets on locality, a state on order, attention on content.}
+\label{fig:l4-bets}
+\end{figure}
+
+Yet language does not quite work that way. Translate a sentence, and you jump back and forth through it: in French a \emph{le} or \emph{la} decides what happens further on; in German a preposition that takes the dative is a signal word for what comes later in the sentence. In language, something at the start of a sentence can matter twenty words later. With short sentences a state copes; with a paragraph it struggles to remember. The gates of lesson 2 helped, but only moderately: beyond about 200 tokens it went wrong. For years a translation service could handle a sentence well and a paragraph ever worse.
+
+Attention says: to understand this word, I look at all the other words, always, whether they are near or far. And I learn, with machine learning, where to pay attention: that is where the name comes from. Which words matter depends on the words in the sentence, and that is what is learned.
+
+\subsubsection{What matters could be anywhere}
+\kicker{Goal \goal{4}{3} \textperiodcentered{} notebook 4.2}
+Three examples (figure~\ref{fig:l4-far-apart}). A machine sensor: to understand what happens now, you have to look at a peak long before, which tells you there is a problem. A sentence: to understand what \emph{ruled} means, you have to see that it was a \emph{judge} who ruled. And the heartbeats of lesson 2: to see that a beat is an S beat, you have to look at the other beats, not at its neighbours but at all of them at once. In each case, what happens at $t = 45$ takes its meaning from what happened at $t = 2$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/far-apart.png}
+\caption{A kernel sees only its field, a state carries $t = 2$ through 43 steps, attention reaches every position in one step.}
+\label{fig:l4-far-apart}
+\end{figure}
+
+With a kernel that is hard: somehow the information from the very start has to reach position 45, through depth and a growing receptive field. With a state you drag it along for 43 steps through a gate, and the gate has to learn to keep it all that way; its gradient vanishes on the way (section~\ref{sec:gates}). Attention simply looks at all steps for every step, and learns that in this case a step at the very start, with a peak, is relevant.
+
+One of you asked whether you do not have to set a span: how far back to look. No: attention looks at everything at the same time. To understand every step, it looks at the whole. That costs a lot of computation, but it is the idea: the hologram.
+
+\subsubsection{Showcase: let's test how this works}
+\kicker{Goal \goal{4}{3} \textperiodcentered{} notebook 4.2}
+Notebook 4.2.1 makes a toy dataset of exactly this pattern: 4,000 rows in which what happens at step 2 decides what happens at step 45 (figure~\ref{fig:l4-far-apart-curves}). First two kernels of size 3, widened to the same FLOPs per row as the attention model. After 30 epochs they have learned nothing: they stay at the level of guessing, the dotted line. The same problem with one attention block: it needs some time to work it out, but at epoch 14 it passes 90\%, and it ends at $0.999$. It is constructed, but you see one method fail and the other work.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/far-apart-curves.png}
+\caption{Validation accuracy on the far-apart task: two kernels stay at the level of guessing, one attention block learns it.}
+\label{fig:l4-far-apart-curves}
+\end{figure}
+
+This is the geometric assumption under attention, just as a kernel and a state have theirs: data that needs to connect positions far apart will go well with attention.
+
+\inshort A kernel bets that what matters lies close together, a state that it comes in order. Attention bets that what matters may lie anywhere, and learns from the content where to look: every position takes in the whole context, as every point of a hologram holds the whole picture.
+
+% ─────────────────────────────────────────────
+\subsection{From text to tokens}
+\label{sec:l4-tokens}
+Before we can look at how attention works, we have to get text into a model. Text is words; a model computes with tensors. How do you get from one to the other?
+
+\subsubsection{Letters, subwords, words}
+\kicker{Goal \goal{4}{1} \textperiodcentered{} notebook 4.1}
+The first question is at which level you cut the text (figure~\ref{fig:l4-subword}). You can cut it into letters: the alphabet, the digits, a few signs. That is a small vocabulary, but a long text. At the other extreme you learn whole words. The problem is that you are never done: with 20,000 words you can speak quite well, but there are always compounds, names, place names, street names, and the list keeps growing. A word you have not seen becomes the unknown token, and then every street name you did not train on is the same unknown token.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/subword.png}
+\caption{One sentence of an opinion as letters, as subword tokens of bge, and as words.}
+\label{fig:l4-subword}
+\end{figure}
+
+What we mostly use lies in between: \emph{subwords}. The alphabet is always in, so you can always fall back on letters, and there are pieces such as \texttt{\#\#ing} and \texttt{\#\#ism}. Think of a psychologist, a physiologist, an astrologist: they all end in \emph{-logist}. You may never have met a musicologist, but you know \emph{music} and you know \emph{-logist}, so you can roughly guess what one is. You understand something of a word from a part of it. The advantage of this strategy is a limited vocabulary with which you can still write anything: the most frequent words whole, many others at least in parts, and the rest from the alphabet. A \emph{token} is one of these pieces. bge, the embedder we use in this lesson, has a vocabulary of 30,522 tokens: letters, subwords and whole words.
+
+\subsubsection{Byte-pair encoding: merge the most frequent pair}
+\kicker{Goal \goal{4}{1} \textperiodcentered{} notebook 4.1}
+How does a tokenizer learn which pieces to keep (figure~\ref{fig:l4-bpe-merges})? First you clean the text: \emph{Court} with a capital, \emph{court,} with a comma and \emph{(court)} in brackets all become the word \emph{court}. Then you start from letters: t, h, e, c, o, u, r, t. A \texttt{\#\#} in front of a piece means that letters come before it: it is the inside or the end of a word, not a word of its own. You count which pair of pieces occurs most often in the corpus, your whole text dataset; here that is t and h, 625,050 times, from the word \emph{the}. You merge that pair into one new token. In the next round \emph{the} becomes a token of its own, and so on, always by frequency. Spaces stay where they are, between the words. Other pairs are more frequent, so it takes until merge 74 before \emph{court} is one token.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/bpe-merges.png}
+\caption{Clean the text, start from letters, and merge the most frequent pair, again and again.}
+\label{fig:l4-bpe-merges}
+\end{figure}
+
+\subsubsection{BPE learns from the corpus which tokens to merge}
+\kicker{Goal \goal{4}{1} \textperiodcentered{} notebook 4.1}
+Our corpus is legal: the opinions of the Supreme Court. A very typical word there is \emph{certiorari}, the order by which the Supreme Court agrees to hear a case. Trained on our own opinions, BPE makes \emph{cert} a token around merge 500, and only at merge 1,326 does \emph{certiorari} become one token (figure~\ref{fig:l4-bpe-certiorari}). It takes that long because the word is rare in general text.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/bpe-certiorari.png}
+\caption{The same word under two vocabularies: one built on the opinions, one built on general English.}
+\label{fig:l4-bpe-certiorari}
+\end{figure}
+
+You give a tokenizer a budget in advance: at most 30,000 tokens, say. It starts from the alphabet, merges, and keeps merging until the budget is full; at the end the merges make ever rarer words. A larger budget makes the distinctions sharper, but it is a choice you make before training. bge was built on general English, and its budget was full before it learned \emph{certiorari}: it cuts the word into four pieces, \texttt{ce \#\#rti \#\#ora \#\#ri}. The model then has to understand the word by combining four tokens, which is harder, as you do with \emph{musicologist}. So what a tokenizer looks like depends on the corpus it was built on. One of you asked whether \texttt{\#\#log} and \texttt{log} are different tokens: they are, because one is the end of a word and the other a word of its own.
+
+The merges are trained before the model: first you build the tokenizer, with its budget, and then the model learns with the tokens it gives. If you download bge from Hugging Face, that choice was made for you.
+
+\subsubsection{From text to vectors: tokens, token ids, embedding table}
+\kicker{Goal \goal{4}{1} \textperiodcentered{} notebook 4.1}
+Deep learning wants a tensor. So we start by tokenizing (figure~\ref{fig:l4-text-to-vectors}). ``We granted certiorari'' becomes \texttt{[CLS]}, the token that stands for the whole text, then \emph{we} and \emph{granted}, which are whole tokens in bge, the four pieces of \emph{certiorari}, and \texttt{[SEP]}, the end of the text. Now the vocabulary is finite. But you cannot compute with tokens, so every token gets a number, its \emph{token id}. That number is arbitrary: it is bookkeeping. \texttt{[CLS]} is 101, \emph{we} is 2057, \emph{granted} 4379.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/text-to-vectors.png}
+\caption{Text, tokens, token ids, and one row of the embedding table per token: a tensor $(L, D)$.}
+\label{fig:l4-text-to-vectors}
+\end{figure}
+
+The number picks a row of a table, the \emph{embedding table}: think of a very long spreadsheet with a row for each of the 30,522 tokens. You choose how wide a row is, the number of dimensions of your model: 384, 512, 1,024; bge-large uses 1,024. Every row starts completely random, and is trained. The word \emph{we} always looks up the same row, so it always gets the same vector, and those 1,024 numbers have to hold everything the word carries: its meaning and its nuances. This sentence has 8 tokens, so it becomes a matrix of $8 \times 1{,}024$: every text becomes a 2D tensor $(L, D)$, $L$ tokens of $D$ numbers each. A longer sentence has a larger $L$, and so does a tokenizer that cuts the words into more pieces.
+
+The notation on the slide is on the notation card. $\Sigma$ is the alphabet: letters, digits, signs. You decide it in advance: do you allow emoji, Greek letters, Chinese characters? $\Sigma^*$ is every string you can make with it, and that set is infinite. The tokenizer $f$ maps a string of $\Sigma^*$ to $L$ tokens of a fixed vocabulary $V$; $g$ maps each token to its number in $\mathbb{N}$; and $h_0$ looks up its row, a vector in $\R^D$. The bottom line: I had a word, and now I have a vector. Now deep learning can start.
+
+\subsubsection{Predicting tokens: a diagram}
+\kicker{Notebook 4.1}
+What does a language model do with those vectors (figure~\ref{fig:l4-chain})? It is trained on pairs $(X, y)$: $X$ is the start of a text, $y$ the token that follows it. The text goes through the tokenizer and the table, through attention blocks into one vector, and a head gives a score to every token of the vocabulary: the model chooses from its 30 thousand tokens. Say it predicts token 2138; then you look up which word that is, \emph{because}, and compare it with the word that actually follows in the text. The prediction texting on your phone used to offer predicted the next word too, but with much simpler models, without attention.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/chain.png}
+\caption{Next token prediction as a diagram: the start of a text and the token that follows it.}
+\label{fig:l4-chain}
+\end{figure}
+
+\subsubsection{The SCOTUS opinions are typically about 8,000 tokens long}
+\kicker{Goal \goal{4}{1} \textperiodcentered{} notebook 4.1}
+Now our dataset. The median opinion is 7,575 tokens long; a few are far longer, and some are under a thousand (figure~\ref{fig:l4-context-window}). A model has a \emph{context window}: the most tokens it reads at once. Many models you download from Hugging Face, bge among them, have a window of 512 tokens. Then only 5\% of the opinions fit. A large language model can have a much larger window; Claude, for example, can take up to a million tokens of input. So can we not use the cheaper models for our opinions at all? We can, with a trick that comes in part 4 (section~\ref{sec:l4-long}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/context-window.png}
+\caption{Tokens per opinion, on a logarithmic axis, against a window of 512 tokens.}
+\label{fig:l4-context-window}
+\end{figure}
+
+\subsubsection{Words that fit in 510 tokens, per tokenizer and language}
+\kicker{Goal \goal{4}{1} \textperiodcentered{} notebook 4.1}
+A window holds a number of tokens, not of words, and the tokenizer decides how many words that is (figure~\ref{fig:l4-tokenizer-decides}). bge was not trained on Dutch. Give it a Dutch paragraph, and it knows many words only as pieces, and falls back on smaller parts and the alphabet. Of the same paragraph, 386 English words fit in its window, and only 242 Dutch ones. A multilingual tokenizer, built on many languages including Dutch, cuts Dutch into words about as well as English. One of you asked whether that costs more computation: you get more tokens per word, so less text per window, and less resolution. And it is harder for the model: building a word out of half pieces is much more difficult than learning the whole word in its context.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/tokenizer-decides.png}
+\caption{Words of the same paragraph that fit in 510 tokens, for bge and a multilingual tokenizer, in English and Dutch.}
+\label{fig:l4-tokenizer-decides}
+\end{figure}
+
+\inshort Text becomes tokens: subwords between letters and words, learned with byte-pair encoding from a corpus and a budget. Every token has an id, and the id picks a row of the embedding table, so a text of $L$ tokens becomes a tensor $(L, D)$. A context window is a number of tokens, and what fits in it depends on the tokenizer and the language.
+
+% ─────────────────────────────────────────────
+\subsection{Attention}
+\label{sec:l4-attention}
+One of you asked how we read an opinion of 8,000 tokens with a window of 512. I can only explain that once you know what attention does with the tokens; so first attention, then the long documents.
+
+In 2017 a team at Google published a paper called \emph{Attention is All You Need}. Until then, all language models were recurrent networks, state models. Google built a translation model without any state, 100\% attention, and said so in the title: you do not need a recurrent network. That was the start of a development that is still going on: the language models of today all use attention. The formula of that paper is on the next slides.
+
+\subsubsection{Step 1: a query, a key and a value per position}
+\kicker{Goal \goal{4}{2} \textperiodcentered{} notebook 4.2}
+Take the sentence \emph{the court denied her appeal} (figure~\ref{fig:l4-formula-qkv}), and pretend every word is one token. Every token has a vector from the embedding table: six blocks in the picture, 1,024 numbers in bge. That is the matrix $X$, shape $(L, D)$. Three learned matrices, $W_Q$, $W_K$ and $W_V$, each $(D, D)$, turn $X$ into three versions of itself: a \emph{query} $Q$, what this position looks for; a \emph{key} $K$, what it offers to the queries; and a \emph{value} $V$, what it passes on. They act on every position on its own, and they are the parameters of attention.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/formula-qkv.png}
+\caption{Three learned matrices turn every position into a query, a key and a value.}
+\label{fig:l4-formula-qkv}
+\end{figure}
+
+\subsubsection{Step 2: a score for every pair, a softmax per row}
+\kicker{Goal \goal{4}{2} \textperiodcentered{} notebook 4.2}
+For the word \emph{denied} we want to know which other words of the sentence it should pay attention to. Every query is compared with every key: $QK^\top$ gives one score per pair, a matrix $(L, L)$ (figure~\ref{fig:l4-formula-scores}). Dividing by $\sqrt{d}$ keeps scores that are large by chance from taking over. A \emph{softmax} per row then turns the scores into weights that are positive and sum to 1, as the weights of the router in lesson 3 did (section~\ref{sec:moe}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/formula-scores.png}
+\caption{Scores for every pair of words, and per row a softmax that makes them weights summing to 1 (example numbers).}
+\label{fig:l4-formula-scores}
+\end{figure}
+
+\subsubsection{Step 3 for one word: denied takes in its context}
+\kicker{Goal \goal{4}{2} \textperiodcentered{} notebook 4.2}
+The row of \emph{denied} says how it divides its attention: 35\% to itself, 30\% to \emph{court}, 25\% to \emph{appeal}, and 5\% each to \emph{the} and \emph{her} (figure~\ref{fig:l4-one-word}). Its new vector is the weighted sum of the values of all the words, with those weights. It is still \emph{denied}, but with its context taken in: most from itself, then from \emph{court} and \emph{appeal}, which say who denied and what was denied.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/one-word.png}
+\caption{The new vector of \emph{denied} is the weighted sum of the values of every word, with the weights of its row.}
+\label{fig:l4-one-word}
+\end{figure}
+
+\subsubsection{Step 3 for every word at once: \texorpdfstring{$(L, L) \times (L, D)$}{(L, L) x (L, D)}}
+\kicker{Goal \goal{4}{2} \textperiodcentered{} notebook 4.2}
+Every word does the same at once: the weights $(L, L)$ times the values $(L, D)$ give the output $(L, D)$ (figure~\ref{fig:l4-formula-sum}). The shape that goes in comes out. The weight follows the scores, not how far apart two words stand. In a block, a skip adds the input back, $x + \text{attention}(x)$, so every word keeps all of itself (section~\ref{sec:gates}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/formula-sum.png}
+\caption{The weights $(L, L)$ times the values $(L, D)$: a new vector for every word.}
+\label{fig:l4-formula-sum}
+\end{figure}
+
+\subsubsection{Back to our toy example}
+\kicker{Goal \goal{4}{2} \textperiodcentered{} notebook 4.2}
+In the toy example of figure~\ref{fig:l4-far-apart-curves} we built positions 2 and 45 to give each other their meaning. Figure~\ref{fig:l4-weights-45} shows the weights of position 45 in the trained attention block, averaged over the validation rows: position 2 gets $0.29$, where an even spread over 48 positions would give each $0.02$. The layer has learned where to look.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/weights-45.png}
+\caption{The weights of position 45 in the trained attention block of the far-apart task: position 2 gets the most.}
+\label{fig:l4-weights-45}
+\end{figure}
+
+\subsubsection{Attention without and with positional encoding}
+\kicker{Goal \goal{4}{3} \textperiodcentered{} notebook 4.2}
+Nothing in the formula uses where a position stands. Shuffle the words, and the output is only shuffled: \emph{court} gets exactly the same vector in \emph{the court denied the appeal} as in \emph{the appeal denied the court} (figure~\ref{fig:l4-no-order}). For language that is a problem: the order of the words changes the meaning. A \emph{positional encoding} adds a vector per position to the input, so the same word at another place enters as another vector.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/no-order.png}
+\caption{Without a positional encoding, \emph{court} gets the same vector in both sentences; with one, two different vectors.}
+\label{fig:l4-no-order}
+\end{figure}
+
+\subsubsection{A positional encoding is a timestamp}
+\kicker{Goal \goal{4}{3} \textperiodcentered{} notebook 4.2}
+A timestamp tells moments apart with six cycles of different lengths: seconds, minutes, hours, days, months, years (figure~\ref{fig:l4-timestamp}). The fast cycles tell neighbouring moments apart, the slow ones moments far apart. The positional encoding of the 2017 paper does the same for positions, with sines of different frequencies. bge does not use sines: it learned its 512 position vectors, and that is also why its window is 512 tokens.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/timestamp.png}
+\caption{A timestamp in six cycles, and a positional encoding in sines of six frequencies.}
+\label{fig:l4-timestamp}
+\end{figure}
+
+\subsubsection{A mask gives a weight of zero}
+\kicker{Goal \goal{4}{5} \textperiodcentered{} notebook 4.2}
+Sometimes a position may not count. A \emph{mask} gives it a weight of zero (figure~\ref{fig:l4-mask}). A padding mask keeps the real words from weighing the padding, the empty positions that make texts of unequal length equally long in a batch, as in lesson 1. A causal mask lets every position see only the positions before it: a model that forecasts the weather may not peek at later days. That is the difference between an \emph{encoder}, such as bge, which reads the whole text at once, and a \emph{decoder}, which predicts the next token and may only look back.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/mask.png}
+\caption{Attention weights without a mask, with a padding mask, and with a causal mask (example weights).}
+\label{fig:l4-mask}
+\end{figure}
+
+\subsubsection{Multi-head: every head gets \texorpdfstring{$D / h$}{D / h} of the numbers}
+\kicker{Goal \goal{4}{6} \textperiodcentered{} notebook 4.2}
+One attention can divide a word's attention in only one way. \emph{Multi-head} attention cuts the query, key and value of every position into $h$ pieces, and every \emph{head} computes its own attention on its own piece (figure~\ref{fig:l4-heads-split}). A linear layer then mixes the joined pieces. So the width $D$ must be divisible by the number of heads: bge has 16 heads of 64 numbers.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/heads-split.png}
+\caption{The 1,024 numbers of a query cut over the heads, and joined again by a linear layer.}
+\label{fig:l4-heads-split}
+\end{figure}
+
+\subsubsection{Every head learns its own pattern}
+\kicker{Goal \goal{4}{6} \textperiodcentered{} notebook 4.2}
+Each head has its own parameters, so each can learn to look at something else, like the parallel routes of lessons 2 and 3. Figure~\ref{fig:l4-multi-head} shows three of the 16 heads of bge-large in layer 10 on one sentence: one looks at the token before, one at the token after, one at the end of the text.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/multi-head.png}
+\caption{Three heads of bge-large on one sentence; rows are the tokens that look.}
+\label{fig:l4-multi-head}
+\end{figure}
+
+\subsubsection{One block, stacked: the core of today's language models}
+\kicker{Notebook 4.2}
+The block of figure~\ref{fig:l4-llm-block} is attention followed by an MLP, each with a norm before it and a skip around it. bge-large stacks it 24 times, GPT-3 96 times. Since 2017 its parts have been improved, such as a positional encoding that rotates query and key, attention computed in tiles, and a mixture of experts in place of the MLP, as in Mixtral (section~\ref{sec:moe}); the block itself has stayed.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/llm-block.png}
+\caption{One transformer block, and three improvements to its parts since 2017.}
+\label{fig:l4-llm-block}
+\end{figure}
+
+\subsubsection{Attention costs \texorpdfstring{$O(L^2)$}{O(L²)}}
+\kicker{Goal \goal{4}{4} \textperiodcentered{} notebook 4.2}
+If attention keeps learning so well, why would you not always use it? Because it costs a lot of compute; not a little, a lot. The matrix of weights is $(L, L)$: double the length, and it holds four times as many numbers, at four times the work (figure~\ref{fig:l4-cost}). A window of 4,096 tokens needs 64 times what a window of 512 needs. The number of parameters does not depend on $L$; the computation and the memory do.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/cost.png}
+\caption{The weights of one attention layer for one sequence: four times the memory for every doubling of $L$.}
+\label{fig:l4-cost}
+\end{figure}
+
+At the scale of language models that is serious. Training a serious language model takes expertise, a lot of engineering, months of work and an enormous number of GPUs; a budget of tens of millions does not come close. And in your own work you never have endless data and endless compute either. A former student of mine worked on a tunnel boring machine for a metro, and wanted to predict what kind of soil was coming: a lot of data, but not endless. Another inspected tunnels for cracks, on hours of video. An open vision model may get you part of the way; a convolutional model may work best; or attention after all, a vision transformer. But nobody spends millions on compute for it, so you think about the architecture, within the limits you have.
+
+\subsubsection{Long context windows: never the whole \texorpdfstring{$(L, L)$}{(L, L)} at once}
+\kicker{Goal \goal{4}{4} \textperiodcentered{} notebook 4.2}
+How do models with a window of a million tokens manage? They never hold the whole $(L, L)$ at once (figure~\ref{fig:l4-long-context}). They compute the matrix tile by tile, so it is never stored whole; or they skip the pairs far apart, so every position sees only its neighbours; or they spread the work over many GPUs. Only skipping pairs makes the work smaller, and then a position no longer sees every other one.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/long-context.png}
+\caption{Three ways to handle a long window: tiles, a sliding window, and spreading over GPUs.}
+\label{fig:l4-long-context}
+\end{figure}
+
+\subsubsection{Attention over tokens, image patches and chunks}
+\kicker{Goal \goal{4}{4} \textperiodcentered{} notebook 4.2}
+Attention works on anything you can line up as a row of vectors (figure~\ref{fig:l4-everywhere}): the tokens of a text, the patches of an image, the chunks of a document. DINOv2, the encoder of lessons 1 and 3, is such a model: it cuts an image into 256 patches of $14 \times 14$ pixels and mixes them with attention. That is why its vector was already so well organised (section~\ref{sec:l3-class}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/everywhere.png}
+\caption{The same block mixes tokens of a text, patches of an image, or chunks of a document.}
+\label{fig:l4-everywhere}
+\end{figure}
+
+\inshort Attention gives every position a new vector: a weighted sum of the values of all positions, with weights from the scores of query against key, by relevance and not by distance. It has no sense of order until a positional encoding adds one; a mask sets the weight of positions that may not count to zero; multi-head runs several of these side by side. The price is the $(L, L)$ matrix: compute and memory grow with the square of the length.
+
+% ─────────────────────────────────────────────
+\subsection{Long documents}
+\label{sec:l4-long}
+In class we went from the cost of attention straight to retrieval, so this part was not discussed in the room; notebook 4.3 works it out, and you need it for the exercise. It answers the question how to read an opinion of 8,000 tokens with a window of 512.
+
+\subsubsection{A document longer than the window becomes chunks}
+\kicker{Goal \goal{4}{8} \textperiodcentered{} notebook 4.3}
+Cut the document into \emph{chunks} of at most 512 tokens, with neighbouring chunks sharing a few tokens so no sentence is cut without context, and let bge read every chunk into one vector (figure~\ref{fig:l4-chunks}). A long document becomes a matrix $(C, D)$: $C$ chunks of $D = 1{,}024$ numbers. A batch of $B$ documents is $(B, C, D)$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/chunks.png}
+\caption{One opinion cut into overlapping chunks, each read by bge into one vector.}
+\label{fig:l4-chunks}
+\end{figure}
+
+\subsubsection{Vectors, tokens and attention weights per chunk setting}
+\kicker{Goals \goal{4}{8}, \goal{4}{4} \textperiodcentered{} notebook 4.3}
+Every choice has a price (figure~\ref{fig:l4-chunk-cost}). Smaller chunks give twice the vectors to store and to aggregate; more overlap makes bge read more tokens. A longer window does not end chunking: with a window of 8,192 tokens, 47\% of the opinions still need more than one chunk, at 13 times the attention weights.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/chunk-cost.png}
+\caption{Four chunk settings over all 7,800 opinions: vectors to store, tokens bge reads, and attention weights.}
+\label{fig:l4-chunk-cost}
+\end{figure}
+
+\subsubsection{A plain mean over padding pulls a short document towards zero}
+\kicker{Goal \goal{4}{9} \textperiodcentered{} notebook 4.3}
+Documents have different numbers of chunks, so in a batch the short ones are filled up with zero vectors: \emph{padding} (figure~\ref{fig:l4-padding-mean}). A plain mean counts those zeros: a document of one chunk in a batch padded to 13 shrinks to a thirteenth of its vector, towards zero. A \emph{masked mean} divides by the real chunks only, as in the masked average of lesson 1.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/padding-mean.png}
+\caption{A batch padded to 13 chunks, its mask, and the plain and masked mean of the one-chunk document.}
+\label{fig:l4-padding-mean}
+\end{figure}
+
+\subsubsection{From a long document to one vector}
+\kicker{Goal \goal{4}{10} \textperiodcentered{} notebook 4.3}
+Put together: chunk the text, let bge embed every chunk once into a cache, pad and mask, and aggregate to one vector per document (figure~\ref{fig:l4-one-vector}). The kind of aggregation (a mean, a masked mean, attention) and the number of chunks you use are hyperparameters: axes of a search.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/one-vector.png}
+\caption{Document, chunks, a cache, padding with a mask, and an aggregation: two of the steps are hyperparameters.}
+\label{fig:l4-one-vector}
+\end{figure}
+
+\inshort A document longer than the window becomes chunks, and every chunk one vector: a matrix $(C, D)$. Chunk size and overlap trade storage against reading. Padding makes documents equally long in a batch, and only a masked mean leaves short documents where they are.
+
+% ─────────────────────────────────────────────
+\subsection{Retrieve and rerank}
+\label{sec:l4-rerank}
+Now a very practical application. It goes by the name RAG, retrieval-augmented generation: find the right passages in your own documents, and hand them to a language model with your question.
+
+\subsubsection{Retrieve and rerank}
+\kicker{Goal \goal{4}{7} \textperiodcentered{} notebook 4.4}
+I take the 1,400 opinions of the test split, cut them into chunks, and pull every chunk once through bge: 39,056 chunks of 1,024 numbers each (figure~\ref{fig:l4-retrieve-rerank}). The whole corpus is now a cache of vectors. Then a question comes in: \emph{Can the police use a thermal imaging device to look into a home without a warrant?} The question goes through the same model, and becomes a vector too. With the cosine similarity, from lesson 6 of the course on data analysis and visualisation, a calculation that says how much two vectors point the same way, I compare it with every chunk. That takes 10 milliseconds, and gives me a top 20. That top 20 you can read yourself, or send to a language model: here are 20 passages, help me answer this question. It works as a filter: your own search engine, a fuzzy search over your own content. When a document changes, you embed that one document again.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/retrieve-rerank.png}
+\caption{The cosine takes the top 20 of 39,056 chunks; the reranker puts the three chunks that state the rule first (Kyllo v.\ United States, 2001).}
+\label{fig:l4-retrieve-rerank}
+\end{figure}
+
+This can be any collection: an intranet, the manuals of your software, the handbook of the HR department. How do I take parental leave? How do I request a vertical mouse? At the province of Utrecht I embedded the intranet with bge into such a cache. And at the GIS department I work for, some 5,000 colleagues send in requests for a map or an analysis. One colleague knows six years of earlier requests by heart, and looks up whether something similar was done before. I built a retrieval assistant that does the same: a vector cache of all earlier requests, a reranker, and the top for a person or a language model to read. It is not an agent: the embedder runs on my laptop. It also has an anonymiser that first takes out email addresses and other personal data, so the privacy officer does not get nervous when the top 20 goes to a language model. There are many libraries for all of this, and a coding agent can help you build it: a project for a weekend.
+
+The trick in the second half is the \emph{reranker}: a small model that takes the 20 and sorts them into a better order, so that the top 3 is the most relevant to your question. In figure~\ref{fig:l4-retrieve-rerank}, all 20 chunks come from the right opinion, but the chunk that states the rule is only at rank 3 in the cosine order; the reranker puts the three chunks that state the rule first.
+
+\subsubsection{Why the reranker only reads the top 20}
+\kicker{Goal \goal{4}{7} \textperiodcentered{} notebook 4.4}
+bge reads the question and every chunk apart: the chunk vectors are made once and stored, and a new question costs one pass and a cosine with every chunk (figure~\ref{fig:l4-passes}). The reranker reads the question and a chunk together, in one window, so its attention runs over both: there is nothing to store ahead, and every new question costs a pass per chunk. That is what makes it rank better, and slower: 0.3 seconds for the top 20, about 9 minutes for all 39,056 chunks. 0.3 seconds plus 10 milliseconds you can wait for; 9 minutes per question you cannot. So the reranker only gets the top 20.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/passes.png}
+\caption{bge reads question and chunk apart, the reranker reads them together: passes per question.}
+\label{fig:l4-passes}
+\end{figure}
+
+\inshort Embed every text once into a cache; a question becomes a vector, and the cosine takes the top in milliseconds. A reranker reads the question and each of the top together and orders them better, at a pass per pair, so it reads only the top.
+
+% ─────────────────────────────────────────────
+\subsection{Two streams, and your design}
+\label{sec:l4-streams}
+
+\subsubsection{A designed feature beside the embedding}
+\kicker{Goal \goal{4}{11} \textperiodcentered{} notebook 4.5}
+One last idea, and then you can start building yourselves. Take this piece of an opinion: ``We granted certiorari. The search violated the Fourth Amendment; see Mapp v.\ Ohio, 367 U.S.\ 643. Reversed.'' How would we have approached this in the course on data analysis and visualisation? With regular expressions. bge turns the chunk into 1,024 numbers that nobody can read. A regular expression can say: \emph{certiorari} found, the Fourth Amendment, a citation, the word \emph{reversed} (figure~\ref{fig:l4-designed-feature}). With 58 legal patterns, every chunk gets a vector of 58 zeros and ones. That is still a vector with information, and one that is very readable and traceable: a \emph{designed feature}, a number a person chose to measure. An opinion becomes two matrices with one row per chunk: $(C, 1024)$ from bge and $(C, 58)$ from the patterns.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/designed-feature.png}
+\caption{One chunk read by bge into 1,024 learned numbers, and by 58 regular expressions into 58 designed ones.}
+\label{fig:l4-designed-feature}
+\end{figure}
+
+\subsubsection{Two streams, one fusion}
+\kicker{Goal \goal{4}{11} \textperiodcentered{} notebook 4.5}
+Each stream goes through its own branch to one vector per opinion (figure~\ref{fig:l4-fusion}). The embeddings go through a linear layer from 1,024 to 64, then a masked mean; the patterns go straight into a masked mean, the share of chunks in which each pattern occurs, and are standardised. Then the two are joined, $64 + 58 = 122$ numbers, and a linear layer makes the 13 scores. That joining is the \emph{fusion}. It is a parallel model, as since lesson 2. It is not really a mixture of experts, because both experts are always used: one I built myself with regular expressions, the other is bge from the internet, and the model works out how the two belong together. Why would you do this? If one stream carries information the other does not pick up, it adds something to your model.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/fusion.png}
+\caption{An embedding stream and a regex stream, each to one vector per opinion, joined and scored.}
+\label{fig:l4-fusion}
+\end{figure}
+
+\subsubsection{Beside bge, the patterns add nothing visible}
+\kicker{Goal \goal{4}{11} \textperiodcentered{} notebook 4.5}
+The score here is the \emph{macro F1}: the F1 score of every area of law, averaged, so that an area with 13 opinions counts as much as one with 1,371 (figure~\ref{fig:l4-stream-scores}). A model that knows nothing and always calls the largest area scores about $0.03$. The patterns alone score $0.390$: a hefty improvement, so there is information in them. The embedding alone scores $0.673 \pm 0.008$ over three seeds. And both together? $0.677 \pm 0.007$: almost nothing more, and the three seeds of the embedding alone lie further apart, from $0.665$ to $0.684$, than the two means. The conclusion: here, all the information you need is already in the embedding. I had expected a language model to struggle with something like a statute number, but the information in it is also in the text around it, and bge does get that out.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/stream-scores.png}
+\caption{Test macro F1 of a model that knows nothing, the patterns alone, the embedding alone and both streams; mean $\pm$ std over three seeds.}
+\label{fig:l4-stream-scores}
+\end{figure}
+
+\subsubsection{When a second stream does add}
+\kicker{Goal \goal{4}{11} \textperiodcentered{} notebook 4.5}
+It can certainly work in other cases (figure~\ref{fig:l4-when-it-adds}). 42 U.S.C.\ \S\,1983 is about civil rights, 26 U.S.C.\ \S\,61 about taxation: two strings one number apart, and bge, trained on general English, rarely saw them, so its vectors for the two are almost the same. A regular expression finds exactly that statute. There is research on this. BM25, a classic word search that scores a text by the words of the question it contains and counts a rare word for more, wins on rare, exact keywords; Chen and colleagues (2022) found that a \emph{hybrid} retrieval model, with a word side and a neural side, beats either alone, most clearly on text unlike the text the neural model was trained on. So a second stream adds where it carries what the embedding does not. Just not in our case, so far. One of you remarked that bge gets the same letters as the regular expression; it does, but it has much more trouble turning them into its 1,024 numbers.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/when-it-adds.png}
+\caption{Two statutes one number apart, and what a word search adds beside a dense retriever.}
+\label{fig:l4-when-it-adds}
+\end{figure}
+
+\subsubsection{Where does attention pay?}
+\kicker{Goal \goal{4}{12} \textperiodcentered{} exercise 4.6}
+Figure~\ref{fig:l4-where-attention} is an example architecture for this week. Out of bge comes a matrix $(C, 1024)$ per opinion. That is a lot, and expensive in FLOPs, so I would first make it smaller, with a projection to 64. On that you could put attention: it is a 2D matrix, chunks by dimensions, so attention works on it, with the chunks as positions. After the attention you take the mean, and you are rid of the $C$; a linear layer makes the 13 scores. Whether that works is the question.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/where-attention.png}
+\caption{Attention in three places: inside a chunk (done by bge), between the chunks, and in the aggregation.}
+\label{fig:l4-where-attention}
+\end{figure}
+
+There are three places for attention. Within a chunk, bge has already done its work, with 24 layers. Between the chunks, attention adds 16,640 new parameters; deciding which chunks count, a weighted mean, adds 65. Those new parameters learn only from our 4,000 training opinions, and for the smallest area of law that is a single opinion. Are there enough to train the attention between the chunks? That is a question your study can answer.
+
+\subsubsection{Your study: what does this problem need?}
+\kicker{Goal \goal{4}{12} \textperiodcentered{} exercise 4.6}
+Run part 1 of exercise 4.6 as it is handed out; part 2 is one study of your own (figure~\ref{fig:l4-your-study}). Start from a question. Does attention add value here? Everything of the last weeks can be used again, kernels, a state, a mixture of experts; the new question is whether attention adds something beyond its parameters. Can domain knowledge add something? You could let your agent read the paper of Chen and colleagues, and help you find the rare, exact keywords in the opinions and write regular expressions for them: an interesting way to test a hybrid model. And what to do with the long opinions: a few have many chunks. Do you train on all of them, or think of something smarter? Every shortcut throws information away, so that is the question to test.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson4/your-study.png}
+\caption{Three questions to start from, and the loop of a study.}
+\label{fig:l4-your-study}
+\end{figure}
+
+This is again an exercise for your final assignment: as hard as the final assignment, and representative of it. Again, it is not about the highest score. It is about getting into the loop of experimenting: find your own niche that fits your compute, as many of you did last week, and push your own Pareto front. If it does not work, you learn from that too.
+
+On the VM: one of you has already burned through 300 hours and asked for more, and that was fine. The VM still switches itself off at nine in the evening, and you can switch it on again after that.
+
+\inshort A designed feature, such as 58 legal patterns, can stand beside a learned embedding as a second stream; whether it adds is what the same model with and without it shows, and on SCOTUS it adds nothing visible beside bge. Where attention pays in your design, inside a chunk, between chunks or in the aggregation, is a question for your study.
+\newpage
+
+% ─────────────────────────────────────────────
+\section{Lesson 5: Self-supervised learning}
+\label{sec:lesson5}
+You have been busy. One of you ran nearly 4,000 minutes of training for the last study, and all of you are investigating complex things. I am pleased with that, and I will come by most of you to look at it.
+
+Since lesson 1 you have downloaded an encoder from Hugging Face, put the vectors it makes in a cache, and trained a head on them. This lesson is about where such an encoder comes from. Somebody trained it on a hundred million photos, and nobody labelled those photos. How do you train a model when you have no labels? That is \emph{unsupervised} learning, and the kind we look at today, where the data makes its own target, is called \emph{self-supervised} learning.
+
+I started this lesson without slides, with a marker and the flipover, because the slides are full of one kind of drawing, and you should be at home in it before they start. My advice for the first part: close your laptop, and take a pen and paper if you want to draw along.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/map.png}
+\caption{Six parts: training without labels, two views, collapse, masking, the encoders you download, and unfreezing the encoder.}
+\label{fig:l5-map}
+\end{figure}
+
+The six parts (figure~\ref{fig:l5-map}). First, how you can train at all without labels: a \emph{pretext task}, the \emph{autoencoder}, and the \emph{linear probe} that tells you whether the encoder you trained is any good. Second, a way to train that never asks for a picture back: two views of one item that must land on the same vector. Third, the trap that idea walks into, \emph{collapse}, and two ways out. Fourth, \emph{masking}: hide a part and predict it, either the hidden input or the vector an encoder makes of it. Fifth, the encoders you download, read with the scaling laws of lesson 3 in mind. And sixth, the exercise: you no longer train only the head, but the last blocks of the encoder too.
+
+% ─────────────────────────────────────────────
+\subsection{Commuting diagrams, on the flipover}
+\label{sec:l5-diagrams}
+We have seen commuting diagrams before, also in the course on data analysis and visualisation: diagrams that close into a square, with two routes from one corner to another. I use them here to show the difference between what we have done so far, supervised learning, and what we start today.
+
+\subsubsection{A thrown marker}
+Take a thing in the world, say this marker. It lies on the table, at position $A$. I throw it, and it lands at position $B$, on the other side of the room. That is a different state of the marker. I can observe how it went from $A$ to $B$: I can film it, and measure with a ruler where it landed. Call that whole process $f$: $f$ is simply doing the experiment.
+
+The real marker has a great many details. It is red, it is made of plastic, it smells a bit, there are letters on it and a barcode. For the question where it lands, none of that matters. Newton says you only need its mass, its direction and its speed, and gravity; with those you can compute the trajectory, a parabola. So I make a function $g$ that translates the real marker into my model world, and keeps only what the computation needs: mass, direction, speed. Almost everything the marker is, I lose there. In the model world a function $h$ computes where the marker comes down. And $g^{-1}$, $g$ backwards, turns that computed point into a place in the room that I can check (figure~\ref{fig:l5-marker}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzcd}[column sep=3.5em, row sep=5em]
+\text{marker at } A \arrow[r, "f"] \arrow[d, "g"'] & \text{marker at } B & \textit{the world} \\
+\text{mass, direction, speed} \arrow[r, "h"'] & \text{a computed landing point} \arrow[u, "g^{-1}"'] & \textit{the model world}
+\end{tikzcd}
+\caption{Two routes from the marker on the table to where it lands: the experiment $f$, or $g$, then $h$, then $g^{-1}$. The diagram commutes when $f = g^{-1} \circ h \circ g$.}
+\label{fig:l5-marker}
+\end{figure}
+
+Two routes lead to the same corner: $f$, or first $g$, then $h$, then $g^{-1}$. When both end in the same place, the diagram \emph{commutes}. I always think of commuting as driving home: there are two routes, and both get you there.
+
+Why would you want this? Often the route through the world is expensive: it costs time, effort, energy. The route through the model is cheap. If $g^{-1} \circ h \circ g$ is the same as $f$, you have a cheap version of the experiment. The diagram also gives you feedback. Say you have a theory of how things fly, you compute, you throw, and the marker lands somewhere else entirely. Then your theory is wrong, and you refine it: perhaps you need to take air resistance into account. Testing the two routes against each other is how you improve the formula. And if someone objects that your formula does not predict that the marker is red: that does not matter. The colour disappeared at $g$; it is not in the model. The model also holds only within limits: not in a strong wind, not on the moon, not for a feather.
+
+One of you summed it up: $f$ is just a measurement of reality. Yes. If you think this is complicated, you are making it complicated in your head: one route is throwing a marker and measuring, the other is computing it again.
+
+\subsubsection{Four lessons in one diagram}
+Now the same for machine learning. In lesson 1 the data was a pair $(x, y)$. The $x$ is a photo, a tensor of channels, height and width, $\R^{3 \times H \times W}$. The $y$ is the label. In the simplest case it is $0$ or $1$, cat or dog; in lesson 1 it was a number from $0$ to $101$ for the flowers, and the 47 textures; in lesson 3 it was one of 321 classes of the image mix; in lesson 4 we had text instead of photos, with 13 kinds of opinions as labels. But every time there was a pair, and that starting point is called \emph{supervised} learning, because we have labels. Figure~\ref{fig:l5-supervised} draws it, with the letters of the slides (and of figure~\ref{fig:supervised}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzcd}[column sep=5em, row sep=5em]
+(x, y) \arrow[r, "\varphi"] \arrow[drr, "\pi_y"'] & \R^{3 \times H \times W} \arrow[r, "g"] & \R^{d} \arrow[d, "h"] \\
+ & & \{0, 1\}
+\end{tikzcd}
+\caption{Supervised learning: prepare the photo with $\varphi$, encode it with $g$, predict with the head $h$; the diagonal $\pi_y$ takes the label out of the pair. Training asks that $h \circ g \circ \varphi$ and $\pi_y$ end on the same label.}
+\label{fig:l5-supervised}
+\end{figure}
+
+The function $\varphi$ (phi) takes the photo out of the pair, and sometimes changes it: flips it, rotates it, adds a little noise. In the simplest case it does nothing more. What comes out is still a photo, a 3D tensor. The encoder $g$, a model from Hugging Face, turns that photo into a vector of, say, 768 or 1024 numbers. Those vectors are the caches I made on my laptop. A vector of a flower does not tell you yet which flower it is, so a head $h$ turns the vector into a prediction. The head is what you spent four lessons on: in lesson 1 a linear layer, a GELU and a linear layer; after that kernels, a GRU, parallel routes, attention. In lesson 4 you also built something before the head yourself, such as a regular expression.
+
+The diagonal $\pi_y$ is a \emph{projection}. It is a very dumb function: it takes the pair, throws the photo away and keeps the label. One of you asked what that diagonal is for. You need the label to say whether a prediction is right: if the head says $0$, the label has to be $0$ as well. So the diagram asks that first $\varphi$, then $g$, then $h$ gives the same as $\pi_y$. At the start that is chaos. Training is using the mistakes to change the model, epoch after epoch, until the two routes agree 70, 80 or 90\% of the time. So far we changed only $h$. Today we also look at changing $g$, but that is not the most important part of this lesson.
+
+\subsubsection{Without a label}
+Now take the label away. You have only $x$: that is unsupervised learning. Sometimes labelling is too expensive; sometimes it is impossible. A student of mine worked on fraud detection. Someone is suspected of fraud, and three years of their e-mail, ten thousand messages, go to an investigation agency. Suppose you want to use machine learning there. Where do you get your labels? You would have to ask the suspect: could you please give me a list of all the mails in which you were committing fraud? Even if they cooperated, the labels would be bad: fraud is a gradual process, sometimes you do it and sometimes not, and you no longer know yourself. Nobody starts a fraudulent mail with the subject line ``black money to Switzerland''. You have no labels, and you are not going to get them.
+
+Without $y$ there is no second route (figure~\ref{fig:l5-no-label}), and without a commuting diagram you cannot learn: the loss has nothing to compare the prediction with. So what can you put in that corner?
+
+\begin{figure}[H]
+\centering
+\begin{tikzcd}[column sep=5em, row sep=5em]
+x \arrow[r, "\varphi"] & \R^{3 \times H \times W} \arrow[r, "g"] & \R^{d} \arrow[d, "h"] \\
+ & & \textbf{?}
+\end{tikzcd}
+\caption{Without a label: one route, and no second one to compare it with.}
+\label{fig:l5-no-label}
+\end{figure}
+
+The photo itself. Let the head be a \emph{decoder} that makes the photo again from the vector. To people that feels like a hack, but it works, because of the compression. A photo has some 40 thousand pixels; the vector has 128 numbers. That is extreme compression: you throw away 99\% of your data. To make a photo again from 128 numbers, the model has to fill in what it lost, and the only way to do that well is to learn the statistical patterns that occur often: grass is green, trees have leaves, the sky is blue with white clouds, people have two eyes and a nose. It is the same principle as squeeze-excite in lesson 2 (figure~\ref{fig:squeeze}). It will never be perfect. But to do it at all, the encoder has to learn a great deal about what it is to be a photo.
+
+What is the use of that? You already had the photo. The reconstruction is not what I am interested in. I train this on a hundred million photos, and afterwards I lift out the encoder. That is where your model comes from: somebody trained it on a hundred million photos without labels, and that is why you can do with ten thousand labels, or five hundred, or a hundred per class. On the flowers, a linear head on the frozen DINOv2 vectors scored 99.1\%; with more training we got 99.3\%.
+
+One of you went back to the fraud: so does the model look for the odd one out? In the fraud case we trained nothing. It was the same as the flowers in lesson 1: the mails went through an encoder, and in the vector space they came out ordered. The first suspicious mail you find yourself, by hand, with a keyword; the model does not find it for you. But in the neighbourhood of that mail lie the other suspicious mails. The investigator, who is paid 150 to 170 euros an hour, had to read 60 to 80\% fewer mails to find the same number of suspicious ones: for ten hits, 30 mails instead of 150.
+
+There is a third thing you can put in that corner: not the photo, but a vector, made by a second model of the same kind as $g$. That is the modern way, and the rest of the lesson explains it. If you cannot follow that last diagram yet, hold on to it: it comes back on the slides, in part 2.
+
+\inshort A commuting diagram has two routes to one corner, and training asks that they agree. In supervised learning the second route is the label, $\pi_y$. Without a label there is no second route; you can make one from the data itself, by asking the model to rebuild its input, or to predict a vector. What you keep afterwards is the encoder.
+
+% ─────────────────────────────────────────────
+\subsection{How do you train without labels?}
+\label{sec:l5-without-labels}
+
+\subsubsection{Without the label $y$, the loss has nothing to compare with}
+\kicker{Goal \goal{5}{1} \textperiodcentered{} notebook 5.1}
+The schema on the cover of the deck is where this lesson goes; by the end it should make sense. The first slide is the drawing from the flipover (figure~\ref{fig:l5-no-y}): a photo and its label, $\varphi$ that flips, rotates or scales, and $\pi_y$ that takes the label. Take $y$ away and the loss has nothing to compare with. One way out is to take the photo itself as the target: the diagonal becomes a $\varphi$ again, and the prediction is pixels.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/no-y.png}
+\caption{Lesson 1's diagram without the label: the second route ends on pixels, made from the photo itself.}
+\label{fig:l5-no-y}
+\end{figure}
+
+\subsubsection{Hide a part of the tile and predict it}
+\kicker{Goal \goal{5}{1} \textperiodcentered{} notebook 5.1}
+Take a satellite tile and break it a little: cut out a square (figure~\ref{fig:l5-pretext}). Then ask the model to predict the whole tile, so also what belongs in the square. Why would you do that? As a person, you see land and a river, and you understand that the river goes on through the square, because you know how rivers work. So you force the model to use the context: not only to recreate, but to do something that looks like reasoning, as far as a computer reasons. With enough data it learns that. The square can be anywhere, and what is in it can be a river, a meadow or a piece of town; the model learns the patterns of the landscape.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/pretext.png}
+\caption{$\varphi_1$ hides a square, $\varphi_2$ keeps only the square; training asks that $h \circ g \circ \varphi_1 \approx \varphi_2$. Red marks what is trained.}
+\label{fig:l5-pretext}
+\end{figure}
+
+In the diagram, $\varphi_1$ takes the tile without the square and $\varphi_2$ keeps only the square, and the two routes must agree: $h \circ g \circ \varphi_1 \approx \varphi_2$. One of you asked whether the model knows that something is missing. Yes: it knows a square is missing, not what is in it. A task whose target comes from the data itself is a \emph{pretext task}. And what we are interested in, in the end, is still the vector that the encoder $g$ makes in the middle.
+
+\subsubsection{The target is to reconstruct the input}
+\kicker{Goal \goal{5}{2} \textperiodcentered{} notebook 5.1}
+It can be simpler still: break nothing, only squeeze. A handwritten 7 of $32 \times 32$ pixels, 1,024 numbers, goes to a vector of 128 and back again (figure~\ref{fig:l5-autoencoder-diagram}). That is about eight times smaller, so the model has to compress.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/autoencoder-diagram.png}
+\caption{The second route is the identity: the target is the digit itself. The route through the latent has only 128 numbers to carry it.}
+\label{fig:l5-autoencoder-diagram}
+\end{figure}
+
+The vector in the middle is called the \emph{latent space}. Why a new name? It is the same kind of vector space we have used all along; there is nothing special about it. In the early days of machine learning nobody looked at the vector halfway: all that counted was whether the model could predict cat or dog. Later people started to find the space in the middle interesting, and gave it a name. So a latent space is a vector space, usually the one halfway through a model, that you want to use for something else.
+
+The model can only rebuild the 7 if it learns how a 7 is put together: a slanted line, a short stroke, and that people write it in different ways. And if you make the latent small enough, two numbers instead of 128, you can explore the space by hand: turn the two numbers and look at the picture the decoder makes.
+
+\subsubsection{The latent space reduces dimensionality}
+\kicker{Goal \goal{5}{2} \textperiodcentered{} notebook 5.1}
+This is how an autoencoder is usually drawn (figure~\ref{fig:l5-autoencoder}): an encoder that narrows down to the latent, and a decoder that grows back out to the size of the input. The loss compares the output with the input. It is the same shape as squeeze-excite in lesson 2: the narrow place forces the model to fill in details itself. Normally you do not want a model to hallucinate; here it is what makes it learn.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/autoencoder.png}
+\caption{An autoencoder: 1,024 numbers squeezed into 128 and rebuilt; the loss compares the output with the input.}
+\label{fig:l5-autoencoder}
+\end{figure}
+
+\subsubsection{One autoencoder, three uses}
+\kicker{Goal \goal{5}{2} \textperiodcentered{} notebook 5.1}
+You do not have to use both halves (figure~\ref{fig:l5-three-uses}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/three-uses.png}
+\caption{Keep the encoder, keep both halves, or keep the decoder: each use has its own way to judge it.}
+\label{fig:l5-three-uses}
+\end{figure}
+
+\emph{Only the encoder.} Train an encoder and decoder on e-mails, then send your mails through the encoder alone: you get a vector space with structure, which has learned something about what a typical e-mail is. You can use it to order data, to compress it, to search for similar items, or as features for another task. That is also what we did with the flowers in lesson 1: we downloaded an encoder, sent the photos through it, and when you looked at the space with PCA, it was already ordered, the red flowers here, the yellow ones there. How you judge such an encoder is with a linear probe, which I explain under the last slide of this part.
+
+\emph{Both halves.} Say you work in a factory. There is a sensor on a machine that measures a hundred times a second, and you have terabytes of data. The question: predict when something goes wrong with the machine. Do you have data of that? Two incidents last year. A breakdown costs 100,000 euros, so it is prevented: it does not happen often. So you have terabytes of data of when it goes well, and no training data for ``broken''. What you can do is train an autoencoder on the normal state of the machine: it compresses the normal state, and in the latent it learns what normal is. Then send in a machine that is about to break, and the autoencoder rebuilds it badly. That difficulty, the \emph{reconstruction error}, is your signal. That the model can only rebuild normal data is exactly what you want here: it has become so good at the one class it has seen that it goes wrong on anything else. You do not know what is wrong, but you know someone should look. It would suit the heartbeats too.
+
+\emph{Both halves, with a change in front.} Here I let you work it out. I want a model that colours in black-and-white photos. What do I want to end with? A colour photo. So what dataset do I need? Colour photos. And $\varphi$? It makes them black and white, which is easy; the other direction is the one we do not have. The model gets the black-and-white photo, and the target is the colour photo. Denoising works the same way: start from sharp photos, let $\varphi$ add noise, and the target is the sharp photo. Here the latent does not have to be so small.
+
+\emph{Only the decoder.} A vector goes in, a picture comes out: that is generative AI.
+
+This lesson follows the first row: keep the encoder, drop the decoder, and judge the encoder with a linear probe.
+
+\subsubsection{A latent of two numbers, drawn as a plane}
+\kicker{Goal \goal{5}{2} \textperiodcentered{} handwritten digits}
+I trained this one myself (figure~\ref{fig:l5-latent-space}): an autoencoder on 60,000 handwritten digits, with a latent of only two numbers. Then I took the decoder alone and turned the two numbers systematically, over a grid, to see what picture it makes for each point. It has learned all kinds of fives and all kinds of ones, a 9, a 2, a 7, a 0, and how a 0 turns into a 1 as you move. This is how it ordered the space.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/latent-space.png}
+\caption{Every point of the plane of two latent numbers, run through the decoder, gives one image; neighbouring points give similar digits.}
+\label{fig:l5-latent-space}
+\end{figure}
+
+One of you asked whether this is self-supervised. Yes. Nobody told the model what a 1 or a 2 is. It got 60,000 examples and not a single label.
+
+\subsubsection{Six digits and what the autoencoder rebuilds}
+\kicker{Goal \goal{5}{2} \textperiodcentered{} notebook 5.1}
+It does not do it very well: the result is a bit blurry (figure~\ref{fig:l5-latent-keeps}). With a latent of 128 numbers, the rebuilt digits are blurrier than the inputs and not always the same digit: the 4 comes back as a 9, the 2 as a smudge. What the latent keeps is decided by the loss. A loss on pixels pays for every pixel equally, so the latent is spent on what covers many pixels, whether your task needs it or not.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/latent-keeps.png}
+\caption{Six MNIST test digits and what an autoencoder with a latent of 128 numbers rebuilds of them.}
+\label{fig:l5-latent-keeps}
+\end{figure}
+
+\subsubsection{One fixed head to compare encoders}
+\kicker{Goal \goal{5}{9} \textperiodcentered{} notebook 5.1}
+If you train a model whose goal is to make vectors, how do you know whether a vector is good? You cannot see it in the vector itself: it is a row of numbers, and you learn nothing from looking at it. You always need a task with labels that you can score. But if you put a complicated head on the encoder for that task, you do not know whether the score comes from the head or from the encoder. You saw that on the textures: a better head raised the score.
+
+So you take the encoder \emph{frozen}, it no longer trains, and put the simplest head there is on top of it: one linear layer. That is a \emph{linear probe}. In lesson 1 the encoder stayed fixed and you compared heads: a linear layer, one hidden layer, residual blocks. Today it is the other way around (figure~\ref{fig:l5-probe}): three kinds of encoders, an autoencoder, one trained on two views (part 2) and one trained with labels, each with the same linear probe. The probe is simple on purpose. I am not after a good classifier; I want to know which encoder is better. With the same simple head, the difference between encoders shows: in lesson 1 the encoder moved the score by up to 15 percentage points.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/probe.png}
+\caption{Lesson 1 varied the head on one frozen encoder; to compare encoders, freeze each one and train the same linear layer on it.}
+\label{fig:l5-probe}
+\end{figure}
+
+One of you asked: linear, so without an activation after it? Yes. Linear, non-linear, linear is a universal function approximator: with it you can in principle learn anything you want. One linear layer can only learn linear relations. If that is already enough, as it was for the flowers, the encoder has done all the work: everything the task needs is already laid out in the vector, and there is nothing left to learn but a straight cut. The probe is trained with labels; the encoder under it stays frozen.
+
+\inshort Without labels, the data makes its own target: hide a part and predict it (a pretext task), or squeeze the input through a narrow latent and rebuild it (an autoencoder). The latent has to keep what the pixels need, which is more than your task needs. You keep the encoder, and you compare encoders with a linear probe: the same single linear layer on each frozen encoder, so that the score is the encoder's.
+
+% ─────────────────────────────────────────────
+\subsection{Two views of one item}
+\label{sec:l5-views}
+Before the break we took the label out and predicted the picture. That is useful, and you have seen applications. But some tasks ask for something else: recognising signatures, or the gates at Schiphol that photograph your face and check it against your passport. Such models compare two inputs and say whether they are the same; the family is called \emph{Siamese networks}. In papers the idea of this part is called a \emph{joint embedding}: two views of one item both go through the encoder, and their vectors are compared. No picture comes back.
+
+\subsubsection{The best way to navigate: a map}
+\kicker{Goals \goal{5}{3}, \goal{5}{6} \textperiodcentered{} notebook 5.4}
+Why would you not want a picture back? When you go from home to work, at what level do you describe that? Usually at a very high, conceptual level: left there, right there, and I am there. A very compressed summary. My daughter is learning to drive, and when I explained a route to her, what I had in my head was a few motorway numbers and an exit. You could also remember the trip at the level of your muscles: contract this muscle, relax that one, shift your weight (figure~\ref{fig:l5-map-not-muscles}). Technically that also gets you home. Nobody does it: it is a lot of unnecessary information.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/map-not-muscles.png}
+\caption{The trip on a map, and the same trip in muscle contractions: the map is the representation, the contractions are the pixels.}
+\label{fig:l5-map-not-muscles}
+\end{figure}
+
+Rebuilding a picture pixel by pixel is the same thing. If you want the model to learn what a marker is, or a tree, or a cat, it does not matter that exactly that pixel at the bottom right is green. If someone tells you ``turn left at that tree'', nobody asks whether that one leaf hangs to the left or to the right. A loss on pixels punishes precisely that: the pixel was green and you made it black. It is the wrong level of detail. You want the model to learn at the level of the representation, and the level above the pixels is a vector. So the model should not predict a picture; it should predict a vector.
+
+\subsubsection{Two versions of one item, one vector}
+\kicker{Goal \goal{5}{3} \textperiodcentered{} notebook 5.2}
+Take one picture, and change it in two ways, with two augmentations $\varphi_1$ and $\varphi_2$. Send both through the same encoder $g$, and ask that both give the same vector (figure~\ref{fig:l5-square}). The pixels are gone from the loss: whether the pixel on the left is green and the one on the right is blue, the model no longer has to say.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson5/square.png}
+\caption{Two augmentations of one item, one encoder: training asks that both routes end on the same vector.}
+\label{fig:l5-square}
+\end{figure}
+
+\subsubsection{A view: the same tile, changed}
+\kicker{Goal \goal{5}{3} \textperiodcentered{} notebook 5.2}
+A \emph{view} is the item after a random change (figure~\ref{fig:l5-two-views}). Take a satellite tile: one view is rotated and flipped, the other rotated another way and with a different contrast. And still you tell the model: these must give the same vector of 128 numbers. Now it cannot pay attention to colour, contrast, or how the tile is rotated; it is forced to ignore them, and to look at something else. That is the only way it can learn to give both the same representation.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson5/two-views.png}
+\caption{Two views of one tile: cropped and flipped, rotated and brighter. They are the $\varphi_1$ and $\varphi_2$ of the square.}
+\label{fig:l5-two-views}
+\end{figure}
+
+\subsubsection{A $\varphi$ that removes colour}
+\kicker{Goal \goal{5}{4} \textperiodcentered{} notebook 5.2}
+A more abstract version (figure~\ref{fig:l5-phi-removes}). One item; one view keeps its colour, the other loses it, and both must land on the same vector. Then the model cannot use colour. What is left is the shape, and you hope that at the end all the cubes lie together and all the spheres together, and that it has learned that colour does not matter.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/phi-removes.png}
+\caption{One view keeps the colour, the other removes it: the encoder learns to ignore colour and orders the items by shape.}
+\label{fig:l5-phi-removes}
+\end{figure}
+
+So with your choice of augmentations you decide what the encoder pays no attention to. Whatever $\varphi$ changes, the encoder learns to ignore, and a property that $\varphi$ removes is no longer in the vector. Choose a $\varphi$ that keeps what your task needs. Notebook 5.2 also shows the opposite case, where the augmentation destroys what the task needs.
+
+\inshort Predicting pixels asks the model for details the task does not need, as remembering a trip in muscle contractions would. Predicting a vector moves the task to the level of the representation: two views of one item go through one encoder and must land on the same vector. What the augmentation changes, the encoder learns to ignore.
+
+% ─────────────────────────────────────────────
+\subsection{A low loss with nothing learned}
+\label{sec:l5-collapse}
+
+\subsubsection{Collapse: $g$ gives every item the same vector}
+\kicker{Goal \goal{5}{5} \textperiodcentered{} notebook 5.2}
+What you want is that every item gets its own vector, and that only things that look alike lie near each other. But what is the easiest way to make the two views of an item land on the same vector? Always give the same answer. The vector is $0, 0, 0, 0$, for every photo and every augmentation (figure~\ref{fig:l5-collapse}). It does not matter which augmentation you use or which picture you put in: everything gets the same vector, and the model has the best possible score. That is not what you want. The model cheats, and this is called \emph{collapse}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/collapse.png}
+\caption{If $g$ gives every item the same point, both views of every item land on it and the loss is as low as it gets.}
+\label{fig:l5-collapse}
+\end{figure}
+
+Picture it: you sent a million photos through the model, augmented, rotated, flipped, you let very expensive GPUs run for ten days, and what can your model do? It says of every photo that its vector is zero. I could have told you that. The two routes do end on the same answer, but you have nothing. You reward the model for putting things together, and this is the solution it finds. So when you train a self-supervised model, you have to prevent collapse.
+
+\subsubsection{How to spot collapse}
+\kicker{Goals \goal{5}{5}, \goal{5}{10} \textperiodcentered{} notebook 5.2}
+How do you recognise it (figure~\ref{fig:l5-loss-and-spread})? The loss here is minus the \emph{cosine similarity} of the two vectors: the cosine says how much two vectors point the same way, $1$ when they point exactly the same way, so the loss has its minimum at $-1$. The similarity becomes perfect, and you think: good. But look at a second number, the \emph{spread}: the standard deviation of the vectors in a batch. In the same steps it keeps falling towards zero. All 32 photos of a batch have nearly the same vector. It looks beautiful, and you have nothing, just as with overfitting a number looks good and the model is of no use.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/loss-and-spread.png}
+\caption{The loss of this run falls to its minimum while the spread of the vectors falls towards zero (notebook 5.2, one run).}
+\label{fig:l5-loss-and-spread}
+\end{figure}
+
+\subsubsection{Way out 1: push other items away}
+\kicker{Goal \goal{5}{5} \textperiodcentered{} notebook 5.2}
+There are two ways to solve this. The first: what is the same is pulled together, and what is different is pushed apart (figure~\ref{fig:l5-push-away}). Besides the two views of one item, you also give examples that are different on purpose, and the loss gives penalty points when those lie close together. Now the solution ``every item on one point'' gives a high loss.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{lesson5/push-away.png}
+\caption{The two views of $x$ are pulled together; the vectors of other items are pushed away.}
+\label{fig:l5-push-away}
+\end{figure}
+
+\subsubsection{Way out 2: the target comes from a slow copy}
+\kicker{Goal \goal{5}{5} \textperiodcentered{} notebook 5.2}
+The second: one encoder trains, and the other route goes through a copy of it that lags behind (figure~\ref{fig:l5-slow-copy}). The copy gets no gradient. Every step it becomes 99\% of what it was plus 1\% of the trained encoder:
+\[
+\bar\theta \leftarrow m\,\bar\theta + (1-m)\,\theta, \qquad m = 0.99,
+\]
+where $\theta$ are the weights of the encoder $g_\theta$ and $\bar\theta$ those of the slow copy $\bar g_{\bar\theta}$. Collapse is two sides moving towards each other. Here only $g_\theta$ moves, and the copy takes a long time to follow. So if the encoder makes everything the same, the slow copy does not, and the encoder keeps getting penalised; that pushes it to find a better solution. The two ways out can be combined.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/slow-copy.png}
+\caption{Only $g_\theta$ gets the gradient; the target comes from $\bar g_{\bar\theta}$, which follows the encoder by 1\% per step.}
+\label{fig:l5-slow-copy}
+\end{figure}
+
+\subsubsection{Loss, spread and probe accuracy of three trained encoders}
+\kicker{Goal \goal{5}{10} \textperiodcentered{} notebook 5.2}
+Figure~\ref{fig:l5-choose-on-probe} puts three encoders from notebook 5.2 side by side: one that pushes other items away, one with a slow copy, and one with no way out, where the target gets the gradient too. The one with no way out has the best loss, $-1.000$, and the smallest spread, $0.014$. You still choose another one, because its vectors keep their variation, and the linear probe shows it: 79\% for pushing away, 74\% for the slow copy, 54\% for the encoder without a way out. The solution that looks better on the loss performs worse. So choose between trained encoders on the probe, not on the loss. And if you see this in your own training, a loss that looks great and a model that does poorly, think of collapse.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/choose-on-probe.png}
+\caption{The encoder with the lowest loss has the smallest spread and the lowest probe accuracy (notebook 5.2, EuroSAT tiles, one seed).}
+\label{fig:l5-choose-on-probe}
+\end{figure}
+
+This is one small run with one seed, so 79\% against 74\% is no ranking of the two ways out: on ImageNet, BYOL, which uses a slow copy, scored above SimCLR, which pushes away, and DINOv2 uses a slow copy too.
+
+\subsubsection{When do you choose which way out?}
+One of you asked when you would choose the one, and when the other. Take Schiphol again. You put your passport in, a camera photographs your face, and a model decides whether the two are the same face. That cannot be a classifier. You cannot have every person in the Netherlands send in a passport photo and train a model that says which of 16 million people you are; and people change, someone wears something different. What you need is a model that learns to compare two photos and say whether they are the same.
+
+So you make a dataset: five photos of you. Glasses off, click; look to the left, click; look angry, click; look to the right, click; put on a cap, click. Next person. Now two photos of the same person must give the same vector. If that were all, the model could learn to say ``the same'' everywhere. So you also give pairs of different people, which must be far apart. And a random other person is too easy: you look for someone who resembles you, also a little beard, the same kind of glasses, not much hair, but not you, and you ask that exactly those two lie as far apart as possible. Pushing away fits this situation naturally.
+
+But it asks for a dataset in which you know what is the same and what is different, and that is a lot of work. With a million loose photos you do not know that: two random photos may both show a cat, and then you push apart what belongs together, while you want the model to catch the essence. Then you are better off with the slow copy.
+
+\inshort Collapse is the trivial answer to ``give two views the same vector'': every item gets the same vector, and the loss is as low as it gets. You see it in the spread of the vectors, not in the loss. The ways out: push other items away, which needs to know what is different, or take the target from a slow copy of the encoder that gets no gradient. Choose between trained encoders on the linear probe.
+
+% ─────────────────────────────────────────────
+\subsection{Mask, and predict the input or the vector}
+\label{sec:l5-mask}
+
+\subsubsection{Masking: hide a part, predict it}
+\kicker{Goal \goal{5}{6} \textperiodcentered{} notebook 5.4}
+``The farmer ploughs the \dots{} before the rain.'' Which word goes there (figure~\ref{fig:l5-mask})? This is how language models are trained: you give the model attention, and let it guess which word is hidden. You do not have to label anything. You have data, sentences, and you make the labels yourself by breaking the data and asking the model to predict what was there. The item is its own label. It is the pretext task of part 1 again.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/mask.png}
+\caption{Masking in text (BERT), images (MAE) and speech (HuBERT): hide a part of the item and predict it from the rest.}
+\label{fig:l5-mask}
+\end{figure}
+
+It seems a simple task. But think how hard it is. If I give you ``linear, non-linear, linear, stacked, is a universal function \dots'', I hope you say \emph{approximator}, because you heard it a few times in lesson 1. Pull someone in from the corridor, and they have no idea what goes there. Take a chemical text and black out random words: you have to be a chemist to fill them in. A legal text: a lawyer can, a layman cannot. With a picture you knock blocks out of it; with speech, a piece of audio. To fill in what is missing, the model is forced to understand a great deal of its subject.
+
+\subsubsection{Predict the hidden pixels, or their vector}
+\kicker{Goal \goal{5}{6} \textperiodcentered{} notebook 5.4}
+There are two ways to predict what is hidden (figure~\ref{fig:l5-input-or-vector}). The older way predicts the pixels of the hidden part, as the autoencoder of part 1 rebuilt the whole tile: context encoders, MAE and SimMIM are models that work like that. A model that can rebuild your picture is useful, but it still works at the level of pixels. The newer way predicts the vector that a slow copy $\bar g$ of the encoder makes of the hidden part. Because of the slow copy the model cannot answer zero for everything, and because the target is a vector, it learns more abstract things. That is how data2vec, I-JEPA and DINOv2 work.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/input-or-vector.png}
+\caption{Left, $h \circ g$ rebuilds the hidden pixels. Right, $h \circ g$ predicts the vector that the slow copy $\bar g$ makes of the hidden part. Red marks what is trained.}
+\label{fig:l5-input-or-vector}
+\end{figure}
+
+DINOv2 is the encoder you have used since lesson 1. You downloaded it and put your own head on it, and you have seen how well it works: on the flowers, 99.1\% with a linear head. This is the map of part 2 again: the map is the representation, the muscle contractions are the pixels, and the pixels are the wrong level to learn at.
+
+\subsubsection{A blank map is predicted perfectly}
+\kicker{Goals \goal{5}{5}, \goal{5}{6} \textperiodcentered{} notebook 5.4}
+Collapse comes back here (figure~\ref{fig:l5-blank-map}). I give you a route, you draw the map. If the encoder that makes the target learns too, it can draw a blank map every time, and a blank map is predicted perfectly: all maps look alike, the loss is at its lowest, and you have learned nothing. The way out is the slow copy of part 3: the encoder that makes the target is $\bar g$, $g$ with delayed weights.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/blank-map.png}
+\caption{A target encoder that draws a blank map is predicted perfectly; the slow copy $\bar g$ is the way out.}
+\label{fig:l5-blank-map}
+\end{figure}
+
+\subsubsection{Six models that mask}
+\kicker{Goal \goal{5}{6} \textperiodcentered{} notebook 5.4}
+Figure~\ref{fig:l5-who-does-this} is a small overview. Some models are trained on text, others on images or speech; data2vec on all three, I-JEPA only on images. They all mask a part of the input, and they differ in what they predict: the input itself (BERT, MAE), a code made from the input (HuBERT), or what the slow copy makes of it (data2vec, I-JEPA, DINOv2). DINOv2 also uses two views.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/who-does-this.png}
+\caption{Six models that mask, by data, task and what they predict.}
+\label{fig:l5-who-does-this}
+\end{figure}
+
+A task like this, to train an encoder, is a pretext task: an invented little task, repairing broken things, that you are not interested in yourself. You let the model do it because it releases you from labelling, which is a rotten job that takes a lot of time. And you have seen with DINOv2 how well it works. Over the years the field moved from predicting the input to predicting the vector of a slow copy: a more abstract task, and the newer style of self-supervised learning.
+
+\inshort Masking hides a part of the item and asks the model to predict it, in text, images or speech. You can predict the hidden input, or the vector a slow copy of the encoder makes of it; the second works at the level of the representation, and the slow copy keeps it from drawing a blank map.
+
+% ─────────────────────────────────────────────
+\subsection{The encoders you download}
+\label{sec:l5-encoders}
+In the exercise we go deeper into the encoder, and for that you first need to understand how such a model handles an image, and how it was trained.
+
+\subsubsection{A vector per patch, and what pooling drops}
+\kicker{Goal \goal{5}{7} \textperiodcentered{} notebook 5.3}
+A ViT, a vision transformer, is a transformer of lesson 4 on image patches. It cuts the image into a grid of $16 \times 16$ blocks, \emph{patches}, of $14 \times 14$ pixels each: 256 patches (figure~\ref{fig:l5-patch-axis}). Every patch becomes a vector of 384 numbers, so a batch of images has the shape $(B, P, D) = (B, 256, 384)$: $B$ images, $P$ patches, $D$ numbers. This patch axis keeps \emph{where} things are. At the end, \emph{global pooling} averages over the patch axis, and one vector per image is left, $(B, 384)$: what is in the image stays, where it is goes. The caches you used so far held such summaries: one vector per image, or in lesson 3 two of them, the CLS vector and the mean of the patch vectors (section~\ref{sec:mix7}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/patch-axis.png}
+\caption{The image in $16 \times 16$ patches, a vector per patch $(B, 256, 384)$, and global pooling to one vector per image $(B, 384)$.}
+\label{fig:l5-patch-axis}
+\end{figure}
+
+\subsubsection{Pretrained with labels or without: the head}
+\kicker{Goal \goal{5}{8}}
+The older way to train an encoder was on classes (figure~\ref{fig:l5-two-pretrainings}). The ResNet-50 is trained on the 1,000 classes of ImageNet, so it ends in a head for 1,000 classes; you replace that last layer with your own, for 102 flowers or 47 textures. A model trained without labels never had a head. It was only ever trained to make vectors, so the last piece you have to add yourself. In both cases, the encoder is given: you do not train it.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/two-pretrainings.png}
+\caption{Pretrained with labels, you replace the head; pretrained without labels, there was no head, and you add one.}
+\label{fig:l5-two-pretrainings}
+\end{figure}
+
+\subsubsection{How DINOv2 was trained}
+\kicker{Goals \goal{5}{3}, \goal{5}{5}, \goal{5}{6}}
+DINOv2 puts the three ideas of this lesson together (figure~\ref{fig:l5-dinov2}): two views on one vector (part 2), a copy that follows slowly (part 3), and predicting the hidden patches (part 4). It trained them on 142 million photos without labels. DINOv3 is the same recipe on 1.7 billion images, more than ten times as many.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/dinov2.png}
+\caption{DINOv2 combines two views, a slow copy and masked patches, trained on 142 million photos without labels.}
+\label{fig:l5-dinov2}
+\end{figure}
+
+\subsubsection{What differs besides the method: parameters, FLOPs, images}
+\kicker{Goal \goal{3}{1}}
+Figure~\ref{fig:l5-apples-and-pears} is a table of the kind papers print, read row by row. The ResNet-50 is a convolutional network, a CNN, with 25.6 million parameters, which is relatively few, and 4.1 billion FLOPs per image, trained with labels on the 1.28 million photos of ImageNet; it scores 76.1\% on that hard benchmark, trained end to end. The same architecture trained without labels, with two views (MoCo v3), scores comparably, 73.8\% with a linear probe: the same parameters, the same FLOPs, the same photos, and nobody had to label 1.28 million photos. Would you like to label 1.28 million images?
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/apples-and-pears.png}
+\caption{Four encoders: their method, their ImageNet accuracy, and their parameters, FLOPs per image and pretraining images.}
+\label{fig:l5-apples-and-pears}
+\end{figure}
+
+DINOv2-small has comparable parameters and FLOPs per image, and does better, 81.1\%. But it is a transformer, and it used almost a hundred times as much data, so its training cost far more FLOPs in total. You do not suffer from that when you predict one image: the cost of the pretraining was paid by someone else. So the self-supervised encoder ends up better on your task. We saw that in lesson 1 too: everyone tried the ResNet once, decided it was a poor model and left it, and everything done with it stayed far behind (section~\ref{sec:l1-class}).
+
+Then I-JEPA. Its paper reports a simpler method that scores about as well, 79.3\%, on only 1.28 million photos instead of 142 million. Good for them. But the price is paid elsewhere: a model of 632 million parameters, about 30 times as many, and about 30 times the FLOPs for every image. Those FLOPs were in neither the blog nor the website; I computed them myself. That is often the difficulty with papers: they all say their model is fantastic, and the question is where the trade-off sits.
+
+This is why I measure FLOPs in every lesson. Nearly everyone who does a PhD on a machine learning model invents a new architecture; very few graduate on ``I used more FLOPs''. Yet many improvements can be explained by the scaling law of lesson 3 (section~\ref{sec:scaling}). Each of these differences, in size, in compute per image, in pretraining data, moves the accuracy on its own. You notice it on the class page too: you improve your architecture a little, and then someone else in the class does the same with a much simpler model and a hundred times fewer FLOPs. Which is better? If it does the same, you would rather have the smaller model.
+
+\inshort A ViT gives a vector per patch, $(B, 256, 384)$; global pooling averages the patch axis away, keeping what and dropping where. An encoder pretrained with labels has a head you replace; one pretrained without labels never had one. DINOv2 combines two views, a slow copy and masking. And when a table compares encoders, read the parameters, FLOPs and images beside the method: each of them moves the accuracy.
+
+% ─────────────────────────────────────────────
+\subsection{Unfreeze the encoder}
+\label{sec:l5-unfreeze}
+
+\subsubsection{Counting objects: a linear probe on the frozen encoder}
+\kicker{Goal \goal{5}{11} \textperiodcentered{} exercises}
+The exercise works with CLEVR images, and the question is not a class, no cats or dogs. The question is: how many things are in this picture (figure~\ref{fig:l5-frozen-head})? That is a much harder question than you would think. Why is it harder than cat or dog? One of you said it: what counts as a thing? A blue cube you could also see as three faces. So the model has to take several steps: first, what is a thing; then, count them. Besides, all objects have different colours, some are shiny and some matt, and they reflect each other: in one you see the little ball mirrored. The model must not get confused by that. For people this is fairly simple; for a model it is hard.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/frozen-head.png}
+\caption{A linear head on the 384 numbers of frozen DINOv2-small counts right for 52\% of the test images; guessing gives 12.5\%.}
+\label{fig:l5-frozen-head}
+\end{figure}
+
+And the model was never trained to count. DINOv2 trained self-supervised: break the image, and learn to guess what was in the broken patches. A scene has 3 to 10 objects, so there are 8 classes, and guessing gives one in eight, 12.5\%. A linear head on the 384 numbers of the frozen encoder, trained on all 4,000 labelled images, gets 52\%: it names the right count for about half of the images it has not seen. That is what we would have done in lesson 1. Those 384 numbers hold too little information to do this well.
+
+\subsubsection{Move the cache three blocks to the left}
+\kicker{Goal \goal{5}{11} \textperiodcentered{} exercises}
+DINOv2-small has 12 transformer blocks. An image goes in and passes through all 12; every block is attention and a linear layer, with a skip around them. Until now I sent the whole dataset through all 12 on my laptop, stored the vectors and uploaded them to Hugging Face; you downloaded them and trained only the head. This time I uploaded the output of block 9 (figure~\ref{fig:l5-move-the-cache}). So now you can train the last three blocks yourself, together with the head: we go back into the model. Using a pretrained encoder for your own task is \emph{transfer learning}; with the last blocks training along, at a smaller learning rate, it is \emph{fine-tuning}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/move-the-cache.png}
+\caption{With the cache after block 9, blocks 10 to 12 train with the head; blocks 1 to 9 run once and are stored.}
+\label{fig:l5-move-the-cache}
+\end{figure}
+
+There are several caches published, so you can choose to train one block, two, or at most three. Three blocks will be better than one, you understand that; but one is cheaper in compute. So it is interesting to see whether you can get higher with one block than someone else with three. One of you asked whether you may train four blocks. That can be done, but the starter space of the exercise goes up to three. The price is in the shape. After block 12 and the pooling, an image is one vector of 384 numbers, $(B, 384)$. After block 9 it is still $(B, 257, 384)$: one CLS token, the encoder's own summary vector, and 256 patch tokens. If you train on that, the blocks work on 256 vectors per image instead of one, and the compute you need grows with them. My answer to that is Google Colab, at the end of this part.
+
+In the break one of you asked whether you could also choose another block: unfreeze block 11 and keep block 12 frozen. That is not smart. You want the gradient to run back, and the blocks that train and the head to fit onto each other as one whole. A frozen layer in between cannot adjust, and forces the rest into a kind of cramp. So you unfreeze from the back towards the front. The early layers hold what the encoder learned from all those images, and they are the ones you least want to ask to change; the last layers are the ones you let adapt to your task.
+
+\subsubsection{Frozen against three blocks unfrozen}
+\kicker{Goal \goal{5}{11} \textperiodcentered{} exercises}
+With the linear probe, 52\%. With the last three blocks unfrozen, and only 1,000 labels, 80\% (figure~\ref{fig:l5-counting-curve}). That helps enormously. The probe sees the mean of the patch vectors; the unfrozen blocks see all 256, the patch axis of part 5, and the number of objects lies in the parts of the image. Each bar is one seed.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/counting-curve.png}
+\caption{The linear probe on the frozen encoder reaches 52\% with 4,000 labels; with three blocks unfrozen, 80\% with 1,000 (CLEVR counting, one seed per bar).}
+\label{fig:l5-counting-curve}
+\end{figure}
+
+With a bit of tweaking I got to 90\% fairly easily. I took those tweaks out of the exercise, so that you can discover them yourself. How high it can go, 95 or 98, I do not know. This is heavier for your laptop than the earlier lessons, because you train on the patches.
+
+\subsubsection{The same ResNet-50, pretrained with and without labels}
+\kicker{Goals \goal{5}{11}, \goal{3}{1}}
+Here the same architecture, the ResNet-50, on the same ImageNet photos, pretrained once with the labels and once without them, with MoCo v3 (figure~\ref{fig:l5-same-resnet-twice}). Frozen, with a linear probe, they count equally well, about 41\%. With the last stage of the network, its last blocks, trained along, the one pretrained without labels does better at every number of labels, from 500 to 4,000. Same model, same data: the difference lies in how they were trained. Counting is something ImageNet's classes never ask for; training without labels gave the encoder more that a new task can use.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/same-resnet-twice.png}
+\caption{One ResNet-50 pretrained with ImageNet's labels and one without (MoCo v3), each with its last stage trained on CLEVR counting (one seed per point).}
+\label{fig:l5-same-resnet-twice}
+\end{figure}
+
+\subsubsection{Frozen and unfrozen on the seven domains of lesson 3}
+\kicker{Goal \goal{5}{11} \textperiodcentered{} exercises}
+I also tested it on the seven domains of the image mix of lesson 3 (section~\ref{sec:mix7}), unfreezing the last three blocks of DINOv2-small (figure~\ref{fig:l5-where-it-helps}). For most of them it makes little or no difference: flowers and dishes gain nothing, blood cells, satellite tiles and textures one to three points. But on the hard ones it helps: the traffic signs, where the frozen encoder scored fairly low, gain 29 points and end above 90\%, and the galaxies gain 15. So unfreezing your model and training it is a good extra step when the frozen encoder does not work well. This is a small sample, about 30 images per class, with one learning rate and one seed.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/where-it-helps.png}
+\caption{Frozen with a linear head, and with the last three blocks unfrozen, on the seven domains of the image mix (about 30 images per class, one learning rate, one seed).}
+\label{fig:l5-where-it-helps}
+\end{figure}
+
+\subsubsection{The learning rate during a fine-tuning run}
+\kicker{Goals \goal{3}{8}, \goal{5}{11} \textperiodcentered{} exercises}
+The weights of the blocks come from DINOv2; the head starts random. If you train it all at once with a high learning rate, the random head sends large gradients into the blocks, and you break all the cleverness that is in them. Those blocks were trained on 142 million images. You do not touch them with greasy fingers; you handle them with gloves on.
+
+So you go in phases. Phase 1: train only the head, with a learning rate of, for example, $10^{-3}$, until it is reasonably good. Phase 2: unfreeze block 12, and train it with a much smaller learning rate, $10^{-4}$ or $10^{-5}$: about a factor 100 smaller than where you would normally start. Then, step by step, add a block. One of you asked how you know where to start. Low: where you normally start at a thousandth, here at $10^{-5}$, for an epoch or two, and then slowly up. And build the learning rate up carefully, with a warmup: you have to think about your phases and your scheduler.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/schedule.png}
+\caption{Constant, warmup-cosine and warmup-linear, with a larger learning rate for the head and a small one for the pretrained blocks.}
+\label{fig:l5-schedule}
+\end{figure}
+
+The exercise does this within one run (figure~\ref{fig:l5-schedule}). The head and the blocks train together, each with a learning rate of its own, and a schedule moves both, as the learning rate schedulers of lesson 3 did (figure~\ref{fig:lr-valley}). The height of the learning rate matters most: the pretrained blocks get a smaller one than the fresh head. A \emph{warmup} keeps the first steps small, while the fresh head still sends large gradients into the blocks; a \emph{decay} lets the run settle at the end. The shape in between matters little: with a fixed number of steps, a simple linear decay is robust and does well (Li, Yumer and Ramanan, 2020). Restarts and one-cycle are variants of the same two ideas.
+
+\subsubsection{Your study: find your own Pareto front}
+\kicker{Goal \goal{5}{11} \textperiodcentered{} exercises}
+What you can turn (figure~\ref{fig:l5-your-study}). How many blocks you unfreeze: 1 to 3, or 0, the head alone. The learning rate of the blocks: start low, in the range of the starter space, $10^{-5}$ to $3 \times 10^{-4}$. The schedule: constant, warmup-cosine or warmup-linear. Those three axes the starter space searches. Fixed, and yours to open: the number of labels, set at 1,000, which you can take up to 4,000; starting from the weights of DINOv2, or from random weights, from scratch, which will probably be mediocre, but it is interesting to see how much it matters; the pooling, the mean of the patch tokens or the CLS token, which some of you already played with in earlier lessons; the depth of the head, now one linear layer, where everything of the previous lessons is allowed, two layers, parallel routes, kernels; and DINOv2-small or DINOv2-base.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/your-study.png}
+\caption{The starter space of the study, the axes you can open, and the loop from design to page.}
+\label{fig:l5-your-study}
+\end{figure}
+
+You can also learn something about how to handle the 256 patches. It is the same as the chunks of lesson 4 (section~\ref{sec:l4-long}): there you took the mean of the chunks, all of them, or attention over them; here you have 256 patches instead of chunks, and the axis \texttt{attend} gives every patch a learned weight.
+
+As in lesson 3, look for your own Pareto front (section~\ref{sec:pareto}): accuracy against FLOPs, where every block that trains costs more. Open an axis of your own in \texttt{exercises/study.py}, in the folder of the lesson. The loop is the one of every lesson: read the design in \texttt{designs.py}, write your idea and space in \texttt{study.py}, run \texttt{make study LESSON=5}, read the runs with \texttt{make optuna-dashboard}, share them with \texttt{make share LESSON=5}, and at the end write your reading with \texttt{make page LESSON=5}. The nine steps are in \texttt{docs/your-study.md}.
+
+\subsubsection{A GPU on Colab: where the code and the runs live}
+\kicker{Goal \goal{5}{11} \textperiodcentered{} exercises}
+Because the blocks work on 256 vectors per image, a GPU helps. Your laptop stays the default: if it has a GPU of its own, or it is a MacBook with an M chip, you can work locally. Google Colab gives you a GPU for free, for a while: Google looks for a GPU somewhere that is doing nothing, and you may use it. The free one is a T4; the larger GPUs cost money. The machine is temporary. When it is removed, by you or by Colab after it stood idle, everything on it is gone. That is why your runs go to your Google Drive.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lesson5/colab.png}
+\caption{Four places: the course on GitHub, the Colab server with the GPU, the runs on Google Drive, and your laptop, where you hand in.}
+\label{fig:l5-colab}
+\end{figure}
+
+You reach Colab from VS Code (figure~\ref{fig:l5-colab}). With the Colab extension of VS Code, a Colab server with a GPU becomes the kernel of \texttt{05\_exercise.ipynb}: Select Kernel, Colab, New Colab Server, GPU, T4. The notebook stays open in your editor, but the server sees its own disk, not your laptop. So the first cell fetches the course onto the server and installs it, and you upload your \texttt{exercises} folder to it (right-click, Upload to Colab). Every run goes to the store on your Drive, the folder \texttt{MADS-ML/optuna}. To hand in, you download that folder to your laptop and point \texttt{make page} and \texttt{make share} at it with \texttt{MADS\_OPTUNA\_ROOT}: the page and handing in stay on your laptop. The steps, also for your agent, are in \texttt{notebooks/5\_unsupervised/COLAB.md}.
+
+\inshort Counting asks for something the pooled, frozen vector does not keep. Fine-tuning moves the cache back to block 9, so that the last blocks train with the head, at a smaller learning rate, unfrozen from the back; with a warmup the fresh head does not break them. It helps most where the frozen encoder does poorly. Your study maps what each block that trains buys, against what it costs.
+
+\subsubsection{The notebooks of this lesson}
+Notebook 5.1 asks why a pretext task gives a useful space: on EuroSAT tiles it trains one encoder architecture twice, with labels and as an autoencoder, and compares the two with the linear probe. Notebook 5.2 trains on two views, walks into collapse, measures it with the spread, and gets out of it by pushing items away and with a slow copy, the encoders of figure~\ref{fig:l5-choose-on-probe}; it also shows an augmentation that destroys what the task needs. Notebook 5.3 keeps the patch axis and gets a map of where things are instead of one label. Notebook 5.4 builds I-JEPA, which predicts the vectors of hidden patches, and chooses on the probe because its loss can lie. And 5.5 is the exercise: fine-tune the last blocks of DINOv2 to count, on your laptop or on Colab.
 
 \end{document}
