@@ -553,7 +553,7 @@ def test_a_changed_file_of_an_older_course_is_sent_back(
     data["run"]["attrs"]["confusion"] = {"classes": ["N", "F"], "counts": [[9, 1], [3, 7]]}  # fmt: skip
     (tmp_path / rel).write_text(json.dumps(data), encoding="utf-8")
     [problem] = check(tmp_path, [rel], "alice", set())
-    assert "git pull" in problem
+    assert "git pull" in problem and "make share LESSON=1" in problem
     # the files that are already in the class repository stay valid
     assert check(tmp_path, None, None, set()) == []
 

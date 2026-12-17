@@ -58,6 +58,21 @@ def test_submit_cycle(
     assert len(world.creates()) == 2
 
 
+def test_a_pull_request_over_the_check_s_limit_stops_before_it_writes(
+    world: World, submission: MakeSubmission, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(submit_runs, "MAX_CHANGED_FILES", 2)
+    two = [submission("alice"), submission("alice")]
+    submit_runs.submit(world.clone, 1, "alice", two)
+    tip = world.fork_tip()
+
+    # the two that wait for merging and one more make three files in the pull request
+    with pytest.raises(SystemExit, match="3 runs would go into one pull request"):
+        submit_runs.submit(world.clone, 1, "alice", [*two, submission("alice")])
+    assert world.fork_tip() == tip
+    assert world.files_in_pr() == sorted(s.relpath() for s in two)
+
+
 def test_already_on_upstream_is_not_written_again(
     world: World, submission: MakeSubmission
 ) -> None:

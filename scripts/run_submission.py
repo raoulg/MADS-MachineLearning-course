@@ -355,6 +355,35 @@ def surplus_confusion(raw: bytes) -> bool:
     )
 
 
+def surplus_confusion_text(rels: list[str]) -> str:
+    """What the check tells a student whose changed files `rels` hold a confusion matrix
+    for a run that is not `final`: what happened, why it is refused, what to do."""
+    lesson = rels[0].split("/", 1)[0].removeprefix("lesson")
+    return (
+        f"{len(rels)} file(s) of this pull request (the first: {rels[0]}) hold the "
+        "confusion matrix of a run that is not the final run of its study. Your copy "
+        "of the course is behind: it writes that matrix into the file of every run, "
+        "and the class repository takes it from a final run only, since a matrix is "
+        "classes x classes numbers for each run. Nothing is wrong with your runs. "
+        "Update the course and submit again: `git pull` in your course repository, "
+        f"then `make share LESSON={lesson}`. The script writes these files again, "
+        "without the matrix."
+    )
+
+
+def too_many_files_text(n: int) -> str:
+    """What the check tells a student whose pull request changes `n` files, more than
+    `MAX_CHANGED_FILES`: what happened, why it is refused, what to do."""
+    return (
+        f"this pull request changes {n} run files, and the check reads at most "
+        f"{MAX_CHANGED_FILES} in one pull request: it lays out and validates every "
+        "file, and has to finish within its time limit. The number of runs you submit "
+        "in total has no limit. Submit one study at a time, each in a pull request of "
+        "its own that is merged before the next: "
+        '`make share LESSON=<N> ARGS="--experiment <study>"`'
+    )
+
+
 def lookup(metrics: dict[str, Any], name: str) -> float | None:
     """One metric out of the attr `metrics` or `metrics_std`: a scalar (`macro_recall`)
     or one class of a metric per class (`recall/F`); None when it is not there."""
@@ -910,6 +939,7 @@ def check(
     else:
         rels = [f for f in files if f]
     index: Index | None = None
+    surplus: list[str] = []
 
     for rel in rels:
         m = PATH.fullmatch(rel)
@@ -951,11 +981,7 @@ def check(
             problems.extend(f"{rel}: {line}" for line in explain(e))
             continue
         if files is not None and surplus_confusion(path.read_bytes()):
-            problems.append(
-                f"{rel}: holds the confusion matrix of a run that is not final, which "
-                "an older copy of the course writes: run `git pull` in your course "
-                f"repository, then `make share LESSON={m.group(1)}` again"
-            )
+            surplus.append(rel)
         if index is None:
             index = Index(root)
         copied = sorted(index.copies.get(sub.copy_hash(), set()) - {owner, *others})
@@ -979,6 +1005,8 @@ def check(
                     f"{rel}: builds on the idea {parent}, which is not in the class "
                     "repository; an idea builds on ideas that are published"
                 )
+    if surplus:
+        problems.append(surplus_confusion_text(surplus))
     return problems
 
 
@@ -1038,10 +1066,7 @@ def main() -> None:
     teachers = {t.strip().lower() for t in args.teachers.split(",") if t.strip()}
     files = read_files(args.files, args.files_from)
     if files is not None and len(files) > MAX_CHANGED_FILES:
-        too_many = (
-            f"the change touches {len(files)} files, more than {MAX_CHANGED_FILES}"
-        )
-        problems = [f"{too_many}; submit in smaller parts"]
+        problems = [too_many_files_text(len(files))]
     else:
         problems = check(args.root, files, args.actor, teachers)
     for p in problems:
