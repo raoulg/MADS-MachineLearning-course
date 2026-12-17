@@ -14,8 +14,11 @@ the design script `design.py`), and where the code came from. Schema `mads-run/2
 
 A run logs every metric of `hpo.measure.metrics` in the user attrs `metrics` (the value after the
 last epoch, or the mean over the repeats) and `metrics_std` (the spread over the
-repeats), and the confusion matrix over all its repeats in `confusion`, from which a
-metric that counts can be derived later. Its study names its objective, the metric
+repeats). The confusion matrix over all its repeats, the user attr `confusion`, is
+submitted by a `final` run only, the winner of a study: it is `n x n` numbers for `n`
+classes, and the per-class metrics of every run are in `metrics` already. On any other
+run the attr is read, checked and left out; the student's own store keeps it. Its study
+names its objective, the metric
 that is the trial's value, in the study attr `objective`. A run without `metrics` logs
 its value only, and a study without `objective` is on accuracy.
 
@@ -101,6 +104,8 @@ SCALAR_METRICS = ("accuracy", "macro_recall", "macro_f1")
 PER_CLASS_METRICS = ("recall", "precision", "f1")
 OBJECTIVES = SCALAR_METRICS
 DEFAULT_OBJECTIVE = "accuracy"
+# The roles whose run keeps its confusion matrix in a submission.
+KEEPS_CONFUSION = ("final",)
 # The name of a measure (the user attr `measures`), which may be a study's objective.
 MEASURE_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 # A class name as a dataset writes it, `domain/class` in a mix of datasets.
@@ -327,11 +332,26 @@ def check_confusion(confusion: object) -> None:
         not isinstance(counts, list)
         or len(counts) != n
         or not all(isinstance(row, list) and len(row) == n for row in counts)
-        or not all(is_number(v, integer=True) and v >= 0 for row in counts for v in row)
+        # a whole number sqlite holds; `type` and not `isinstance`, which takes a bool
+        or not all(type(v) is int and 0 <= v <= MAX_INT for row in counts for v in row)
     ):
         raise ValueError(
             f"attr 'confusion': counts is {n} x {n} whole numbers, one row per class"
         )
+
+
+def surplus_confusion(raw: bytes) -> bool:
+    """True when the file `raw` holds the confusion of a run that is not `final`: what
+    a copy of the course from before `KEEPS_CONFUSION` writes."""
+    try:
+        attrs = json.loads(raw)["run"]["attrs"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return False
+    return (
+        isinstance(attrs, dict)
+        and "confusion" in attrs
+        and attrs.get("role") not in KEEPS_CONFUSION
+    )
 
 
 def lookup(metrics: dict[str, Any], name: str) -> float | None:
@@ -571,6 +591,8 @@ class Run(BaseModel):
             check_metrics("metrics_std", v["metrics_std"], spread=True)
         if "confusion" in v:
             check_confusion(v["confusion"])
+            if v.get("role") not in KEEPS_CONFUSION:
+                v = {key: value for key, value in v.items() if key != "confusion"}
         if "measures" in v:
             check_measures("measures", v["measures"])
         for ref in builds_on(v):
@@ -876,7 +898,8 @@ def check(
     changed), and then every one of them must be a `lesson<N>/<student>/<run_id>.json`
     path, checked before anything else; with them, `actor` adds the rule that a student
     only writes inside the directory spelled exactly as their login. A run, by id or by
-    content, may sit in one student's directory only. An idea builds on ideas that are
+    content, may sit in one student's directory only. A changed file holds a confusion
+    matrix only for a `final` run. An idea builds on ideas that are
     under `root`, and its name stands for one id there."""
     problems = []
     if files is None:
@@ -926,6 +949,12 @@ def check(
         except ValueError as e:  # pydantic's ValidationError is a ValueError
             problems.extend(f"{rel}: {line}" for line in explain(e))
             continue
+        if files is not None and surplus_confusion(path.read_bytes()):
+            problems.append(
+                f"{rel}: holds the confusion matrix of a run that is not final, which "
+                "an older copy of the course writes: run `git pull` in your course "
+                f"repository, then `make share LESSON={m.group(1)}` again"
+            )
         if index is None:
             index = Index(root)
         copied = sorted(index.copies.get(sub.copy_hash(), set()) - {owner, *others})

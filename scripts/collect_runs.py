@@ -27,9 +27,11 @@ The class store is separate from your own runs: artefacts/optuna/class.db by def
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
+import pickle
 import re
 import shutil
 import subprocess
@@ -37,9 +39,11 @@ import sys
 import uuid
 import warnings
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 
 import optuna
+import run_submission
 from optuna.artifacts import FileSystemArtifactStore
 from optuna.artifacts._upload import ARTIFACTS_ATTR_PREFIX
 from optuna.distributions import (
@@ -53,6 +57,7 @@ from optuna.distributions import (
 from optuna.trial import TrialState, create_trial
 from optuna_dashboard._note import save_note_with_version
 from run_submission import Submission, explain, parse
+from tqdm import tqdm
 
 optuna.logging.set_verbosity(optuna.logging.WARNING)
 # set_metric_names is marked experimental in Optuna
@@ -100,9 +105,9 @@ def class_ref(repo: Path, fetch: bool) -> str:
 
 def submission_files(
     repo: Path, ref: str, lessons: list[int] | None
-) -> list[tuple[str, str]]:
-    """(path, git mode) of every `lesson<N>/<student>/<file>.json` on `ref`, sorted,
-    for `lessons` (all when None)."""
+) -> list[tuple[str, str, str]]:
+    """(path, git mode, blob id) of every `lesson<N>/<student>/<file>.json` on `ref`,
+    sorted, for `lessons` (all when None)."""
     listed = git(repo, "ls-tree", "-r", "-z", "--full-tree", ref)
     if listed.returncode != 0:
         sys.exit(f"git ls-tree {ref} in {repo} failed:\n{listed.stderr.decode()}")
@@ -113,20 +118,111 @@ def submission_files(
         meta, path = entry.split("\t", 1)
         m = SUBMISSION_PATH.fullmatch(path)
         if m and (lessons is None or int(m.group(1)) in lessons):
-            out.append((path, meta.split()[0]))
+            mode, _, blob = meta.split()
+            out.append((path, mode, blob))
     return sorted(out)
 
 
-def read_submission(repo: Path, ref: str, path: str, mode: str) -> Submission:
-    """The submission at `path` on `ref`, validated as `run_submission.load` does."""
-    if mode == "120000":
-        raise ValueError("a symbolic link, not a file")
-    if mode not in ("100644", "100755"):
-        raise ValueError(f"not a regular file (mode {mode})")
-    shown = git(repo, "show", f"{ref}:{path}")
-    if shown.returncode != 0:
-        raise ValueError(f"git show failed: {shown.stderr.decode().strip()}")
-    return parse(shown.stdout, path)
+def cache_folder(repo: Path) -> Path:
+    """Where the validated submissions of the clone `repo` are kept, one file per
+    lesson: a folder in its git directory, named after the validator's source, so a
+    changed rule validates every file again."""
+    git_dir = git(repo, "rev-parse", "--absolute-git-dir").stdout.decode().strip()
+    rules = hashlib.sha256(Path(run_submission.__file__).read_bytes()).hexdigest()
+    return Path(git_dir) / "mads-submissions" / rules[:12]
+
+
+def read_cache(file: Path) -> dict[tuple[str, str], Submission]:
+    """The submissions of one lesson in `cache_folder`, by (blob id, path); none when
+    the file is not there or cannot be read."""
+    try:
+        with file.open("rb") as f:
+            return pickle.load(f)
+    except (OSError, pickle.PickleError, EOFError, AttributeError, ImportError):
+        return {}
+
+
+def write_cache(file: Path, cached: dict[tuple[str, str], Submission]) -> None:
+    """Keep the submissions of one lesson at `file`, and drop the folders of other
+    validators."""
+    for old in file.parent.parent.glob("*"):
+        if old != file.parent:
+            shutil.rmtree(old)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    partial = file.with_suffix(".partial")
+    with partial.open("wb") as f:
+        pickle.dump(cached, f, protocol=pickle.HIGHEST_PROTOCOL)
+    partial.replace(file)
+
+
+class BlobReader:
+    """The content of blobs of `repo`, by id: one `git cat-file --batch`, started at the
+    first blob asked for."""
+
+    def __init__(self, repo: Path):
+        self.repo = repo
+        self.process: subprocess.Popen[bytes] | None = None
+
+    def read(self, blob: str) -> bytes:
+        if self.process is None:
+            self.process = subprocess.Popen(
+                ["git", "-C", str(self.repo), "cat-file", "--batch"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+            )
+        asked, answer = self.process.stdin, self.process.stdout
+        assert asked and answer
+        asked.write(f"{blob}\n".encode())
+        asked.flush()
+        header = answer.readline().split()
+        if len(header) != 3:
+            raise ValueError(f"git has no object {blob}")
+        # the content is followed by one newline
+        return answer.read(int(header[2]) + 1)[:-1]
+
+    def close(self) -> None:
+        if self.process is not None:
+            assert self.process.stdin and self.process.stdout
+            self.process.stdin.close()
+            self.process.stdout.close()
+            self.process.wait()
+
+
+def read_submissions(
+    repo: Path, files: list[tuple[str, str, str]]
+) -> Iterator[tuple[str, Submission | ValueError]]:
+    """Every file of `submission_files`, in order: its path with the submission,
+    validated as `run_submission.load` does, or with the reason it is refused. A bar on
+    stderr counts them. A valid submission is kept in `cache_folder` by blob id and
+    path, so only a file that is new to the clone is read from git and validated."""
+    folder = cache_folder(repo)
+    cached: dict[str, dict[tuple[str, str], Submission]] = {}
+    grown = set()
+    blobs = BlobReader(repo)
+    try:
+        for path, mode, blob in tqdm(files, desc="reading runs", unit="run"):
+            lesson = path.split("/", 1)[0]
+            if lesson not in cached:
+                cached[lesson] = read_cache(folder / f"{lesson}.pickle")
+            if (blob, path) in cached[lesson]:
+                yield path, cached[lesson][blob, path]
+                continue
+            try:
+                if mode == "120000":
+                    raise ValueError("a symbolic link, not a file")
+                if mode not in ("100644", "100755"):
+                    raise ValueError(f"not a regular file (mode {mode})")
+                sub = parse(blobs.read(blob), path)
+            except ValueError as e:  # pydantic's ValidationError is a ValueError
+                yield path, e
+                continue
+            cached[lesson][blob, path] = sub
+            grown.add(lesson)
+            yield path, sub
+    finally:
+        blobs.close()
+    for lesson in grown:
+        write_cache(folder / f"{lesson}.pickle", cached[lesson])
 
 
 def given(value: bool | float | str | None) -> BaseDistribution:
@@ -308,11 +404,9 @@ def main() -> None:
     students: dict[int, set[str]] = {}
     per_student: Counter[tuple[int, str]] = Counter()
     per_experiment: Counter[str] = Counter()
-    for rel, mode in files:
-        try:
-            sub = read_submission(repo, ref, rel, mode)
-        except ValueError as e:  # pydantic's ValidationError is a ValueError
-            print(f"skipped {rel}: " + "; ".join(explain(e)))
+    for rel, sub in read_submissions(repo, files):
+        if isinstance(sub, ValueError):
+            print(f"skipped {rel}: " + "; ".join(explain(sub)))
             counts["invalid"] += 1
             continue
 

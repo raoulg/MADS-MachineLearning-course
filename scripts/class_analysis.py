@@ -3971,16 +3971,14 @@ def read_course(
 ) -> tuple[dict[int, list[Submission]], str, list[str]]:
     """Every valid submission on the class repository's main, by lesson; where they came
     from (`owner/name at main`); and the files that were skipped, each with why."""
-    from collect_runs import class_ref, read_submission, submission_files
+    from collect_runs import class_ref, read_submissions, submission_files
 
     ref = class_ref(repo, fetch=fetch)
     by: dict[int, list[Submission]] = {}
     skipped = []
-    for rel, mode in submission_files(repo, ref, None):
-        try:
-            sub = read_submission(repo, ref, rel, mode)
-        except ValueError as e:
-            skipped.append(f"{rel}: " + "; ".join(explain(e)))
+    for rel, sub in read_submissions(repo, submission_files(repo, ref, None)):
+        if isinstance(sub, ValueError):
+            skipped.append(f"{rel}: " + "; ".join(explain(sub)))
             continue
         by.setdefault(sub.lesson, []).append(sub)
     slug = class_repository(repo)

@@ -3,7 +3,8 @@
 A run logs all of them, whatever its study searches: a question a student asks later
 (does the gate help the rare class?) is then answered by runs that are already shared.
 It logs the confusion matrix itself as well, so a metric that counts (balanced accuracy,
-Cohen's kappa) can be added later and read from those same runs.
+Cohen's kappa) can be added later: from every run in the student's own store, and in the
+class repository from the `final` run of a study, the one run that submits its matrix.
 
     accuracy       the fraction of test rows predicted right
     macro_recall   the mean over the classes of each class's recall: every class counts

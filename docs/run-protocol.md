@@ -160,8 +160,9 @@ def objective(trial):
   `train_loss` and `test_loss`. Every metric is computed over the whole test set at once:
   macro recall, precision and F1 averaged over batches are other numbers. The user attr
   `confusion` holds the confusion matrix over all the repeats (`classes`, and `counts`
-  with one row per true class), so a metric that counts can be derived later from runs
-  already shared. A class
+  with one row per true class), so a metric that counts can be derived later. Every run
+  keeps it in the student's own store; a submission carries it for a `final` run only,
+  the winner of a study, since it is `n x n` numbers for `n` classes. A class
   without rows in the test set has no recall and no F1, and is left out of the means of
   `macro_recall` and `macro_f1` rather than counted as 0.
 - **The objective**: a study names the one metric that is its trials' value and that

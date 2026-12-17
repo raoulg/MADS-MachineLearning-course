@@ -51,6 +51,7 @@ from run_submission import (
     Submission,
     explain,
     load,
+    surplus_confusion,
 )
 
 from hpo.record.store import default_root
@@ -499,9 +500,15 @@ def submitted_upstream(repo: Path, sub: Submission) -> bool:
 
 
 def submitted_on_branch(repo: Path, sub: Submission) -> bool:
+    """True when the branch holds this run as `sub` would be written. A file with a
+    confusion matrix the class repository refuses is written again."""
     path = repo / sub.relpath()
     try:
-        return path.exists() and load(path).content_hash() == sub.content_hash()
+        return (
+            path.exists()
+            and load(path).content_hash() == sub.content_hash()
+            and not surplus_confusion(path.read_bytes())
+        )
     except ValueError:
         return False
 

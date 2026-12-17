@@ -514,19 +514,48 @@ def test_a_spread_is_at_least_zero(submission: SubmissionFactory) -> None:
         with_metrics(submission("alice"), METRICS, value=0.9, std=std)
 
 
-def with_confusion(s: Submission, confusion: object) -> Submission:
-    run = s.run.model_copy(update={"attrs": {**s.run.attrs, "confusion": confusion}})
+def with_confusion(s: Submission, confusion: object, role: str = "final") -> Submission:
+    attrs = {**s.run.attrs, "role": role, "confusion": confusion}
+    run = s.run.model_copy(update={"attrs": attrs})
     return Submission.model_validate(
         s.model_copy(update={"run": run}).model_dump(by_alias=True)
     )
 
 
-def test_a_run_carries_its_confusion(submission: SubmissionFactory) -> None:
+def test_a_final_run_carries_its_confusion(submission: SubmissionFactory) -> None:
     confusion = {"classes": ["N", "F"], "counts": [[9, 1], [3, 7]]}
     assert (
         with_confusion(submission("alice"), confusion).run.attrs["confusion"]
         == confusion
     )
+
+
+@pytest.mark.parametrize("role", ["trial", "baseline", "hypothesis"])
+def test_a_run_that_is_not_final_leaves_its_confusion_out(
+    submission: SubmissionFactory, role: str
+) -> None:
+    confusion = {"classes": ["N", "F"], "counts": [[9, 1], [3, 7]]}
+    plain = submission("alice")
+    without = plain.run.model_copy(update={"attrs": {**plain.run.attrs, "role": role}})
+    carried = with_confusion(plain, confusion, role)
+    assert "confusion" not in carried.run.attrs
+    # the same run, with the matrix or without it, is one submission
+    assert carried.run == without
+
+
+def test_a_changed_file_of_an_older_course_is_sent_back(
+    tmp_path: Path, submission: SubmissionFactory
+) -> None:
+    sub = submission("alice")
+    rel = write(tmp_path, sub)
+    # as a course from before the rule writes it: the matrix of a run that is not final
+    data = json.loads((tmp_path / rel).read_text(encoding="utf-8"))
+    data["run"]["attrs"]["confusion"] = {"classes": ["N", "F"], "counts": [[9, 1], [3, 7]]}  # fmt: skip
+    (tmp_path / rel).write_text(json.dumps(data), encoding="utf-8")
+    [problem] = check(tmp_path, [rel], "alice", set())
+    assert "git pull" in problem
+    # the files that are already in the class repository stay valid
+    assert check(tmp_path, None, None, set()) == []
 
 
 @pytest.mark.parametrize(
