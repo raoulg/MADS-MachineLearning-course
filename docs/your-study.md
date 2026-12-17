@@ -103,13 +103,16 @@ knob is `n_labels` (the train rows a run takes); every run logs it and `blocks_l
 the blocks still to run after the cache it read (1 or 3).
 
 Lesson 5 trains transformer blocks, so a GPU helps. A student whose laptop is slow may
-run `05_exercise.ipynb` on Google Colab (its badge at the top opens it there); the laptop
-stays the default. `notebooks/5_unsupervised/COLAB.md` has the steps. On Colab the first
-code cell of the notebook clones the course, installs it beside Colab's own torch, mounts
-Google Drive and sets `MADS_OPTUNA_ROOT` to `MyDrive/MADS-ML/optuna`, so the Optuna store
-(`studies.db`, and `artifacts/` beside it) lives on Drive and outlives the session. For a
-study of their own, the student pushes their branch to their fork of the course, and that
-cell fetches it once `GITHUB_LOGIN` and `BRANCH` are filled in. `make page` and
+run `05_exercise.ipynb` on Google Colab from VS Code: with the Colab extension
+(`google.colab`) the kernel is a Colab server with a GPU (Select Kernel > Colab > New
+Colab Server), after a sign-in with a Google account; the laptop stays the default.
+`notebooks/5_unsupervised/COLAB.md` has the steps. The server sees its own disk, not the
+laptop. So the first code cell of the notebook clones the course there, installs it beside
+Colab's own torch, mounts Google Drive and sets `MADS_OPTUNA_ROOT` to
+`MyDrive/MADS-ML/optuna`, so the Optuna store (`studies.db`, and `artifacts/` beside it)
+lives on Drive and outlives the server. For a study of their own, the student right-clicks
+their `exercises` folder in VS Code and chooses "Upload to Colab"; that cell puts it in
+place of the cloned one, and `GITHUB_LOGIN` in it names the author. `make page` and
 `make share` run on the laptop, on the folder downloaded from Drive:
 `MADS_OPTUNA_ROOT=~/Downloads/optuna make share LESSON=5`.
 
