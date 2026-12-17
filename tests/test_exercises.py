@@ -13,6 +13,7 @@ import numpy as np
 import optuna
 import pytest
 import torch
+from vectormesh.components import Highway, Skip
 
 from hpo.exercise import Exercise, FunctionDesign, NotebookRuns, Questions
 from hpo.record import Idea, Store, StudyLog
@@ -41,7 +42,7 @@ harness = load("harness")
 Config, head = designs.Config, designs.head
 DESIGN = FunctionDesign(head)
 # the block that every route around the hidden block puts in the model
-ROUTE = {"add": designs.Residual, "highway": designs.Highway}
+ROUTE = {"add": Skip, "highway": Highway}
 
 
 def routes(model: torch.nn.Module) -> set[type]:
@@ -104,43 +105,38 @@ def test_drawn_keeps_the_choices_of_the_design_and_leaves_the_trainers() -> None
 
 @pytest.mark.parametrize("skip", list(ROUTE))
 def test_a_route_changes_what_the_head_computes(skip: str) -> None:
-    torch.manual_seed(0)
-    model = head(Config(hidden_dim=16, skip=skip), embed_dim=12, n_classes=5)
-    model.eval()
     embed = torch.randn(4, 12)
-    with_it = model(embed)
-    (added,) = [m for m in model.modules() if isinstance(m, ROUTE[skip])]
-    with torch.no_grad():
-        for parameter in added.projection.parameters():
-            parameter.add_(1.0)
-    assert not torch.allclose(with_it, model(embed))
-
-
-def test_the_highway_gate_chooses_between_the_block_and_the_projected_input() -> None:
     torch.manual_seed(0)
-    model = head(Config(hidden_dim=16, skip="highway"), embed_dim=12, n_classes=5)
-    (highway,) = [m for m in model.eval().modules() if isinstance(m, designs.Highway)]
-    x = torch.randn(4, 12)
-    with torch.no_grad():
-        highway.gate.weight.zero_()
-        highway.gate.bias.fill_(30.0)  # open: every unit from the block
-        assert torch.allclose(highway(x), highway.block(x), atol=1e-5)
-        highway.gate.bias.fill_(-30.0)  # closed: every unit from the projected input
-        assert torch.allclose(highway(x), highway.projection(x), atol=1e-5)
-        highway.gate.bias.zero_()  # half open: the mean of the two routes
-        halfway = (highway.block(x) + highway.projection(x)) / 2
-        assert torch.allclose(highway(x), halfway, atol=1e-5)
+    plain = head(Config(hidden_dim=16), embed_dim=12, n_classes=5).eval()
+    torch.manual_seed(0)
+    routed = head(Config(hidden_dim=16, skip=skip), embed_dim=12, n_classes=5).eval()
+    assert not torch.allclose(plain(embed), routed(embed))
 
 
 def test_the_skip_adds_the_projected_input_to_the_hidden_block() -> None:
     torch.manual_seed(0)
     model = head(Config(hidden_dim=16, skip="add"), embed_dim=12, n_classes=5).eval()
-    (residual,) = [m for m in model.modules() if isinstance(m, designs.Residual)]
+    (skip,) = [m for m in model.modules() if isinstance(m, Skip)]
     x = torch.randn(4, 12)
-    expected = residual.block(x) + residual.projection(x)
-    assert torch.allclose(residual(x), expected)
-    # plain addition: no norm of the input before the block
-    assert not any(isinstance(m, torch.nn.LayerNorm) for m in residual.modules())
+    normed = skip.layernorm(x)
+    assert skip.projection is not None
+    assert torch.allclose(skip(x), skip.transform(normed) + skip.projection(normed))
+    # the hidden block reads the vector itself, at its own width
+    assert skip.transform(normed).shape == (4, 16)
+
+
+def test_the_highway_blends_the_hidden_block_with_the_projected_vector() -> None:
+    torch.manual_seed(0)
+    model = head(Config(hidden_dim=16, skip="highway"), embed_dim=12, n_classes=5)
+    (highway,) = [m for m in model.eval().modules() if isinstance(m, Highway)]
+    projected = torch.randn(4, 16)  # the vector after the projection to hidden_dim
+    normed = highway.norm(projected)
+    with torch.no_grad():
+        highway.project.weight.zero_()
+        highway.project.bias.fill_(30.0)  # open: every unit from the block
+        assert torch.allclose(highway(projected), highway.transform(normed), atol=1e-5)
+        highway.project.bias.fill_(-30.0)  # closed: every unit from the block's input
+        assert torch.allclose(highway(projected), normed, atol=1e-5)
 
 
 def test_a_head_without_a_hidden_block_is_refused_by_name() -> None:

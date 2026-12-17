@@ -173,11 +173,11 @@ def test_an_operation_on_one_tensor_is_no_node_but_part_of_the_edge() -> None:
 
 def test_the_skip_reads_what_the_hidden_block_reads_and_an_add_joins_them() -> None:
     graph = graph_of({"skip": True})
-    (flatten,) = [node for node in graph.nodes if node.kind == "Flatten"]
-    branches = readers(graph, flatten)
+    (norm,) = [node for node in graph.nodes if node.kind == "LayerNorm"]
+    branches = readers(graph, norm)
     assert sorted(node.name for node in branches) == [
-        "components.2.components.0.module.hidden.components.0",
-        "components.2.components.0.module.projection",
+        "components.2.components.0.projection",
+        "components.2.components.0.transform.components.0",
     ]
     (add,) = [node for node in graph.nodes if node.kind == "add"]
     assert all(readers(graph, node) == [add] for node in branches)

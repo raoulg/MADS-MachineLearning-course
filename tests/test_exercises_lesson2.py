@@ -13,6 +13,7 @@ import numpy as np
 import optuna
 import pytest
 import torch
+from vectormesh.components import Highway, Skip
 
 from hpo.exercise import Data, Exercise, FunctionDesign, NotebookRuns, Questions
 from hpo.record import Idea, Store, StudyLog
@@ -49,9 +50,9 @@ BLOCK = {
 # the blocks that every route around a kernel block puts in the model
 ROUTE = {
     "none": set(),
-    "add": {"Residual"},
+    "add": {"Skip"},
     "highway": {"Highway"},
-    "excite": {"Residual", "SqueezeExcite"},
+    "excite": {"Skip", "SqueezeExcite"},
 }
 
 
@@ -77,7 +78,7 @@ def test_every_combination_gives_batch_by_classes(
     built = {type(module).__name__ for module in model.modules()}
     for axis, on in chosen.items():
         assert (BLOCK[axis] in built) == on
-    assert built & {"Residual", "Highway", "SqueezeExcite"} == ROUTE[skip]
+    assert built & {"Skip", "Highway", "SqueezeExcite"} == ROUTE[skip]
 
 
 @pytest.mark.parametrize("downsample", ["pool", "stride"])
@@ -113,32 +114,33 @@ def test_a_route_changes_what_the_model_computes(skip: str) -> None:
 def test_the_highway_gate_chooses_between_the_block_and_its_input() -> None:
     torch.manual_seed(0)
     model = build(width=8, depth=1, skip="highway").eval()
-    (highway,) = [m for m in model.modules() if isinstance(m, designs.Highway)]
+    (highway,) = [m for m in model.modules() if isinstance(m, Highway)]
     features = torch.randn(4, 187, 8)
+    normed = highway.norm(features)
     with torch.no_grad():
-        highway.gate.weight.zero_()
-        highway.gate.bias.fill_(30.0)  # open: the block passes
-        assert torch.allclose(highway(features), highway.block(features), atol=1e-5)
-        highway.gate.bias.fill_(-30.0)  # closed: the input passes
-        assert torch.allclose(highway(features), features, atol=1e-5)
+        highway.project.weight.zero_()
+        highway.project.bias.fill_(30.0)  # open: the block passes
+        assert torch.allclose(highway(features), highway.transform(normed), atol=1e-5)
+        highway.project.bias.fill_(-30.0)  # closed: the block's input passes
+        assert torch.allclose(highway(features), normed, atol=1e-5)
 
 
 def test_squeeze_excite_scales_the_block_before_its_input_is_added() -> None:
     torch.manual_seed(0)
     model = build(width=8, depth=1, skip="excite").eval()
-    (residual,) = [m for m in model.modules() if isinstance(m, designs.Residual)]
+    (skip,) = [m for m in model.modules() if isinstance(m, Skip)]
     (excite,) = [m for m in model.modules() if isinstance(m, designs.SqueezeExcite)]
-    kernels = residual.block.components[0]
+    # the block on the skip's route is the kernels, then squeeze-excite
+    kernels = skip.transform.get_submodule("components.0")
     features = torch.randn(4, 187, 8)
+    normed = skip.layernorm(features)
     with torch.no_grad():
         # a closed gate on every channel leaves the input: the route around the block
         excite.excite[2].weight.zero_()
         excite.excite[2].bias.fill_(-30.0)
-        assert torch.allclose(residual(features), features, atol=1e-5)
+        assert torch.allclose(skip(features), normed, atol=1e-5)
         excite.excite[2].bias.fill_(30.0)  # open: the block plus its input
-        assert torch.allclose(
-            residual(features), kernels(features) + features, atol=1e-5
-        )
+        assert torch.allclose(skip(features), kernels(normed) + normed, atol=1e-5)
 
 
 def test_a_model_without_a_block_is_refused_by_name() -> None:

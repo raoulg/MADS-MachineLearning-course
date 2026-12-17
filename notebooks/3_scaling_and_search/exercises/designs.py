@@ -17,6 +17,7 @@ from vectormesh.components import (
     Pool2D,
     Projection,
     Serial,
+    Skip,
     SparseMoE,
 )
 
@@ -88,22 +89,6 @@ class Grid(nn.Module):
         return chosen
 
 
-class ProjectedSkip(nn.Module):
-    """`hidden(features) + projection(features)`: a skip around the hidden layers,
-    projected to their width (lesson 1)."""
-
-    def __init__(self, hidden: nn.Module, projection: nn.Module) -> None:
-        super().__init__()
-        self.hidden = hidden
-        self.projection = projection
-
-    @jaxtyped(typechecker=beartype)
-    def forward(
-        self, features: Float[Tensor, "batch d_in"]
-    ) -> Float[Tensor, "batch width"]:
-        return self.hidden(features) + self.projection(features)
-
-
 def hidden_layers(config: Config, d_in: int) -> Serial:
     """`depth` hidden layers of `width`, each a Linear, a norm, a GELU and dropout:
     (batch, d_in) -> (batch, width)."""
@@ -124,7 +109,9 @@ def head(config: Config, d_in: int, n_classes: int) -> Serial:
     return Serial(
         [
             # (batch, width)
-            ProjectedSkip(hidden, Projection(d_in, width)) if config.skip else hidden,
+            Skip(hidden, d_in, projection=Projection(d_in, width))
+            if config.skip
+            else hidden,
             Projection(width, n_classes),  # (batch, n_classes)
         ]
     )

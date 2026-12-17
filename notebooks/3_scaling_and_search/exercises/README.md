@@ -108,8 +108,9 @@ and keeps the weights of its best epoch.
   neighbours, and the kernel bets that neighbours belong together, as lesson 2 bet on a
   folded beat. It needs `"form": "grid"` in `SPACE`; on the flat vectors it is refused by
   name.
-- `skip`: a projected skip around the hidden layers, `hidden + Projection(features)`
-  (lesson 1's variant: the input and the hidden layer differ in width).
+- `skip`: a skip around the hidden layers, vectormesh's `Skip`: the features, projected
+  to `width`, are added to what the hidden layers make of them (lesson 1's `"add"`).
+  `Skip` puts a LayerNorm on the features first.
 - `moe`: `n_experts` heads behind a router that runs one of them per image (3.2).
 
 `depth` is at least 1: without a hidden layer the head is the linear baseline, which the
@@ -143,7 +144,7 @@ nn.LayerNorm(config.width) if config.norm_out else nn.Identity(),
 `Config`. Two models side by side read more easily than one model full of `if`.
 
 **A block vectormesh does not have.** Write an `nn.Module` with one `forward` and use it
-in the row like any other block. `Choose`, `Grid` and `ProjectedSkip` in `designs.py`
+in the row like any other block. `Choose` and `Grid` in `designs.py`
 are such blocks.
 
 The study refuses to start when `SPACE` and `Config` disagree: an axis `Config` does not

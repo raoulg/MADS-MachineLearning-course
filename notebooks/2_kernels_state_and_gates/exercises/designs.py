@@ -14,11 +14,13 @@ from vectormesh.components import (
     Conv1D,
     Conv2D,
     GaussianNoise,
+    Highway,
     Norm,
     Parallel,
     Pool1D,
     Recurrent,
     Serial,
+    Skip,
 )
 from vectormesh.components.contracts import Connector
 
@@ -42,8 +44,9 @@ class Config(BaseModel):
     parallel: bool = False  # a second, wider kernel beside the first
     fold: bool = False  # the beat folded to a grid and read by a 2D kernel as well
     state: bool = False  # a GRU over the shortened beat
-    # the route around every block: none, the block's input added to its output, a gate
-    # that chooses between the two, or squeeze-excite on the block before the add
+    # the route around every block: none, a skip that adds the block's input to its
+    # output, a highway, whose gate chooses between the two, or a skip with
+    # squeeze-excite on the block before the add
     skip: Literal["none", "add", "highway", "excite"] = "none"
 
     @model_validator(mode="after")
@@ -95,38 +98,6 @@ class Grid(nn.Module):
         grid = beat.reshape(-1, 1, 11, 17)  # (batch, 1, 11, 17)
         seen = self.kernel(grid)  # (batch, width, 11, 17)
         return seen.flatten(2).transpose(1, 2)  # (batch, 187, width)
-
-
-class Residual(nn.Module):
-    """A skip around `block`: its input added to its output."""
-
-    def __init__(self, block: nn.Module) -> None:
-        super().__init__()
-        self.block = block
-
-    @jaxtyped(typechecker=beartype)
-    def forward(
-        self, features: Float[Tensor, "batch steps width"]
-    ) -> Float[Tensor, "batch steps width"]:
-        return features + self.block(features)
-
-
-class Highway(nn.Module):
-    """A gate between two routes around `block`: `gate * block(x) + (1 - gate) * x`. For
-    every channel at every position a multiplier between 0 and 1, computed from the
-    input, says how much comes from the block and how much from its input."""
-
-    def __init__(self, block: nn.Module, width: int) -> None:
-        super().__init__()
-        self.block = block
-        self.gate = nn.Linear(width, width)
-
-    @jaxtyped(typechecker=beartype)
-    def forward(
-        self, features: Float[Tensor, "batch steps width"]
-    ) -> Float[Tensor, "batch steps width"]:
-        gate = torch.sigmoid(self.gate(features))  # (batch, steps, width), 0 to 1
-        return gate * self.block(features) + (1 - gate) * features
 
 
 class SqueezeExcite(nn.Module):
@@ -216,11 +187,11 @@ def routed(config: Config, block: nn.Module) -> nn.Module:
         case "none":
             return block
         case "add":
-            return Residual(block)
+            return Skip(block, config.width)
         case "highway":
             return Highway(block, config.width)
         case "excite":
-            return Residual(Serial([block, SqueezeExcite(config.width)]))
+            return Skip(Serial([block, SqueezeExcite(config.width)]), config.width)
 
 
 def halved(config: Config) -> nn.Module:

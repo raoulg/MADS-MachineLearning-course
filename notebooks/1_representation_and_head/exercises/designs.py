@@ -5,17 +5,17 @@ from itertools import pairwise
 from typing import Literal
 
 import torch
-from beartype import beartype
-from jaxtyping import Float, jaxtyped
 from pydantic import BaseModel, ConfigDict, model_validator
-from torch import Tensor, nn
+from torch import nn
 from vectormesh.components import (
     ActivationKind,
     Dense,
     GaussianNoise,
+    Highway,
     NormKind,
     Projection,
     Serial,
+    Skip,
 )
 
 from hpo.exercise import FunctionDesign
@@ -33,8 +33,8 @@ class Config(BaseModel):
     norm: NormKind = "none"
     dropout: float = 0.0
     sigma: float = 0.0  # Gaussian noise on the input vectors, relative to their spread
-    # the route around the hidden block: none, the input added to the block's output,
-    # or a gate that chooses between the two
+    # the route around the hidden block: none, a skip that adds the block's input to its
+    # output, or a highway, whose gate chooses between the two
     skip: Literal["none", "add", "highway"] = "none"
 
     @model_validator(mode="after")
@@ -47,47 +47,10 @@ class Config(BaseModel):
         return self
 
 
-class Residual(nn.Module):
-    """`block(x) + projection(x)`: the input, projected to the block's width, added to
-    what the block makes of it."""
-
-    def __init__(self, block: nn.Module, projection: nn.Module) -> None:
-        super().__init__()
-        self.block = block
-        self.projection = projection
-
-    @jaxtyped(typechecker=beartype)
-    def forward(
-        self, vectors: Float[Tensor, "batch dim"]
-    ) -> Float[Tensor, "batch hidden"]:
-        return self.block(vectors) + self.projection(vectors)
-
-
-class Highway(nn.Module):
-    """`gate * block(x) + (1 - gate) * projection(x)`: a gate between two routes. For
-    every hidden unit a multiplier between 0 and 1, computed from the input, says how
-    much comes from the block and how much from the projected input."""
-
-    def __init__(
-        self, block: nn.Module, projection: nn.Module, in_dim: int, hidden: int
-    ) -> None:
-        super().__init__()
-        self.block = block
-        self.projection = projection
-        self.gate = nn.Linear(in_dim, hidden)
-
-    @jaxtyped(typechecker=beartype)
-    def forward(
-        self, vectors: Float[Tensor, "batch dim"]
-    ) -> Float[Tensor, "batch hidden"]:
-        gate = torch.sigmoid(self.gate(vectors))  # (batch, hidden), between 0 and 1
-        return gate * self.block(vectors) + (1 - gate) * self.projection(vectors)
-
-
-def hidden_block(config: Config, embed_dim: int) -> Serial:
+def hidden_block(config: Config, d_in: int) -> Serial:
     """`n_hidden_layers` Dense layers of `hidden_dim` units, each a Linear, a norm, an
-    activation and dropout: (batch, embed_dim) -> (batch, hidden_dim)."""
-    widths = [embed_dim] + [config.hidden_dim] * config.n_hidden_layers
+    activation and dropout: (batch, d_in) -> (batch, hidden_dim)."""
+    widths = [d_in] + [config.hidden_dim] * config.n_hidden_layers
     return Serial(
         [
             Dense(
@@ -106,14 +69,25 @@ def routed(config: Config, embed_dim: int) -> nn.Module:
     """The hidden block with the route around it that `skip` chooses:
     (batch, embed_dim) -> (batch, hidden_dim)."""
     hidden = config.hidden_dim
-    block = hidden_block(config, embed_dim)
     match config.skip:
         case "none":
-            return block
+            return hidden_block(config, embed_dim)
         case "add":
-            return Residual(block, Projection(embed_dim, hidden))
+            # the input goes around the block through a projection to its width
+            return Skip(
+                hidden_block(config, embed_dim),
+                embed_dim,
+                projection=Projection(embed_dim, hidden),
+            )
         case "highway":
-            return Highway(block, Projection(embed_dim, hidden), embed_dim, hidden)
+            # a highway blends a block with its own input, so the vector is projected
+            # to the block's width first
+            return Serial(
+                [
+                    Projection(embed_dim, hidden),
+                    Highway(hidden_block(config, hidden), hidden),
+                ]
+            )
 
 
 def head(config: Config, embed_dim: int, n_classes: int) -> Serial:

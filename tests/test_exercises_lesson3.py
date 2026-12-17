@@ -15,7 +15,7 @@ import optuna
 import pytest
 import torch
 from torch import nn
-from vectormesh.components import Conv2D, SparseMoE
+from vectormesh.components import Conv2D, Skip, SparseMoE
 
 from hpo.exercise import Exercise, FunctionDesign, NotebookRuns, Questions
 from hpo.measure import Architecture
@@ -56,7 +56,7 @@ SMALL = {"dim": 384, "height": 16, "breadth": 24, "n_classes": 321}
 # the block of the design that every option puts in the model
 BLOCK = {
     "kernel": Conv2D,
-    "skip": designs.ProjectedSkip,
+    "skip": Skip,
     "moe": SparseMoE,
 }
 
@@ -121,8 +121,8 @@ def test_the_skip_changes_what_the_head_computes() -> None:
     x = images()
     with_it = model(x)
     # the same weights with the skip switched off: the hidden layers alone
-    (block,) = [m for m in model.modules() if isinstance(m, designs.ProjectedSkip)]
-    block.forward = lambda features: block.hidden(features)
+    (block,) = [m for m in model.modules() if isinstance(m, Skip)]
+    block.forward = lambda features: block.transform(features)
     assert not torch.allclose(with_it, model(x))
 
 

@@ -91,8 +91,8 @@ in `fit` by its name (`"accuracy"`, `"macro_recall"`, `"macro_f1"`, mode `"max"`
 - `state`: a GRU over the shortened beat.
 - `skip`: the route around the kernel, norm and GELU of every block.
   - `"none"`: the block alone.
-  - `"add"`: a skip: the block's input added to its output (`Residual`).
-  - `"highway"`: a gate between the same two routes (`Highway`):
+  - `"add"`: a skip, vectormesh's `Skip`: the block's input added to its output.
+  - `"highway"`: a gate between the same two routes, vectormesh's `Highway`:
     `gate * block(x) + (1 - gate) * x`, with `gate = sigmoid(W·x)`, one number between
     0 and 1 for every channel at every position. Where the gate is near 1 the block
     passes, where it is near 0 its input does.
@@ -100,6 +100,10 @@ in `fit` by its name (`"accuracy"`, `"macro_recall"`, `"macro_f1"`, mode `"max"`
     (`SqueezeExcite`): a mean over the sequence, a narrow network and a sigmoid give
     every channel of the block one multiplier, and the block's input is added to what
     passes.
+
+  `Skip` and `Highway` put a LayerNorm on their input, before the block and the route
+  around it. `norm` is the norm inside every block, so `norm="none"` with a skip still
+  has that LayerNorm.
 - `sigma`, `norm`, `dropout`: Gaussian noise on the beat relative to its spread, a norm
   in every block (`"none"`, `"batch"`, `"layer"`), dropout before the head.
 
@@ -126,7 +130,7 @@ let `reader` (or `beat`) pick it from a field of `Config`. Models side by side r
 easily than one model full of `if`.
 
 **A block vectormesh does not have.** Write an `nn.Module` with one `forward` and use it
-in the row like any other block. `Grid`, `Residual`, `Highway` and `SqueezeExcite` in `designs.py`
+in the row like any other block. `Grid` and `SqueezeExcite` in `designs.py`
 are such blocks.
 
 The study refuses to start when `SPACE` and `Config` disagree: an axis `Config` does not

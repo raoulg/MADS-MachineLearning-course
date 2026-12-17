@@ -117,13 +117,18 @@ The baseline is one linear layer from the vector to a score per class, on
   of each vector (notebook 05, E5). Off at evaluation.
 - `skip`: the route around the hidden block.
   - `"none"`: the block alone.
-  - `"add"`: a skip connection: the input, projected to `hidden_dim`, is added to the
-    block's output (`Residual` in `designs.py`). The gradient has a short route past
+  - `"add"`: a skip connection, vectormesh's `Skip`: the input, projected to
+    `hidden_dim`, is added to the block's output. The gradient has a short route past
     the block, so a deep block still learns.
-  - `"highway"`: a gate between the same two routes (`Highway` in `designs.py`):
-    `gate * block(x) + (1 - gate) * projection(x)`, with `gate = sigmoid(W·x)`, one
-    number between 0 and 1 for every hidden unit. Where the gate is near 1 the unit
-    comes from the block, where it is near 0 from the projected input.
+  - `"highway"`: a gate between two routes, vectormesh's `Highway`:
+    `gate * block(x) + (1 - gate) * x`, with `gate = sigmoid(W·x)`, one number between
+    0 and 1 for every hidden unit. Where the gate is near 1 the unit comes from the
+    block, where it is near 0 from the block's input. A highway blends a block with
+    its own input, so the vector is projected to `hidden_dim` first.
+
+  `Skip` and `Highway` put a LayerNorm on their input, before the block and the route
+  around it. `norm` is the norm inside every Dense layer of the block, so `norm="none"`
+  with a skip still has that one LayerNorm.
 
 ## A design of your own
 
@@ -144,7 +149,8 @@ nn.LayerNorm(hidden) if config.norm_out else nn.Identity(),
 `Config`. Two models side by side read more easily than one model full of `if`.
 
 **A block vectormesh does not have.** Write an `nn.Module` with one `forward` and use it
-in the row like any other block. `Residual` in `designs.py` is one.
+in the row like any other block. `Grid` and `SqueezeExcite` in lesson 2's
+[`designs.py`](../../2_kernels_state_and_gates/exercises/designs.py) are such blocks.
 
 The study refuses to start when `SPACE` and `Config` disagree: an axis `Config` does not
 know, or an option `SPACE` leaves out.
