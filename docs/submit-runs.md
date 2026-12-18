@@ -126,7 +126,10 @@ request's URL; show it to the student.
 
 Running it again later is safe. A run already in the class repository or on the branch is
 skipped. New runs are added to the branch, and so to the open pull request; once that
-pull request is merged, the next submission opens a new one.
+pull request is merged, the next submission opens a new one. When the class repository
+has rewritten a run since it merged it, the branch takes the class repository's version
+of that file, and the script writes the run again only when the student's store holds it
+differently.
 
 A run that is gone from the student's store (its study was deleted with
 `uv run optuna delete-study`) is also removed from the branch, if it is not in the class

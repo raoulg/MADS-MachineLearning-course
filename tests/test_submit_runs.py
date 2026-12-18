@@ -89,6 +89,33 @@ def test_already_on_upstream_is_not_written_again(
     assert world.files_in_pr() == [mine.relpath()]
 
 
+def test_a_run_the_class_rewrote_after_the_squash_takes_the_class_version(
+    world: World, submission: MakeSubmission
+) -> None:
+    submitted = submission("alice")
+    attrs = {**submitted.run.attrs, "note": "dropped by the class later"}
+    submitted = submitted.model_copy(
+        update={"run": submitted.run.model_copy(update={"attrs": attrs})}
+    )
+    submit_runs.submit(world.clone, 1, "alice", [submitted])
+    world.squash_merge()
+    # the class repository rewrites the merged file; the branch still holds the old one
+    rewritten = make_rewritten(submitted)
+    world.teacher_push(rewritten)
+
+    later = submission("alice")
+    submit_runs.submit(world.clone, 1, "alice", [rewritten, later])
+    assert world.files_in_pr() == [later.relpath()]
+    branch_file = world.clone / rewritten.relpath()
+    assert branch_file.read_text(encoding="utf-8") == rewritten.dump()
+
+
+def make_rewritten(sub: Submission) -> Submission:
+    """`sub` as the class repository rewrites it: the attr `note` left out."""
+    attrs = {k: v for k, v in sub.run.attrs.items() if k != "note"}
+    return sub.model_copy(update={"run": sub.run.model_copy(update={"attrs": attrs})})
+
+
 def test_two_lessons_get_two_pull_requests(
     world: World, submission: MakeSubmission
 ) -> None:

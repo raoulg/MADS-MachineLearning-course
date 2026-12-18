@@ -409,10 +409,16 @@ def identity(repo: Path, login: str) -> list[str]:
     ]
 
 
-def merge(repo: Path, ref: str, ident: list[str]) -> None:
+def merge(repo: Path, ref: str, ident: list[str], ref_wins: bool = False) -> None:
+    """Merge `ref` into the checked-out branch. With `ref_wins`, a file both sides hold
+    in different versions takes the version of `ref`: the class repository's, for a run
+    it squash-merged and rewrote since (the branch still holds the run as submitted)."""
     if is_ancestor(repo, ref):
         return
-    result = git(repo, *ident, "merge", "--no-edit", "--quiet", ref, check=False)
+    strategy = ["-X", "theirs"] if ref_wins else []
+    result = git(
+        repo, *ident, "merge", "--no-edit", "--quiet", *strategy, ref, check=False
+    )
     if result.returncode != 0:
         git(repo, "merge", "--abort", check=False)
         sys.exit(
@@ -603,7 +609,7 @@ def submit(
         sys.exit(too_many_runs_text(len(in_request), lesson, new))
     stale = stale_files(repo, branch, login, subs) if prune else []
     if new or stale:
-        merge(repo, f"upstream/{BASE}", ident)
+        merge(repo, f"upstream/{BASE}", ident, ref_wins=True)
     if stale:
         git_paths(repo, "rm", "--quiet", paths=stale)
         print(f"removed {len(stale)} run(s) that are no longer in your Optuna store:")
