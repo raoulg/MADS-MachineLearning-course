@@ -234,8 +234,8 @@ Ask, in one short message:
    - **Mac**: `uname -m` (`arm64` is Apple silicon, `x86_64` is Intel) and
      `sw_vers -productVersion`. Apple silicon needs **macOS 14 or newer**: the torch
      wheel in `uv.lock` is built for macOS 14. Older means updating macOS, or a VM.
-   - **Intel Mac**: not supported locally, because `torch` and `ray` publish no macOS
-     x86_64 wheels for the versions the course uses. Send the student to milestone 0 of
+   - **Intel Mac**: not supported locally, because `torch` publishes no macOS x86_64
+     wheels for the versions the course uses. Send the student to milestone 0 of
      the lab guide, by URL:
      `https://raw.githubusercontent.com/raoulg/MADS-MachineLearning-course/master/docs/setup/lab-setup.md`.
    - **Windows on ARM** (`echo $PROCESSOR_ARCHITECTURE` prints `ARM64`): a VM, the same
@@ -623,7 +623,7 @@ uv sync
 
 Point at what happens: uv reads `pyproject.toml` and `uv.lock`, picks a Python that fits
 `requires-python`, creates `.venv`, and installs exactly the locked versions â€” torch,
-ray, optuna, vectormesh and the rest. The first sync downloads a lot, once. Have them
+optuna, vectormesh and the rest. The first sync downloads a lot, once. Have them
 open `pyproject.toml` and look at the `dependencies` list; that list is what "the
 project needs" means.
 
@@ -684,7 +684,7 @@ Then open `notebooks/1_representation_and_head/01_the_cache.ipynb`, top right â†
 
 ```bash
 git branch --show-current
-uv run python -c "import vectormesh, ray, optuna, notebooktester; print('env OK')"
+uv run python -c "import vectormesh, optuna, notebooktester; print('env OK')"
 make --version
 ```
 
@@ -1300,7 +1300,7 @@ the browser, or `docs/setup/01_git crash course.pdf` (Dutch, the teacher's own).
 | Symptom | Almost always |
 |---|---|
 | `uv: command not found` right after install | New PATH, old terminal. Open a new one |
-| `uv sync` finds no torch or ray wheel on a Mac | Check `uname -m` and `sw_vers -productVersion`: an Intel Mac has no wheels (VM); Apple silicon needs macOS 14 or newer (update macOS, or a VM) |
+| `uv sync` finds no torch wheel on a Mac | Check `uname -m` and `sw_vers -productVersion`: an Intel Mac has no wheels (VM); Apple silicon needs macOS 14 or newer (update macOS, or a VM) |
 | Notebook kernel list has no `.venv` | Editor opened in the parent folder, or `uv sync` never ran; reload window |
 | Imports fail in the notebook but work in the terminal | Wrong kernel, or a second Python (conda) got in the way; select `.venv` |
 | `Please tell me who you are` on first commit | M2 identity not set |

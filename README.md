@@ -111,4 +111,4 @@ New to the tools? [uv projects](https://docs.astral.sh/uv/guides/projects/), a [
 ## Where the course runs
 The course is built to run on a laptop CPU: Linux, Windows (via git bash / WSL) and Apple Silicon (M-series) Macs with macOS 14 or newer (the torch wheel the course uses needs it; on an older macOS, update it or use a VM), on Python `>=3.12,<3.15`. A VM is optional: useful for a long training run that should not tie up your laptop, or when your laptop is old or short on memory.
 
-**Intel Macs (x86_64) are not supported**: `torch` and `ray` publish no macOS x86_64 wheels for the versions the course uses. On an Intel Mac, use a VM and follow the VM guide above (`docs/setup/lab-setup.md`).
+**Intel Macs (x86_64) are not supported**: `torch` publishes no macOS x86_64 wheels for the versions the course uses. On an Intel Mac, use a VM and follow the VM guide above (`docs/setup/lab-setup.md`).
